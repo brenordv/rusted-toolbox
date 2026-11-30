@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1
+- Ctrl+C stops tail, `tail -f` included, without printing `WARN ... Shutdown signal received,
+  stopping`, as GNU tail does. The exit code is still 130, and `--log-level debug` still logs
+  the interrupt (common-signal-monitor 1.1.0's `setup_quiet_shutdown`).
+
 ## 1.4.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/tail/logs` (they went to
   `~/.tail/logs`). The old folder is not moved, since another program may use that name;

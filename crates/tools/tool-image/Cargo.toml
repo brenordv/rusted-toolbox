@@ -1,6 +1,6 @@
 [package]
 name = "imgx"
-version = "2.2.0"
+version = "2.2.1"
 description = "Quick way for editing images from the terminal"
 edition.workspace = true
 authors.workspace = true

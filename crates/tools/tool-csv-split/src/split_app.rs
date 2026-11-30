@@ -44,19 +44,21 @@ pub fn process_input_file(
     args: &SplitArgs,
     shutdown_signal: Arc<AtomicBool>,
 ) -> Result<RunOutcome> {
-    process_input_with(args, shutdown_signal, |path| {
+    process_input_with(args, shutdown_signal, &mut std::io::stdout(), |path| {
         File::create(path)
             .with_context(|| format!("Failed to create output file: [{}]", path.display()))
     })
 }
 
-/// The engine behind [`process_input_file`], generic over how a part's writer
-/// is created. The seam exists for the tests: a real part-flush failure is not
-/// forcible portably, and the exit-1-on-flush-failure contract must stay
-/// pinned at both `close_part` call sites.
+/// The engine behind [`process_input_file`], generic over where the progress
+/// lines go and how a part's writer is created. The seams exist for the tests:
+/// the progress line's counts are checked from its text, a real part-flush
+/// failure is not forcible portably, and the exit-1-on-flush-failure contract
+/// must stay pinned at both `close_part` call sites.
 fn process_input_with<W: Write>(
     args: &SplitArgs,
     shutdown_signal: Arc<AtomicBool>,
+    progress: &mut impl Write,
     mut create_part: impl FnMut(&Path) -> Result<W>,
 ) -> Result<RunOutcome> {
     // Open the input file
@@ -66,7 +68,7 @@ fn process_input_with<W: Write>(
 
     let feedback_interval = args.feedback_interval as u64;
 
-    let mut current_file_number = 1;
+    let mut parts_written = 0;
 
     let mut current_line_count = 0;
 
@@ -113,14 +115,17 @@ fn process_input_with<W: Write>(
             &line_buffer
         };
 
-        // Create a new output file if needed
-        if current_line_count == 0 {
-            let output_path = create_output_filename(args, current_file_number);
+        // A part opens only when a line arrives for it, so `parts_written` always
+        // equals the number of part files created.
+        if current_output_writer.is_none() {
+            parts_written += 1;
+            current_line_count = 0;
+            let output_path = create_output_filename(args, parts_written);
             output_filename = output_path
                 .file_name()
                 .and_then(|f| f.to_str())
                 .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("file_{}", current_file_number));
+                .unwrap_or_else(|| format!("file_{}", parts_written));
 
             let file = create_part(&output_path)?;
 
@@ -157,34 +162,34 @@ fn process_input_with<W: Write>(
             break;
         }
 
-        // Check if we need to start a new file
-        if current_line_count >= args.lines_per_file {
-            if let Some(writer) = current_output_writer.take() {
-                close_part(writer, &output_filename)?;
-            }
-            current_line_count = 0;
-            current_file_number += 1;
+        // A full part closes, and flushes, right after its last line.
+        if current_line_count >= args.lines_per_file
+            && let Some(writer) = current_output_writer.take()
+        {
+            close_part(writer, &output_filename)?;
         }
 
         // Update progress less frequently to avoid I/O overhead
-        if feedback_enabled && total_lines_processed.is_multiple_of(feedback_interval) {
-            let mut stdout = std::io::stdout();
-            if let Err(e) = update_progress_feedback(
-                &mut stdout,
+        if feedback_enabled
+            && total_lines_processed.is_multiple_of(feedback_interval)
+            && let Err(e) = update_progress_feedback(
+                progress,
                 &start_time,
-                current_file_number,
+                parts_written,
                 current_line_count,
                 total_lines_processed,
                 &output_filename,
                 total_data_read,
-            ) {
-                if e.is::<BrokenPipe>() {
-                    debug!("Progress feedback disabled: stdout closed by the consumer");
-                } else {
-                    warn!("Progress feedback disabled: cannot write to stdout: {}", e);
-                }
-                feedback_enabled = false;
+            )
+        {
+            // Best-effort: progress output never fails the split, whose product is the
+            // part files; a failed write only turns the feedback off.
+            if e.is::<BrokenPipe>() {
+                debug!("Progress feedback disabled: stdout closed by the consumer");
+            } else {
+                warn!(error = %e, "Progress feedback disabled: cannot write to stdout");
             }
+            feedback_enabled = false;
         }
     }
 
@@ -193,25 +198,22 @@ fn process_input_with<W: Write>(
         close_part(writer, &output_filename)?;
     }
 
-    if feedback_enabled {
-        let mut stdout = std::io::stdout();
-        if let Err(e) = update_progress_feedback(
-            &mut stdout,
+    if feedback_enabled
+        && let Err(e) = update_progress_feedback(
+            progress,
             &start_time,
-            current_file_number,
+            parts_written,
             current_line_count,
             total_lines_processed,
             &output_filename,
             total_data_read,
-        ) {
-            if e.is::<BrokenPipe>() {
-                debug!("Final progress feedback skipped: stdout closed by the consumer");
-            } else {
-                warn!(
-                    "Final progress feedback failed: cannot write to stdout: {}",
-                    e
-                );
-            }
+        )
+    {
+        // Best-effort: the parts are already written and flushed.
+        if e.is::<BrokenPipe>() {
+            debug!("Final progress feedback skipped: stdout closed by the consumer");
+        } else {
+            warn!(error = %e, "Final progress feedback failed: cannot write to stdout");
         }
     }
 
@@ -262,8 +264,9 @@ fn print_status(msg: &str) {
     }
 }
 
-/// Writes one progress-feedback line (lines/second, data processed, current
-/// file info) to `output`, overwriting the current console line.
+/// Writes one progress-feedback line (lines/second, data processed, parts
+/// written, and the line count and name of the latest part) to `output`,
+/// overwriting the current console line.
 ///
 /// # Errors
 /// Returns the write or flush error, with a closed pipe mapped to the shared
@@ -272,7 +275,7 @@ fn print_status(msg: &str) {
 fn update_progress_feedback(
     output: &mut impl Write,
     start_time: &DateTime<Utc>,
-    current_file_number: i32,
+    parts_written: i32,
     current_line_count: usize,
     total_lines_processed: u64,
     current_output_file: &str,
@@ -286,7 +289,7 @@ fn update_progress_feedback(
         lines_per_second,
         total_lines_processed,
         format_bytes_to_string(total_bytes_read),
-        current_file_number,
+        parts_written,
         current_line_count,
         current_output_file
     );
@@ -346,7 +349,7 @@ fn try_get_csv_header(args: &SplitArgs, reader: &mut BufReader<File>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common_cli::test_writers::{ClosedPipe, FailingFlush};
+    use common_cli::test_writers::{ClosedPipe, FailingDisk, FailingFlush};
     use std::fs;
     use std::path::Path;
     use tempfile::tempdir;
@@ -423,9 +426,12 @@ mod tests {
 
         // Two lines per part: the first part closes, and flushes, at the
         // mid-run boundary.
-        let error = process_input_with(&args, Arc::new(AtomicBool::new(false)), |_| {
-            Ok(FailingFlush)
-        })
+        let error = process_input_with(
+            &args,
+            Arc::new(AtomicBool::new(false)),
+            &mut std::io::sink(),
+            |_| Ok(FailingFlush),
+        )
         .unwrap_err();
 
         assert!(
@@ -443,15 +449,145 @@ mod tests {
 
         // One short part: the only close, and flush, is the final one after
         // the read loop.
-        let error = process_input_with(&args, Arc::new(AtomicBool::new(false)), |_| {
-            Ok(FailingFlush)
-        })
+        let error = process_input_with(
+            &args,
+            Arc::new(AtomicBool::new(false)),
+            &mut std::io::sink(),
+            |_| Ok(FailingFlush),
+        )
         .unwrap_err();
 
         assert!(
             error.to_string().contains("Failed to flush output file"),
             "unexpected error: {error:#}"
         );
+    }
+
+    fn progress_lines(output: &[u8]) -> Vec<String> {
+        String::from_utf8_lossy(output)
+            .split('\r')
+            .map(str::trim_end)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn progress_counts_only_the_parts_written_when_lines_divide_evenly() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("input.txt");
+        fs::write(&input, "l1\nl2\nl3\nl4\n").unwrap();
+        let outdir = dir.path().join("out");
+        fs::create_dir_all(&outdir).unwrap();
+        let mut args = args_for(&input, &outdir, 2, false);
+        args.feedback_interval = 2;
+        let mut progress: Vec<u8> = Vec::new();
+
+        process_input_with(
+            &args,
+            Arc::new(AtomicBool::new(false)),
+            &mut progress,
+            |path| Ok(File::create(path)?),
+        )
+        .unwrap();
+
+        let lines = progress_lines(&progress);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines[0].contains("Files:1][Cur. File:2 - split_input_1.txt]"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[2].contains("Files:2][Cur. File:2 - split_input_2.txt]"),
+            "{lines:?}"
+        );
+        assert!(!outdir.join("split_input_3.txt").exists());
+    }
+
+    fn split_four_lines(
+        progress: &mut impl Write,
+        feedback_interval: usize,
+    ) -> (tempfile::TempDir, RunOutcome) {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("input.txt");
+        fs::write(&input, "l1\nl2\nl3\nl4\n").unwrap();
+        let mut args = args_for(&input, dir.path(), 2, false);
+        args.feedback_interval = feedback_interval;
+
+        let outcome =
+            process_input_with(&args, Arc::new(AtomicBool::new(false)), progress, |path| {
+                Ok(File::create(path)?)
+            })
+            .unwrap();
+
+        (dir, outcome)
+    }
+
+    #[test]
+    fn a_closed_progress_pipe_mid_run_leaves_the_split_complete() {
+        let (dir, outcome) = split_four_lines(&mut ClosedPipe, 2);
+
+        assert_eq!(outcome, RunOutcome::Completed);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("split_input_2.txt")).unwrap(),
+            "l3\nl4\n"
+        );
+    }
+
+    #[test]
+    fn a_failing_progress_writer_mid_run_leaves_the_split_complete() {
+        let (dir, outcome) = split_four_lines(&mut FailingDisk, 2);
+
+        assert_eq!(outcome, RunOutcome::Completed);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("split_input_2.txt")).unwrap(),
+            "l3\nl4\n"
+        );
+    }
+
+    #[test]
+    fn a_closed_progress_pipe_at_the_end_leaves_the_split_complete() {
+        let (dir, outcome) = split_four_lines(&mut ClosedPipe, 100);
+
+        assert_eq!(outcome, RunOutcome::Completed);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("split_input_2.txt")).unwrap(),
+            "l3\nl4\n"
+        );
+    }
+
+    #[test]
+    fn a_failing_progress_writer_at_the_end_leaves_the_split_complete() {
+        let (dir, outcome) = split_four_lines(&mut FailingDisk, 100);
+
+        assert_eq!(outcome, RunOutcome::Completed);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("split_input_2.txt")).unwrap(),
+            "l3\nl4\n"
+        );
+    }
+
+    #[test]
+    fn progress_reports_no_parts_for_empty_input() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("input.txt");
+        fs::write(&input, "").unwrap();
+        let outdir = dir.path().join("out");
+        fs::create_dir_all(&outdir).unwrap();
+        let args = args_for(&input, &outdir, 2, false);
+        let mut progress: Vec<u8> = Vec::new();
+
+        process_input_with(
+            &args,
+            Arc::new(AtomicBool::new(false)),
+            &mut progress,
+            |path| Ok(File::create(path)?),
+        )
+        .unwrap();
+
+        let lines = progress_lines(&progress);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("Files:0]"), "{lines:?}");
     }
 
     #[test]

@@ -3,7 +3,7 @@ mod models;
 mod tail_app;
 
 use crate::cli_utils::initialize;
-use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
+use common_signal_monitor::setup_graceful_shutdown::setup_quiet_shutdown;
 use common_utils::constants::SIZE_128KB;
 use head_tail_core::io_shared::exit_from_result;
 use std::io::{self, BufWriter};
@@ -11,7 +11,7 @@ use std::io::{self, BufWriter};
 fn main() {
     let config = initialize();
 
-    let shutdown = setup_graceful_shutdown(false);
+    let shutdown = setup_quiet_shutdown();
     let stdout = io::stdout();
     let mut out = BufWriter::with_capacity(SIZE_128KB, stdout.lock());
 

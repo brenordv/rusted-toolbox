@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.1
+- The progress line counts the parts actually written. When the rows divided evenly into
+  parts, it counted one part too many and showed the next part's line count as 0 (30 rows at
+  10 a part ended on `Files:4` with three parts on disk), and empty input showed `Files:1`. A
+  part is now counted when it opens, so that run ends on `Files:3][Cur. File:10 -
+  split_people_3.csv` and empty input on `Files:0`. Parts still close and flush right after
+  their last line.
+
 ## 3.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/csv-split/logs` (they went to
   `~/.csv-split/logs`). The old folder is not moved, since another program may use that

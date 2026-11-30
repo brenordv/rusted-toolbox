@@ -29,6 +29,14 @@
   result only while the data was confirmed current in the last 7 days (48 hours offline only).
   The workspace table gains `semver` and `pep440_rs` for its version ordering. The CLI and the
   window keep checking online until their own phases add the controls.
+- `csv-split` 3.1.1's progress line counts the parts it wrote: when the rows divided evenly
+  into parts it showed one more than there were (`Files:4` for three), and `Files:1` for empty
+  input.
+- `imgx` 2.2.1's progress bars stop at 100% (a job ended between 125% and 150%) and fit an
+  80-column terminal: a 20-cell bar, and a status message cut to the width that is left.
+- `head` 1.3.1 and `tail` 1.4.1 stop on Ctrl+C without printing a warning, as GNU head and
+  tail do; exit code 130 and the `--log-level debug` line stay. `common-signal-monitor` 1.1.0
+  gains `setup_quiet_shutdown` for them; the other tools keep the warning.
 
 ## v9
 - `eh-gui`'s connection sheet has a muted hint under each sign-in field saying what goes in it,

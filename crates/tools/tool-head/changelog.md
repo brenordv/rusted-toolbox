@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+- Ctrl+C stops head without printing `WARN ... Shutdown signal received, stopping`, as GNU
+  head does. The exit code is still 130, and `--log-level debug` still logs the interrupt
+  (common-signal-monitor 1.1.0's `setup_quiet_shutdown`).
+
 ## 1.3.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/head/logs` (they went to
   `~/.head/logs`). The old folder is not moved, since another program may use that name;

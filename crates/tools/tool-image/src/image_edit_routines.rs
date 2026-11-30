@@ -13,27 +13,25 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
+/// The job bar's layout. The fixed part takes 42 columns plus the input path, and
+/// `{wide_msg}` fills the rest of the terminal's width, truncating the message to fit.
+const JOB_PROGRESS_TEMPLATE: &str =
+    "{spinner:.blue} [{elapsed_precise}] [{prefix}] {bar:20.green/black} {percent:>3}% {wide_msg}";
+
+/// Runs one edit job, advancing `progress_bar` by one for each stage
+/// `get_progress_step` counts: decode, resize and grayscale as they start, the output
+/// plan, and the save once the file is written.
 pub fn process_edit_job(job: EditJob, progress_bar: &ProgressBar) -> Result<()> {
-    const PROGRESS_BAR_MAX: u64 = 100;
-
-    let inc_step = if let Some(length) = progress_bar.length() {
-        PROGRESS_BAR_MAX / length
-    } else {
-        1
-    };
-
-    progress_bar.set_length(100);
-
     info!("Decoding image: {}", job.input_file.display());
     progress_bar.set_message("Decoding image...");
-    progress_bar.inc(inc_step);
+    progress_bar.inc(1);
     let mut img_info = decode_image(&job.input_file)?;
 
     debug!("Image decoded...");
     if let Some(resize) = &job.resize {
         info!("Resizing image to {}", resize);
         progress_bar.set_message(format!("Resizing image to {}...", resize));
-        progress_bar.inc(inc_step);
+        progress_bar.inc(1);
         img_info.dynamic_image = apply_resize(img_info.dynamic_image, resize, job.filter)?;
         debug!("Image resized...");
     }
@@ -41,22 +39,17 @@ pub fn process_edit_job(job: EditJob, progress_bar: &ProgressBar) -> Result<()> 
     if job.grayscale {
         info!("Converting image to grayscale");
         progress_bar.set_message("Converting to greyscale...");
-        progress_bar.inc(inc_step);
+        progress_bar.inc(1);
         img_info.dynamic_image = img_info.dynamic_image.grayscale();
         debug!("Image converted to grayscale...");
     }
 
     info!("Determining output plan...");
     progress_bar.set_message("Determining output plan...");
-    progress_bar.inc(inc_step);
+    progress_bar.inc(1);
     let (output_format, output_path) = determine_output_plan(&job, &img_info.image_meta)?;
 
     info!("Saving image to {}", output_path.display());
-    if job.convert.is_some() {
-        // The job of converting the image will be done at save time...
-        progress_bar.inc(inc_step);
-    }
-
     progress_bar.set_message(format!("Saving image to {}...", output_path.display()));
     encode_image(
         &img_info.dynamic_image,
@@ -65,7 +58,7 @@ pub fn process_edit_job(job: EditJob, progress_bar: &ProgressBar) -> Result<()> 
         &img_info.image_meta,
         job.quality,
     )?;
-    progress_bar.inc(inc_step);
+    progress_bar.inc(1);
 
     debug!(
         "The file [{:?}] was processed and saved as: [{:?}]",
@@ -74,13 +67,15 @@ pub fn process_edit_job(job: EditJob, progress_bar: &ProgressBar) -> Result<()> 
     Ok(())
 }
 
+/// Adds a bar for `job` to `progress_bar`, one step per stage of `process_edit_job`,
+/// with the input path as its prefix.
+///
+/// # Errors
+/// Fails when `JOB_PROGRESS_TEMPLATE` doesn't parse.
 pub fn create_job_progress_bar(job: &EditJob, progress_bar: &MultiProgress) -> Result<ProgressBar> {
-    let step_count = get_progress_step(job);
-    let pb = progress_bar.add(ProgressBar::new(step_count));
-    pb.set_style(
-        ProgressStyle::default_bar()
-            .template(format!("{{spinner:.blue}} [{{elapsed_precise}}] [{}] {{bar:50.green/black}} {{pos:>3}}% {{msg}}", job.input_file.display()).as_str())?,
-    );
+    let pb = progress_bar.add(ProgressBar::new(get_progress_step(job)));
+    pb.set_style(ProgressStyle::default_bar().template(JOB_PROGRESS_TEMPLATE)?);
+    pb.set_prefix(job.input_file.display().to_string());
 
     Ok(pb)
 }
@@ -143,20 +138,17 @@ fn fallback_format_is_lossless(format: ImageFormat) -> bool {
     )
 }
 
+/// Counts the stages a job's bar advances through: decode, output plan, and save, plus
+/// resize and grayscale when the job asks for them. A conversion happens during the save,
+/// so it isn't a stage of its own.
 fn get_progress_step(job: &EditJob) -> u64 {
-    // First step: decoding image
-    // Later on: determine an output path
-    let mut step_count = 2;
+    let mut step_count = 3;
 
     if job.resize.is_some() {
         step_count += 1;
     }
 
     if job.grayscale {
-        step_count += 1;
-    }
-
-    if job.convert.is_some() {
         step_count += 1;
     }
 
@@ -323,6 +315,7 @@ fn warn_if_ratio_differs(original_width: u32, original_height: u32, width: f64, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indicatif::ProgressDrawTarget;
 
     fn job(input: &str) -> EditJob {
         EditJob {
@@ -347,10 +340,62 @@ mod tests {
         path.file_name().unwrap().to_str().unwrap().to_string()
     }
 
+    fn png_job(dir: &Path) -> EditJob {
+        let input = dir.join("photo.png");
+        encode_png(
+            &input,
+            &DynamicImage::new_rgb8(4, 4),
+            &meta(ImageFormat::Png),
+        )
+        .unwrap();
+        job(input.to_str().unwrap())
+    }
+
+    fn hidden_bar_for(job: &EditJob) -> ProgressBar {
+        let multi = MultiProgress::with_draw_target(ProgressDrawTarget::hidden());
+        create_job_progress_bar(job, &multi).unwrap()
+    }
+
+    #[test]
+    fn process_edit_job_without_options_ends_the_bar_at_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let j = png_job(dir.path());
+        let bar = hidden_bar_for(&j);
+
+        process_edit_job(j, &bar).unwrap();
+
+        assert_eq!(Some(bar.position()), bar.length());
+    }
+
+    #[test]
+    fn process_edit_job_with_resize_and_grayscale_ends_the_bar_at_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = png_job(dir.path());
+        j.resize = Some(ResizeSpec::Percent(50.0));
+        j.grayscale = true;
+        let bar = hidden_bar_for(&j);
+
+        process_edit_job(j, &bar).unwrap();
+
+        assert_eq!(Some(bar.position()), bar.length());
+    }
+
+    #[test]
+    fn process_edit_job_with_convert_ends_the_bar_at_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = png_job(dir.path());
+        j.convert = Some(ImageFormat::Bmp);
+        let bar = hidden_bar_for(&j);
+
+        process_edit_job(j, &bar).unwrap();
+
+        assert_eq!(Some(bar.position()), bar.length());
+    }
+
     #[test]
     fn progress_step_counts_enabled_operations() {
         let mut j = job("photo.png");
-        assert_eq!(get_progress_step(&j), 2);
+        assert_eq!(get_progress_step(&j), 3);
 
         j.resize = Some(ResizeSpec::Percent(50.0));
         j.grayscale = true;
