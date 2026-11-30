@@ -12,6 +12,10 @@ quick sharing of information, WiFi credentials, URLs, or any text data that need
 - **Smart File Naming**: Automatic timestamp-based filename generation
 - **Quality Optimization**: High-quality output with configurable scaling and quiet zones
 
+## Demo
+
+![qrcode printing the QR code for the text toolbox in the terminal](.demo/qrcode.gif)
+
 ## Command-Line Options
 
 ### Data Input Options

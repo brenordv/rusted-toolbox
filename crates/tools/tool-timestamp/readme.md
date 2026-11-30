@@ -14,6 +14,12 @@ supporting a wide variety of datetime formats commonly used across different sys
 - Automatic format detection and parsing
 - Handles both full datetime and date-only inputs (assumes midnight)
 
+## Demo
+
+![ts showing the current time, a Unix timestamp as a date, and a date as a timestamp](.demo/ts.gif)
+
+The demo runs with `TZ=UTC`, so its local-time lines show UTC.
+
 ## Command-line options
 
 - `input`: optional positional input, no quotes needed for spaces:

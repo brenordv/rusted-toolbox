@@ -5,6 +5,13 @@ as a native command. Prints the last part of files (the last 10 lines of each FI
 and can follow files as they grow. Its sibling [head](../tool-head/readme.md) covers the other
 end of the file; both are built on the shared `head-tail-core` engine crate.
 
+## Demo
+
+![tail printing the last lines of a build log, then following it as new lines arrive](.demo/tail.gif)
+
+While `tail -f` runs, a background job hidden from the recording appends the last three
+lines.
+
 ## Examples
 ### Last lines of a file
 ```bash

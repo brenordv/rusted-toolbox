@@ -1,0 +1,3 @@
+[09:00:01] fetch dependencies
+[09:00:04] compile 42 crates
+[09:00:19] run 318 tests

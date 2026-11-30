@@ -15,6 +15,13 @@ various options.
 - Processes multiple files in a single command
 - Special handling for stdout (`-`) as no-op
 
+## Demo
+
+![touch creating a file, setting a date on another, copying that date to a third, then ls listing their times](.demo/touch.gif)
+
+touch prints nothing on success, so the demo lists the files with `ls`. It runs with
+`TZ=UTC`, so the times are UTC.
+
 ## Command-Line Options
 - `-a`: Change access time only
 - `-c, --no-create`: Don't create files that don't exist  

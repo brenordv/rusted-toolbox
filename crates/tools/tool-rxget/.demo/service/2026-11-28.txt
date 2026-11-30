@@ -1,0 +1,4 @@
+08:02:11 INFO  checkout order=1046 user=dana total=5.25
+08:05:39 INFO  checkout order=1047 user=ana total=30.10
+08:06:02 ERROR refund order=1042 user=ana reason=damaged
+08:09:58 INFO  checkout order=1048 user=emil total=9.90

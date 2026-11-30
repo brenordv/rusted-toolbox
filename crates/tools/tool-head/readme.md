@@ -5,6 +5,10 @@ as a native command. Prints the first part of files: the first 10 lines of each 
 default. Its sibling [tail](../tool-tail/readme.md) covers the other end of the file; both are
 built on the shared `head-tail-core` engine crate.
 
+## Demo
+
+![head printing the first lines of one file, of two files with name headers, and with the -NUM form](.demo/head.gif)
+
 ## Examples
 ### First lines of a file
 ```bash
