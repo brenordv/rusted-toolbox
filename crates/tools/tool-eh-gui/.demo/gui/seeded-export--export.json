@@ -1,0 +1,11 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "text-mode-trigger"},
+  {"t": 1.5, "type": "tap", "key": "text-mode-content/listbox/text-mode-scroll-area/scroll/rows/option1"},
+  {"t": 2.2, "type": "tap", "key": "archive-search/wrapper/input"},
+  {"t": 2.5, "type": "type", "text": "shipped", "every": 0.09},
+  {"t": 3.6, "type": "tap", "key": "archive-search-button"},
+  {"t": 5.2, "type": "tap", "key": "bulk-options"},
+  {"t": 7.4, "type": "tap", "key": "bulk-options"},
+  {"t": 8.0, "type": "tap", "key": "bulk-export"},
+  {"t": 12.5, "type": "mark", "name": "end"}
+]}

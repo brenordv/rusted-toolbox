@@ -183,7 +183,8 @@ Each terminal tool's readme has a Demo section with a short recording of the too
 [speak](crates/tools/tool-speak/readme.md#demo), [tail](crates/tools/tool-tail/readme.md#demo),
 [touch](crates/tools/tool-touch/readme.md#demo), [ts](crates/tools/tool-timestamp/readme.md#demo),
 [whisper](crates/tools/tool-whisper/readme.md#demo), and [whurl](crates/tools/tool-whurl/readme.md#demo).
-The desktop tools (alert, dep-check-gui, eh-gui, and seal-gui) have none.
+Of the desktop tools, [eh-gui](crates/tools/tool-eh-gui/readme.md#demo) has one, recorded in its
+demo mode; alert, dep-check-gui, and seal-gui have none yet.
 
 ## Where tools keep their data
 Every tool keeps what it saves in a folder named after it under `~/.rusted-toolbox` in your home

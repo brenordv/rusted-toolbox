@@ -9,12 +9,14 @@ crates/tools/<tool-folder>/.demo/
   <sample inputs>    small files the tapes read, a few KB each
   browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
   browser/<stem>.gif its recording
+  gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (eh-gui only)
+  gui/<stem>.gif     its recording
 ```
 
 This folder holds the shared pieces:
 
-- `record.sh` records the tapes (`cli`) and the browser clips (`browser`). It runs on Linux or
-  in WSL.
+- `record.sh` records the tapes (`cli`) and the browser clips (`browser`), which run on Linux
+  or in WSL, and the desktop tools' Rune scripts (`gui`), which run in Git Bash on Windows.
 - `browser/` pins the Playwright version the browser clips use (`package.json` and its
   lockfile).
 - `header.tape` holds the settings every tape uses and the hidden prologue that sets up its
@@ -191,6 +193,62 @@ a clip can report `failed (port busy)` (something already answers on its port),
 folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
 `failed (gif encode)`, or `failed (no gif)`.
 
+## Desktop tools (Rune)
+
+A desktop tool records through its dev-only demo binary, which runs the real window against
+made-up services and a temporary data folder. Today that is eh-gui alone (`eh-gui-demo`, built
+with its `demo` feature). Rune, the GUI framework, replays a script of timed taps and keys on
+the app's own renderer with no window on screen, and writes the frames to a video through
+ffmpeg; `record.sh gui` then turns the video into a GIF.
+
+A script is JSON in `.demo/gui/`, named `<scenario>--<name>.json`. The scenario is the
+demo state the script starts from: `live--read.json` runs under `EH_GUI_DEMO=live`. The
+scenarios are listed in eh-gui's readme, under "Demo mode (development)".
+
+```json
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "connect"},
+  {"t": 2.4, "type": "tap", "key": "sheet-connect"},
+  {"t": 12.5, "type": "mark", "name": "end"}
+]}
+```
+
+The rules:
+
+- Address elements by their key (or a path of keys, such as `archive-search/wrapper/input`),
+  never by x,y. A key that no element has when its event comes stops the run with exit 2
+  (`script: no element with key ...`), so the report says `failed (exit 2)`. Keys appear in
+  the tree Rune writes with `--tree tree.json`.
+- End with an `end` mark. The recording stops there.
+- Type only short, fixed text, and name only relative paths. `record.sh` reads every script
+  first and stops before recording anything when one holds a backslash (which also rules out
+  `\n` and `\u` escapes), `..`, or a string that starts with `/` or a drive letter: Rune hands
+  a file dialog's answer to the app as written, and the demo writes where it points.
+- The window records at 1280x800 (the GIF is 960 pixels wide) with Rune's keycaps (the keys
+  typed, bottom left) and a ripple at each tap.
+
+Install once on Windows: Rust, and ffmpeg (`winget install Gyan.FFmpeg`), then open a new Git
+Bash so it finds ffmpeg. Then record:
+
+```bash
+bash .demos/record.sh gui tool-eh-gui
+```
+
+`record.sh gui` builds the demo binary itself (`cargo build -p eh-gui --features demo --bin
+eh-gui-demo --locked`, a debug build, which always has Rune's recording flags), then runs it
+once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
+`WINDIR`, the scenario, and `HOME`, `USERPROFILE`, `TMP`, `TEMP`, and `TMPDIR` all pointing at
+an empty home in the run folder. The demo's data folder lands there, which matters because eh-gui
+shows that folder's full path on screen. Runs live under `C:/rt-demos` by default; `record.sh`
+refuses a `DEMO_TMP` inside your home folder or with a folder named after your user. A
+12-second script takes about 13 to 17 seconds to record, plus a few seconds of GIF encoding.
+
+Besides `ok`, `ok (oversize)`, `failed (exit N)`, `failed (no binary)`, and `timed out`, a
+GUI script can report `failed (no video)`, `failed (gif encode)`, or `failed (no gif)`.
+
+Before committing, step through every frame. The demo's paths are short temporary ones, but
+the inspector prints each message's time in UTC and in the machine's local time zone.
+
 ## Recording in CI
 
 The committed GIFs are recorded in WSL. The Demos workflow (`.github/workflows/demos.yml`)
@@ -200,6 +258,7 @@ WSL, and its runs show the pipeline still works. Start it from the Actions tab o
 offers a manual run only once the workflow is on the default branch.
 It builds the workspace, records the tapes and then the browser clips (the clips still run
 when a tape failed), and uploads a `demos` artifact holding the runs' `gifs/` and `logs/`.
+The desktop tools' Rune scripts record on Windows only, not in the workflow.
 
 Before committing a GIF, step through it frame by frame and check that nothing in it should
 stay private. The workflow never commits.

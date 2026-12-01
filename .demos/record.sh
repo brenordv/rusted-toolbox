@@ -3,6 +3,7 @@
 #
 #   bash .demos/record.sh cli [tool-folder ...]
 #   bash .demos/record.sh browser [tool-folder ...]
+#   bash .demos/record.sh gui [tool-folder ...]
 #
 # `cli` records every terminal tape (.demo/<stem>.tape) of the named tool folders, or of
 # every tool folder that has a .demo/ when none is named, with VHS. `browser` records every
@@ -15,23 +16,33 @@
 # exit, 24 browser, which the report shows as words. Node runs through an allowlisted
 # environment with the caller's HOME, where Playwright keeps its browser.
 #
+# `gui` records every Rune script (.demo/gui/<scenario>--<name>.json) of a desktop tool. It
+# builds the tool's dev-only demo binary itself (cargo build -p <package> --features demo
+# --bin <package>-demo), runs it headless with the script under EH_GUI_DEMO=<scenario>, lets
+# Rune write the video, and turns it into .demo/gui/<stem>.gif with ffmpeg. A script may
+# name relative paths only: one holding a backslash, "..", or a string that starts with /
+# or a drive letter stops the run before anything records. Runs in Git Bash on Windows.
+#
 # Each run gets a new folder under DEMO_TMP, and each demo gets its own subfolder there:
 # a copy of its tool's .demo/ (committed GIFs left out, header.tape added for a tape), and
-# an empty home next to it. VHS or Node starts in that copy with an allowlisted
-# environment, so the recorded shell or clip sees only the allowlisted variables. A tape
-# passes when VHS exits 0, the prologue's marker is in the tape's home, and <stem>.gif
-# exists in the copy; a clip passes when Node exits 0 and ffmpeg turns its video into a
-# GIF. Only then is the GIF copied into the run's gifs/ folder and moved into .demo/,
-# replacing the committed one.
+# an empty home next to it. VHS, Node, or the demo binary starts in that copy with an
+# allowlisted environment, so the recorded shell, clip, or window sees only the allowlisted
+# variables; a demo binary's HOME, USERPROFILE, TMP, and TEMP all point at its empty home.
+# A tape passes when VHS exits 0, the prologue's marker is in the tape's home, and
+# <stem>.gif exists in the copy; a clip or a GUI script passes when Node or the demo binary
+# exits 0 and ffmpeg turns its video into a GIF. Only then is the GIF copied into the run's
+# gifs/ folder and moved into .demo/, replacing the committed one.
 #
-# What it writes: the run folder, and .demo/<stem>.gif or .demo/browser/<stem>.gif for each
-# demo that passed.
-# What it never does: change its own PATH, run cargo, write to the caller's home (VHS, and
-# Playwright with its Chromium, may keep fonts or a downloaded browser there), or write any
-# other repository file.
+# What it writes: the run folder, and .demo/<stem>.gif, .demo/browser/<stem>.gif, or
+# .demo/gui/<stem>.gif for each demo that passed; `gui` also builds into cargo's target
+# folder.
+# What it never does: change its own PATH, run cargo for `cli` or `browser`, write to the
+# caller's home (VHS, and Playwright with its Chromium, may keep fonts or a downloaded
+# browser there), or write any other repository file.
 #
 # Environment:
-#   DEMO_TMP          root for run folders, outside HOME (default /tmp/rt-demos)
+#   DEMO_TMP          root for run folders, outside HOME and USERPROFILE and with no folder
+#                     named after the user (default /tmp/rt-demos, C:/rt-demos on Windows)
 #   DEMO_TIMEOUT      seconds one demo may run before it is stopped (default 300)
 #   CARGO_TARGET_DIR  cargo's target folder (default <repo>/target); the binaries come
 #                     from its debug/ folder
@@ -57,6 +68,15 @@ readonly log_excerpt_lines=30
 readonly browser_deps="$script_dir/browser"
 readonly vhs_install_hint='On Ubuntu: add the charm apt repo, then sudo apt install vhs ttyd ffmpeg (.demos/README.md has the steps)'
 readonly browser_install_hint='Install Node.js 22, 24, or 26 and ffmpeg, then run npm ci --ignore-scripts and npx --no playwright install --with-deps --only-shell chromium in .demos/browser (.demos/README.md has the steps)'
+readonly gui_install_hint='Install Rust and ffmpeg; on Windows: winget install Gyan.FFmpeg, then open a new Git Bash (.demos/README.md has the steps)'
+# The window size every GUI recording uses, in points at scale 1.
+readonly gui_size=1280x800
+
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) on_windows=1 exe_suffix=".exe" ;;
+    *) on_windows=0 exe_suffix="" ;;
+esac
+readonly on_windows exe_suffix
 
 mode=""
 timeout_seconds=""
@@ -68,16 +88,21 @@ failures=0
 declare -a entries=()
 declare -a summary_lines=()
 declare -a passed_dirs=()
+declare -a gui_packages=()
 
 usage() {
     printf '%s\n' \
         'Usage: bash .demos/record.sh cli [tool-folder ...]' \
         '       bash .demos/record.sh browser [tool-folder ...]' \
+        '       bash .demos/record.sh gui [tool-folder ...]' \
         '' \
         'cli records the VHS tapes in crates/tools/<tool-folder>/.demo/; browser records the' \
         'Playwright clips in crates/tools/<tool-folder>/.demo/browser/. With no tool folder' \
         'named, every tool folder that has them. Linux or WSL only. Build first with' \
-        'cargo build --workspace --locked. See .demos/README.md.'
+        'cargo build --workspace --locked.' \
+        '' \
+        'gui records the Rune scripts in crates/tools/<tool-folder>/.demo/gui/ through the' \
+        "tool's demo binary, which it builds. Git Bash on Windows. See .demos/README.md."
 }
 
 die() {
@@ -123,15 +148,44 @@ require_browser_deps() {
     fi
 }
 
-# A run folder inside a home folder would put that home's path into anything a tool
-# prints about its working folder.
+# The path in the form the demo binary reads: Windows form under Git Bash, as is elsewhere.
+native_path() {
+    if ((on_windows)); then
+        cygpath -w -- "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# Windows compares paths without regard to case.
+comparable_path() {
+    if ((on_windows)); then
+        printf '%s' "${1,,}"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# A run folder inside a home folder, or under a folder named after the user, would put that
+# path into anything a tool prints about its working folder.
 refuse_root_inside_home() {
-    local root="$1" home_dir resolved
+    local root="$1" compared home_dir resolved user segment
+    local -a segments=()
+    compared="$(comparable_path "$root")"
     for home_dir in "${HOME:-}" "${USERPROFILE:-}"; do
         [[ -n "$home_dir" && -d "$home_dir" ]] || continue
-        resolved="$(resolve_dir "$home_dir")"
-        if [[ "$root" == "$resolved" || "$root" == "$resolved"/* ]]; then
-            die "DEMO_TMP resolves to $root, inside the home folder $resolved; use a root outside it, such as /tmp/rt-demos"
+        resolved="$(comparable_path "$(resolve_dir "$home_dir")")"
+        if [[ "$compared" == "$resolved" || "$compared" == "$resolved"/* ]]; then
+            die "DEMO_TMP resolves to $root, inside the home folder $home_dir; use a root outside it, such as /tmp/rt-demos or C:/rt-demos"
+        fi
+    done
+
+    user="$(id -un 2>/dev/null </dev/null)" || user="${USER:-${USERNAME:-}}"
+    user="$(comparable_path "$user")"
+    IFS=/ read -ra segments <<<"$compared"
+    for segment in "${segments[@]}"; do
+        if [[ -n "$user" && "$segment" == "$user" ]]; then
+            die "DEMO_TMP resolves to $root, which has a folder named after the user; use a root such as /tmp/rt-demos or C:/rt-demos"
         fi
     done
 }
@@ -142,16 +196,21 @@ read_settings() {
         die "DEMO_TIMEOUT must be a positive whole number of seconds (got '$timeout_seconds')"
     fi
 
+    local tmp_root="${DEMO_TMP:-/tmp/rt-demos}"
+    if ((on_windows)); then
+        tmp_root="${DEMO_TMP:-${SYSTEMDRIVE:-C:}/rt-demos}"
+    fi
+    mkdir -p -- "$tmp_root"
+    demo_tmp="$(resolve_dir "$tmp_root")"
+    refuse_root_inside_home "$demo_tmp"
+}
+
+locate_binaries() {
     local target_dir="${CARGO_TARGET_DIR:-$repo_root/target}"
     if [[ ! -d "$target_dir/debug" ]]; then
         die "no debug build under $target_dir; run cargo build --workspace --locked first"
     fi
     demo_bin="$(resolve_dir "$target_dir/debug")"
-
-    local tmp_root="${DEMO_TMP:-/tmp/rt-demos}"
-    mkdir -p -- "$tmp_root"
-    demo_tmp="$(resolve_dir "$tmp_root")"
-    refuse_root_inside_home "$demo_tmp"
 }
 
 # Prints the [package] name of a Cargo.toml, which is also the name of its binary.
@@ -162,8 +221,28 @@ package_name() {
     ' "$1"
 }
 
-# Adds the tool's demos for the current mode to `entries`: its tapes (cli) or its browser
-# clips (browser), each as "<tool> <stem> <binary>".
+# Stops the run when a GUI script could name a path outside its working folder. Rune hands
+# a file-dialog answer to the app as written, so a script may hold relative paths only. The
+# check reads the whole text and fails closed: any backslash (which also covers \u escapes
+# and an escaped newline in typed text), any "..", and any string that starts with / or a
+# drive letter.
+refuse_unsafe_script() {
+    local file="$1" text
+    local shown="${file#"$repo_root"/}"
+    text="$(<"$file")"
+    if [[ "$text" == *\\* ]]; then
+        die "$shown holds a backslash; GUI scripts take no escapes and no Windows paths"
+    fi
+    if [[ "$text" == *..* ]]; then
+        die "$shown holds '..'; GUI scripts name relative paths inside their folder only"
+    fi
+    if [[ "$text" =~ \"[[:space:]]*(/|[A-Za-z]:) ]]; then
+        die "$shown holds a string that starts with / or a drive letter; GUI scripts name relative paths only"
+    fi
+}
+
+# Adds the tool's demos for the current mode to `entries`: its tapes (cli), its browser
+# clips (browser), or its Rune scripts (gui), each as "<tool> <stem> <binary>".
 add_tool_entries() {
     local tool="$1"
     local tool_dir="$repo_root/crates/tools/$tool"
@@ -180,18 +259,35 @@ add_tool_entries() {
         die "can't read a package name from crates/tools/$tool/Cargo.toml"
     fi
 
-    if [[ "$mode" == browser ]]; then
-        files=("$tool_dir"/.demo/browser/*.mjs)
-        kind="browser clip"
-    else
-        files=("$tool_dir"/.demo/*.tape)
-        kind="tape"
-    fi
+    case "$mode" in
+        browser)
+            files=("$tool_dir"/.demo/browser/*.mjs)
+            kind="browser clip"
+            ;;
+        gui)
+            files=("$tool_dir"/.demo/gui/*.json)
+            kind="GUI script"
+            if ((${#files[@]} > 0)); then
+                gui_packages+=("$binary")
+            fi
+            binary="$binary-demo"
+            ;;
+        *)
+            files=("$tool_dir"/.demo/*.tape)
+            kind="tape"
+            ;;
+    esac
     for file in "${files[@]}"; do
         stem="${file##*/}"
         stem="${stem%.*}"
         if [[ ! "$stem" =~ $name_pattern ]]; then
             die "${file#"$repo_root"/}: $kind names take lowercase letters, digits, and dashes only"
+        fi
+        if [[ "$mode" == gui ]]; then
+            if [[ "$stem" != ?*--?* ]]; then
+                die "${file#"$repo_root"/}: GUI script names start with the demo scenario: <scenario>--<name>.json"
+            fi
+            refuse_unsafe_script "$file"
         fi
         entries+=("$tool $stem $binary")
     done
@@ -203,7 +299,8 @@ select_tools() {
 
     if ((${#names[@]} == 0)); then
         for dir in "$repo_root"/crates/tools/*/.demo; do
-            if [[ "$mode" == browser && ! -d "$dir/browser" ]]; then
+            if [[ "$mode" == browser && ! -d "$dir/browser" ]] ||
+                [[ "$mode" == gui && ! -d "$dir/gui" ]]; then
                 continue
             fi
             name="${dir%/.demo}"
@@ -222,10 +319,11 @@ select_tools() {
     done
 
     if ((${#entries[@]} == 0)); then
-        if [[ "$mode" == browser ]]; then
-            die "no browser clips selected"
-        fi
-        die "no tapes selected"
+        case "$mode" in
+            browser) die "no browser clips selected" ;;
+            gui) die "no GUI scripts selected" ;;
+            *) die "no tapes selected" ;;
+        esac
     fi
 }
 
@@ -238,6 +336,11 @@ first_line() {
 print_versions() {
     local commit
     commit="$(git -C "$repo_root" rev-parse --short HEAD </dev/null 2>/dev/null)" || commit="unknown"
+    if [[ "$mode" == gui ]]; then
+        printf 'commit %s | %s | %s\n\n' "$commit" \
+            "$(first_line cargo --version)" "$(first_line ffmpeg -version)"
+        return 0
+    fi
     if [[ "$mode" == browser ]]; then
         printf 'commit %s | node %s | playwright %s | %s\n\n' "$commit" \
             "$(first_line node --version)" \
@@ -419,6 +522,54 @@ record_clip() {
     passed_dirs+=("$work" "$home")
 }
 
+# Records one GUI script. The scenario is the stem's part before "--". A failed script is
+# reported and counted; it never stops the run.
+record_gui_script() {
+    local tool="$1" stem="$2" binary="$3"
+    local work="$run_dir/$tool/gui-$stem"
+    local home="$run_dir/$tool/gui-$stem-home"
+    local log="$run_dir/logs/$tool-gui-$stem.log"
+    local video="$work/$stem.mp4"
+    local gif="$work/gui/$stem.gif"
+    local started=$SECONDS status=0 result="" native_home
+
+    prepare_work "$tool" "$work" "$home"
+    if ! require_binary "$tool" "gui/$stem" "$binary$exe_suffix" "$started"; then
+        return 0
+    fi
+    native_home="$(native_path "$home")"
+
+    (
+        cd -- "$work" &&
+            exec timeout -k 10 "$timeout_seconds" env -i \
+                PATH="$PATH" HOME="$native_home" USERPROFILE="$native_home" \
+                TMP="$native_home" TEMP="$native_home" TMPDIR="$native_home" \
+                ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} ${WINDIR:+"WINDIR=$WINDIR"} \
+                EH_GUI_DEMO="${stem%%--*}" \
+                "$demo_bin/$binary$exe_suffix" --script "gui/$stem.json" --video "$stem.mp4" \
+                --keys --pointer --size "$gui_size" --scale 1 --realtime
+    ) </dev/null >"$log" 2>&1 || status=$?
+
+    if ((status == 124 || status == 137)); then
+        result="timed out after ${timeout_seconds}s"
+    elif ((status != 0)); then
+        result="failed (exit $status)"
+    elif [[ ! -s "$video" ]]; then
+        result="failed (no video)"
+    elif ! encode_gif "$video" "$gif" "$log"; then
+        result="failed (gif encode)"
+    elif [[ ! -s "$gif" ]]; then
+        result="failed (no gif)"
+    fi
+    if [[ -n "$result" ]]; then
+        report "$tool" "gui/$stem" "$result" "$started" 0 "$log"
+        return 0
+    fi
+
+    publish_gif "$tool" "gui/$stem" "$gif" "gui/$stem.gif" "$started" "$log"
+    passed_dirs+=("$work" "$home")
+}
+
 # Runs on every exit once the run folder exists: prints the summary, removes the folders
 # of demos that passed, and keeps gifs/, logs/, and the folders of failed demos.
 finish() {
@@ -448,6 +599,7 @@ record_cli() {
     require_linux
     require_tools "$vhs_install_hint" vhs ttyd ffmpeg timeout
     read_settings
+    locate_binaries
     select_tools "$@"
 
     run_dir="$(mktemp -d "$demo_tmp/run-XXXXXX")"
@@ -468,6 +620,7 @@ record_browser() {
     require_tools "$browser_install_hint" node ffmpeg timeout
     require_browser_deps
     read_settings
+    locate_binaries
     select_tools "$@"
 
     run_dir="$(mktemp -d "$demo_tmp/run-XXXXXX")"
@@ -482,6 +635,41 @@ record_browser() {
     done
 }
 
+record_gui() {
+    mode=gui
+    local -a tools=(cargo ffmpeg timeout)
+    if ((on_windows)); then
+        tools+=(cygpath)
+    fi
+    require_tools "$gui_install_hint" "${tools[@]}"
+    # Windows has a timeout.exe of its own, which pauses and runs no command.
+    if ((on_windows)) && [[ "$(command -v timeout)" != /usr/bin/timeout ]]; then
+        die "timeout resolves to $(command -v timeout), not Git Bash's /usr/bin/timeout"
+    fi
+    read_settings
+    select_tools "$@"
+
+    local package
+    for package in "${gui_packages[@]}"; do
+        printf 'Building %s-demo\n' "$package"
+        if ! cargo build -p "$package" --features demo --bin "$package-demo" --locked </dev/null; then
+            die "cargo build of $package-demo failed"
+        fi
+    done
+    locate_binaries
+
+    run_dir="$(mktemp -d "$demo_tmp/run-XXXXXX")"
+    trap finish EXIT
+    mkdir -- "$run_dir/logs" "$run_dir/gifs"
+    print_versions
+
+    local entry tool stem binary
+    for entry in "${entries[@]}"; do
+        read -r tool stem binary <<<"$entry"
+        record_gui_script "$tool" "$stem" "$binary"
+    done
+}
+
 main() {
     case "${1:-}" in
         cli)
@@ -491,6 +679,10 @@ main() {
         browser)
             shift
             record_browser "$@"
+            ;;
+        gui)
+            shift
+            record_gui "$@"
             ;;
         -h | --help)
             usage
