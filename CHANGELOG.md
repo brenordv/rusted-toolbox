@@ -37,6 +37,9 @@
 - `head` 1.3.1 and `tail` 1.4.1 stop on Ctrl+C without printing a warning, as GNU head and
   tail do; exit code 130 and the `--log-level debug` line stay. `common-signal-monitor` 1.1.0
   gains `setup_quiet_shutdown` for them; the other tools keep the warning.
+- `whurl` 3.3.0 finds `requests/` in the current folder too, as its readme said. When the
+  current folder's and the binary's collections both hold the requested file, it asks which to
+  run, or stops outside a terminal; `WHURL_REQUEST_HOME` still picks one outright.
 
 ## v9
 - `eh-gui`'s connection sheet has a muted hint under each sign-in field saying what goes in it,

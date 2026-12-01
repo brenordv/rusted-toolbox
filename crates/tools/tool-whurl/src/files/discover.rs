@@ -20,6 +20,22 @@ pub enum DiscoverError {
     ExecutableWithoutParent,
     #[error("requests directory not found at {0}")]
     RequestsDirMissing(Utf8PathBuf),
+    #[error(
+        "no `requests` folder in the working folder or at {beside_binary}; set WHURL_REQUEST_HOME to use another folder"
+    )]
+    RequestsRootNotFound { beside_binary: Utf8PathBuf },
+    #[error(
+        "both {beside_binary} (next to the whurl binary) and {current} (current folder) hold {request}; set WHURL_REQUEST_HOME to the one to use"
+    )]
+    BothCollectionsHold {
+        request: String,
+        beside_binary: Utf8PathBuf,
+        current: Utf8PathBuf,
+    },
+    #[error("no collection chosen; nothing ran")]
+    ChoiceCancelled,
+    #[error("couldn't ask which collection to use: {0}")]
+    Prompt(#[source] io::Error),
     #[error("API '{api}' not found under {root}")]
     ApiNotFound { api: String, root: Utf8PathBuf },
     #[error("failed to read directory {path}: {source}")]
@@ -30,30 +46,67 @@ pub enum DiscoverError {
     },
 }
 
+/// Name of the collection folder whurl looks for in the working folder and next to its binary.
+pub(super) const REQUESTS_DIR_NAME: &str = "requests";
+
+/// Finds the requests root, whatever it holds: the folder `WHURL_REQUEST_HOME` names when it is
+/// set, otherwise `requests` in the working folder, otherwise `requests` next to the whurl
+/// binary.
+///
+/// # Errors
+///
+/// `RequestsDirMissing` when `WHURL_REQUEST_HOME` names no folder; `RequestsRootNotFound`
+/// when neither default place holds a `requests` folder; `CurrentExe`,
+/// `ExecutableWithoutParent`, or `InvalidUtf8Env` when the working folder has none and the
+/// binary's folder can't be determined.
 pub fn locate_requests_root() -> Result<Utf8PathBuf, DiscoverError> {
+    if let Some(root) = requests_home()? {
+        return Ok(root);
+    }
+
+    pick_requests_root(Utf8Path::new(REQUESTS_DIR_NAME), binary_folder)
+}
+
+/// The folder `WHURL_REQUEST_HOME` names, when it is set.
+pub(super) fn requests_home() -> Result<Option<Utf8PathBuf>, DiscoverError> {
     if let Ok(env_path) = env::var("WHURL_REQUEST_HOME") {
         let root = Utf8PathBuf::from(env_path);
         if !root.is_dir() {
             return Err(DiscoverError::RequestsDirMissing(root));
         }
 
-        return Ok(root);
+        return Ok(Some(root));
     }
 
+    Ok(None)
+}
+
+/// Returns `current` when it is a folder, otherwise `requests` inside the folder
+/// `binary_folder` returns. `binary_folder` runs only when `current` is not a folder.
+pub(super) fn pick_requests_root(
+    current: &Utf8Path,
+    binary_folder: impl FnOnce() -> Result<Utf8PathBuf, DiscoverError>,
+) -> Result<Utf8PathBuf, DiscoverError> {
+    if current.is_dir() {
+        return Ok(current.to_path_buf());
+    }
+
+    let beside_binary = binary_folder()?.join(REQUESTS_DIR_NAME);
+    if beside_binary.is_dir() {
+        return Ok(beside_binary);
+    }
+
+    Err(DiscoverError::RequestsRootNotFound { beside_binary })
+}
+
+/// The folder holding the running whurl binary.
+pub(super) fn binary_folder() -> Result<Utf8PathBuf, DiscoverError> {
     let exe_path = env::current_exe().map_err(DiscoverError::CurrentExe)?;
     let Some(exe_dir) = exe_path.parent() else {
         return Err(DiscoverError::ExecutableWithoutParent);
     };
 
-    let exe_dir_utf8 = Utf8PathBuf::from_path_buf(exe_dir.to_path_buf())
-        .map_err(|_| DiscoverError::InvalidUtf8Env)?;
-
-    let root = exe_dir_utf8.join("requests");
-    if root.is_dir() {
-        return Ok(root);
-    }
-
-    Err(DiscoverError::RequestsDirMissing(root))
+    Utf8PathBuf::from_path_buf(exe_dir.to_path_buf()).map_err(|_| DiscoverError::InvalidUtf8Env)
 }
 
 pub fn list_apis(requests_root: &Utf8Path) -> Result<Vec<String>, DiscoverError> {
@@ -180,5 +233,67 @@ pub fn load_dynamic_vars_file(
         }
         Err(ResolveError::FileNotFound { .. }) if !required => Ok(None),
         Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use tempfile::tempdir;
+
+    fn utf8(path: &Path) -> Utf8PathBuf {
+        Utf8PathBuf::from_path_buf(path.to_path_buf()).expect("utf8 path")
+    }
+
+    #[test]
+    fn pick_requests_root_uses_the_working_folder_without_looking_up_the_binary() {
+        let temp = tempdir().expect("tempdir");
+        let current = utf8(&temp.path().join("work").join(REQUESTS_DIR_NAME));
+        fs::create_dir_all(&current).expect("working-folder requests");
+
+        let root = pick_requests_root(&current, || panic!("binary folder looked up"))
+            .expect("requests root");
+
+        assert_eq!(root, current);
+    }
+
+    #[test]
+    fn pick_requests_root_falls_back_to_the_binary_folder() {
+        let temp = tempdir().expect("tempdir");
+        let current = utf8(&temp.path().join("work").join(REQUESTS_DIR_NAME));
+        let binary = utf8(&temp.path().join("bin"));
+        fs::create_dir_all(binary.join(REQUESTS_DIR_NAME)).expect("binary-folder requests");
+
+        let root = pick_requests_root(&current, || Ok(binary.clone())).expect("requests root");
+
+        assert_eq!(root, binary.join(REQUESTS_DIR_NAME));
+    }
+
+    #[test]
+    fn pick_requests_root_without_either_folder_names_the_binary_candidate() {
+        let temp = tempdir().expect("tempdir");
+        let current = utf8(&temp.path().join("work").join(REQUESTS_DIR_NAME));
+        let binary = utf8(&temp.path().join("bin"));
+
+        let error = pick_requests_root(&current, || Ok(binary.clone())).expect_err("no root");
+
+        match error {
+            DiscoverError::RequestsRootNotFound { beside_binary } => {
+                assert_eq!(beside_binary, binary.join(REQUESTS_DIR_NAME));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn pick_requests_root_returns_the_binary_lookup_error() {
+        let temp = tempdir().expect("tempdir");
+        let current = utf8(&temp.path().join("work").join(REQUESTS_DIR_NAME));
+
+        let error = pick_requests_root(&current, || Err(DiscoverError::ExecutableWithoutParent))
+            .expect_err("binary lookup error");
+
+        assert!(matches!(error, DiscoverError::ExecutableWithoutParent));
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0
+- whurl looks for `requests/` in the current folder as well as next to its binary, as the readme
+  has said all along; `WHURL_REQUEST_HOME` still wins over both. When both folders exist, `run`
+  and `dry-run` use the one that holds the requested file. When both hold it, whurl asks which to
+  run in a terminal, and elsewhere stops with exit code 3 and names both. `list` lists the first
+  folder found. With neither folder present, the error names both places.
+
 ## 3.2.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/whurl/logs` (they went to
   `~/.whurl/logs`). The old folder is not moved, since another program may use that name;

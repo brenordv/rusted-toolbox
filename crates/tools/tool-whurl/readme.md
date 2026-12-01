@@ -35,7 +35,7 @@ The requests go to `https` serving a small sample API on 127.0.0.1, started out 
 the recording.
 
 ## Features
-- Automatic `requests/` root detection (crate-relative, binary-relative, or `WHURL_REQUEST_HOME` override).
+- Automatic `requests/` root detection (current folder, binary-relative, or `WHURL_REQUEST_HOME` override).
 - Include graph cycle detection plus optional boundary markers for readability.
 - Per-include environment overrides (`env=NAME`) and inline variable feeds (`-> { k=v }`) on `@include`.
 - Source-to-merged line mapping so failures are reported against original files.
@@ -50,6 +50,13 @@ The `WHURL_REQUEST_HOME` environment variable can be used to override the defaul
 
 By default, Whurl will look for `requests/` in the current working directory, and if not found, in the binary's 
 directory.
+
+When both places have a `requests/` folder, `run` and `dry-run` use the one that holds the API and file you asked
+for. When both hold it, whurl lists the two and asks which to run (`1` is the one next to the binary). When its input
+or error output isn't a terminal (piped input, redirected stderr, CI), it stops and names both instead, and
+`WHURL_REQUEST_HOME` picks one. `list` lists the first folder found. A collection runs with your `HURL_*` values,
+your network access, and curl's credential options, whatever the `$shell` gate says, so run only collections you
+trust.
 
 ## Syntax
 ### #@include

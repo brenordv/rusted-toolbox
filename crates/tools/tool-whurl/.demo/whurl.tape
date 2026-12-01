@@ -27,8 +27,7 @@ Enter
 Wait
 Show
 
-# whurl finds a collection through WHURL_REQUEST_HOME or next to its own binary.
-Type "WHURL_REQUEST_HOME=requests whurl run shop order --test"
+Type "whurl run shop order --test"
 Sleep 300ms
 Enter
 Wait+Screen /2.2 entries passed/
