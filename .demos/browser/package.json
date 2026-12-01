@@ -1,0 +1,12 @@
+{
+  "name": "rusted-toolbox-demo-browser",
+  "private": true,
+  "description": "Pinned Playwright for the browser demo clips (crates/tools/*/.demo/browser/*.mjs).",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  }
+}

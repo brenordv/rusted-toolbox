@@ -7,11 +7,16 @@ crates/tools/<tool-folder>/.demo/
   <stem>.tape        one VHS tape per terminal demo; <stem> is the tool's name, or <name>-<topic>
   <stem>.gif         the recording of that tape, linked from the tool's readme
   <sample inputs>    small files the tapes read, a few KB each
+  browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
+  browser/<stem>.gif its recording
 ```
 
 This folder holds the shared pieces:
 
-- `record.sh` records the tapes. It runs on Linux or in WSL.
+- `record.sh` records the tapes (`cli`) and the browser clips (`browser`). It runs on Linux or
+  in WSL.
+- `browser/` pins the Playwright version the browser clips use (`package.json` and its
+  lockfile).
 - `header.tape` holds the settings every tape uses and the hidden prologue that sets up its
   shell.
 - The three `*-demo-0001.mp4` files are older hand-made recordings, linked from the root
@@ -128,14 +133,56 @@ and the folders of failed tapes until you delete them. In WSL, `/tmp` is a tmpfs
 empties whenever the distro stops, so read a failed run's logs before closing the last
 WSL terminal.
 
+## Browser clips
+
+A tool that people use in a browser gets a browser clip next to its tape. Today that is
+`https` alone (`crates/tools/tool-http-server/.demo/browser/https.mjs`). The clip is a Node
+script that starts the tool's server on 127.0.0.1, drives a headless Chromium through
+[Playwright](https://playwright.dev/docs/videos), records the page to a video, and checks the
+result; `record.sh browser` then turns the video into a GIF with ffmpeg. A page video holds
+the page alone: no address bar, no mouse pointer, and no download bar.
+
+The rules, on top of the tape rules that apply:
+
+- Review a clip like code, and `.demos/browser/` too: Node runs them with your user's rights.
+- A served sample folder holds only inert files (text, CSV, PNG). An HTML or SVG file there
+  would be code running in the browser, so it gets the same review.
+- A clip fails on its own when a step can't find what it looks for, and it checks its end
+  result (the `https` clip, that the download arrived as a non-empty `.zip`).
+
+Install once in WSL, from the repository root (the last command installs OS packages, so it
+asks for sudo). Playwright supports Node.js 22, 24, and 26; `--ignore-scripts` keeps a package's own
+install scripts from running, and `npx --no` uses the pinned package or fails:
+
+```bash
+cd .demos/browser
+npm ci --ignore-scripts
+npx --no playwright install --with-deps --only-shell chromium
+```
+
+Then build the tool and record:
+
+```bash
+export CARGO_TARGET_DIR="$HOME/rt-target"
+cargo build -p https --locked
+bash .demos/record.sh browser tool-http-server
+```
+
+Besides the tape report's `ok`, `failed (exit N)`, `failed (no binary)`, and `timed out`,
+a clip can report `failed (port busy)` (something already answers on its port),
+`failed (server start)`, `failed (step)` (a screenshot of where it stopped stays in the kept
+folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
+`failed (gif encode)`, or `failed (no gif)`.
+
 ## Recording in CI
 
-The GIFs that get committed come from the Demos workflow (`.github/workflows/demos.yml`),
-since a runner has no personal paths, a fixed font set, and a clean home. Start it from the
-Actions tab or with `gh workflow run demos.yml`, optionally passing tool folders in the
-`tools` input; GitHub offers a manual run only once the workflow is on the default branch.
-It builds the workspace, records, and uploads a `demos` artifact holding the run's `gifs/`
-and `logs/`.
+The committed GIFs are recorded in WSL. The Demos workflow (`.github/workflows/demos.yml`)
+records the same tapes and clips on a clean runner, so anyone can re-record without setting up
+WSL, and its runs show the pipeline still works. Start it from the Actions tab or with
+`gh workflow run demos.yml`, optionally passing tool folders in the `tools` input; GitHub
+offers a manual run only once the workflow is on the default branch.
+It builds the workspace, records the tapes and then the browser clips (the clips still run
+when a tape failed), and uploads a `demos` artifact holding the runs' `gifs/` and `logs/`.
 
 Before committing a GIF, step through it frame by frame and check that nothing in it should
 stay private. The workflow never commits.

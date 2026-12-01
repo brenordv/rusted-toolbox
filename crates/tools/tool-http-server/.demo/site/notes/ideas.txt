@@ -1,0 +1,2 @@
+- A rain gauge on the north corner
+- Hourly charts on the dashboard

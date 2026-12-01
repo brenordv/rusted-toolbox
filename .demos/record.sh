@@ -1,32 +1,45 @@
 #!/usr/bin/env bash
-# Records the tool demos under crates/tools/<tool-folder>/.demo/ with VHS.
+# Records the tool demos under crates/tools/<tool-folder>/.demo/.
 #
 #   bash .demos/record.sh cli [tool-folder ...]
+#   bash .demos/record.sh browser [tool-folder ...]
 #
 # `cli` records every terminal tape (.demo/<stem>.tape) of the named tool folders, or of
-# every tool folder that has a .demo/ when none is named. Build first:
+# every tool folder that has a .demo/ when none is named, with VHS. `browser` records every
+# browser clip (.demo/browser/<stem>.mjs) the same way with Node and Playwright, then turns
+# the clip's video into .demo/browser/<stem>.gif with ffmpeg. Build first:
 # cargo build --workspace --locked.
 #
-# Each run gets a new folder under DEMO_TMP, and each tape gets its own subfolder there:
-# a copy of its tool's .demo/ (committed GIFs left out) plus header.tape, and an empty
-# home next to it. VHS starts in that copy with an allowlisted environment, so the
-# recorded shell sees none of the caller's variables. A tape passes when VHS exits 0, the
-# prologue's marker is in the tape's home, and <stem>.gif exists in the copy. Only then is
-# the GIF copied into the run's gifs/ folder and moved into .demo/, replacing the
-# committed one.
+# A browser clip starts its own server, drives a headless Chromium, saves <stem>.webm in its
+# working folder, and exits 0, or one of 20 port busy, 21 server start, 22 step, 23 server
+# exit, 24 browser, which the report shows as words. Node runs through an allowlisted
+# environment with the caller's HOME, where Playwright keeps its browser.
 #
-# What it writes: the run folder, and .demo/<stem>.gif for each tape that passed.
-# What it never does: change its own PATH, run cargo, write to the caller's home (VHS
-# itself may keep fonts or a downloaded browser there), or write any other repository
-# file.
+# Each run gets a new folder under DEMO_TMP, and each demo gets its own subfolder there:
+# a copy of its tool's .demo/ (committed GIFs left out, header.tape added for a tape), and
+# an empty home next to it. VHS or Node starts in that copy with an allowlisted
+# environment, so the recorded shell or clip sees only the allowlisted variables. A tape
+# passes when VHS exits 0, the prologue's marker is in the tape's home, and <stem>.gif
+# exists in the copy; a clip passes when Node exits 0 and ffmpeg turns its video into a
+# GIF. Only then is the GIF copied into the run's gifs/ folder and moved into .demo/,
+# replacing the committed one.
+#
+# What it writes: the run folder, and .demo/<stem>.gif or .demo/browser/<stem>.gif for each
+# demo that passed.
+# What it never does: change its own PATH, run cargo, write to the caller's home (VHS, and
+# Playwright with its Chromium, may keep fonts or a downloaded browser there), or write any
+# other repository file.
 #
 # Environment:
 #   DEMO_TMP          root for run folders, outside HOME (default /tmp/rt-demos)
-#   DEMO_TIMEOUT      seconds one tape may run before it is stopped (default 300)
+#   DEMO_TIMEOUT      seconds one demo may run before it is stopped (default 300)
 #   CARGO_TARGET_DIR  cargo's target folder (default <repo>/target); the binaries come
 #                     from its debug/ folder
+#   XDG_CACHE_HOME, PLAYWRIGHT_BROWSERS_PATH
+#                     passed on to a browser clip when set, since Playwright looks for its
+#                     browser there
 #
-# Exit status: 0 when every selected tape passed, 1 when any failed or timed out, 2 for a
+# Exit status: 0 when every selected demo passed, 1 when any failed or timed out, 2 for a
 # usage or setup error.
 
 set -euo pipefail
@@ -41,23 +54,29 @@ readonly oversize_bytes=$((2 * 1024 * 1024))
 readonly name_pattern='^[a-z0-9-]+$'
 # Enough for VHS's error line plus a full 24-row screen dump, which follows it in the log.
 readonly log_excerpt_lines=30
+readonly browser_deps="$script_dir/browser"
+readonly vhs_install_hint='On Ubuntu: add the charm apt repo, then sudo apt install vhs ttyd ffmpeg (.demos/README.md has the steps)'
+readonly browser_install_hint='Install Node.js 22, 24, or 26 and ffmpeg, then run npm ci --ignore-scripts and npx --no playwright install --with-deps --only-shell chromium in .demos/browser (.demos/README.md has the steps)'
 
+mode=""
 timeout_seconds=""
 demo_bin=""
 demo_tmp=""
 run_dir=""
 recorded=0
 failures=0
-declare -a tape_entries=()
+declare -a entries=()
 declare -a summary_lines=()
 declare -a passed_dirs=()
 
 usage() {
     printf '%s\n' \
         'Usage: bash .demos/record.sh cli [tool-folder ...]' \
+        '       bash .demos/record.sh browser [tool-folder ...]' \
         '' \
-        'Records the VHS tapes in crates/tools/<tool-folder>/.demo/, or in every tool' \
-        'folder with a .demo/ when none is named. Linux or WSL only. Build first with' \
+        'cli records the VHS tapes in crates/tools/<tool-folder>/.demo/; browser records the' \
+        'Playwright clips in crates/tools/<tool-folder>/.demo/browser/. With no tool folder' \
+        'named, every tool folder that has them. Linux or WSL only. Build first with' \
         'cargo build --workspace --locked. See .demos/README.md.'
 }
 
@@ -79,13 +98,28 @@ require_linux() {
 }
 
 require_tools() {
+    local hint="$1"
+    shift
     local -a missing=()
     local tool
     for tool in "$@"; do
         command -v -- "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
     if ((${#missing[@]} > 0)); then
-        die "missing ${missing[*]}. On Ubuntu: add the charm apt repo, then sudo apt install vhs ttyd ffmpeg (.demos/README.md has the steps)"
+        die "missing ${missing[*]}. $hint"
+    fi
+}
+
+# Playwright supports Node.js 22, 24, and 26; the pinned package has to be installed.
+require_browser_deps() {
+    local major
+    major="$(node -p 'process.versions.node.split(".")[0]' </dev/null)"
+    case "$major" in
+        22 | 24 | 26) ;;
+        *) die "Node.js $major isn't one Playwright supports (22, 24, or 26). $browser_install_hint" ;;
+    esac
+    if [[ ! -f "$browser_deps/node_modules/playwright/package.json" ]]; then
+        die "playwright isn't installed in .demos/browser. $browser_install_hint"
     fi
 }
 
@@ -128,10 +162,13 @@ package_name() {
     ' "$1"
 }
 
-add_tool_tapes() {
+# Adds the tool's demos for the current mode to `entries`: its tapes (cli) or its browser
+# clips (browser), each as "<tool> <stem> <binary>".
+add_tool_entries() {
     local tool="$1"
     local tool_dir="$repo_root/crates/tools/$tool"
-    local link binary tape stem
+    local link binary file stem kind
+    local -a files=()
 
     link="$(find "$tool_dir/.demo" -type l -print -quit)"
     if [[ -n "$link" ]]; then
@@ -143,13 +180,20 @@ add_tool_tapes() {
         die "can't read a package name from crates/tools/$tool/Cargo.toml"
     fi
 
-    for tape in "$tool_dir"/.demo/*.tape; do
-        stem="${tape##*/}"
-        stem="${stem%.tape}"
+    if [[ "$mode" == browser ]]; then
+        files=("$tool_dir"/.demo/browser/*.mjs)
+        kind="browser clip"
+    else
+        files=("$tool_dir"/.demo/*.tape)
+        kind="tape"
+    fi
+    for file in "${files[@]}"; do
+        stem="${file##*/}"
+        stem="${stem%.*}"
         if [[ ! "$stem" =~ $name_pattern ]]; then
-            die "crates/tools/$tool/.demo/$stem.tape: tape names take lowercase letters, digits, and dashes only"
+            die "${file#"$repo_root"/}: $kind names take lowercase letters, digits, and dashes only"
         fi
-        tape_entries+=("$tool $stem $binary")
+        entries+=("$tool $stem $binary")
     done
 }
 
@@ -159,6 +203,9 @@ select_tools() {
 
     if ((${#names[@]} == 0)); then
         for dir in "$repo_root"/crates/tools/*/.demo; do
+            if [[ "$mode" == browser && ! -d "$dir/browser" ]]; then
+                continue
+            fi
             name="${dir%/.demo}"
             names+=("${name##*/}")
         done
@@ -171,10 +218,13 @@ select_tools() {
         if [[ ! -d "$repo_root/crates/tools/$name/.demo" ]]; then
             die "crates/tools/$name/.demo doesn't exist"
         fi
-        add_tool_tapes "$name"
+        add_tool_entries "$name"
     done
 
-    if ((${#tape_entries[@]} == 0)); then
+    if ((${#entries[@]} == 0)); then
+        if [[ "$mode" == browser ]]; then
+            die "no browser clips selected"
+        fi
         die "no tapes selected"
     fi
 }
@@ -188,6 +238,14 @@ first_line() {
 print_versions() {
     local commit
     commit="$(git -C "$repo_root" rev-parse --short HEAD </dev/null 2>/dev/null)" || commit="unknown"
+    if [[ "$mode" == browser ]]; then
+        printf 'commit %s | node %s | playwright %s | %s\n\n' "$commit" \
+            "$(first_line node --version)" \
+            "$(first_line node -p 'require(process.argv[1]).version' \
+                "$browser_deps/node_modules/playwright/package.json")" \
+            "$(first_line ffmpeg -version)"
+        return 0
+    fi
     printf 'commit %s | %s | %s | %s\n\n' "$commit" \
         "$(first_line vhs --version)" "$(first_line ttyd --version)" "$(first_line ffmpeg -version)"
 }
@@ -213,25 +271,58 @@ report() {
     fi
 }
 
+# Makes a demo's working copy of its tool's .demo/, committed GIFs left out, and the empty
+# home next to it.
+prepare_work() {
+    local tool="$1" work="$2" home="$3"
+    mkdir -p -- "$run_dir/$tool"
+    mkdir -- "$work" "$home"
+    cp -R -- "$repo_root/crates/tools/$tool/.demo/." "$work/"
+    find "$work" -type f -name '*.gif' -delete
+}
+
+# Returns 0 when the tool's binary was built; otherwise reports the demo as failed and
+# returns 1.
+require_binary() {
+    local tool="$1" label="$2" binary="$3" started="$4"
+    if [[ -x "$demo_bin/$binary" ]]; then
+        return 0
+    fi
+    report "$tool" "$label" "failed (no binary)" "$started" 0 ""
+    printf '    %s/%s is missing; build the workspace first\n' "$demo_bin" "$binary"
+    return 1
+}
+
+# Publishes a demo that passed: copies its GIF to gifs/<tool>/<gif_path> in the run folder,
+# moves it to .demo/<gif_path>, and reports it.
+publish_gif() {
+    local tool="$1" label="$2" gif="$3" gif_path="$4" started="$5" log="$6"
+    local run_copy="$run_dir/gifs/$tool/$gif_path"
+    local bytes result="ok"
+
+    bytes="$(wc -c <"$gif")"
+    bytes=$((bytes))
+    mkdir -p -- "${run_copy%/*}"
+    cp -- "$gif" "$run_copy"
+    mv -f -- "$gif" "$repo_root/crates/tools/$tool/.demo/$gif_path"
+    if ((bytes > oversize_bytes)); then
+        result="ok (oversize)"
+    fi
+    report "$tool" "$label" "$result" "$started" "$bytes" "$log"
+}
+
 # Records one tape. A failed tape is reported and counted; it never stops the run.
 record_tape() {
     local tool="$1" stem="$2" binary="$3"
-    local demo_dir="$repo_root/crates/tools/$tool/.demo"
     local work="$run_dir/$tool/$stem"
     local home="$run_dir/$tool/$stem-home"
     local log="$run_dir/logs/$tool-$stem.log"
     local gif="$work/$stem.gif"
-    local started=$SECONDS status=0 bytes=0 result=""
+    local started=$SECONDS status=0 result=""
 
-    mkdir -p -- "$run_dir/$tool"
-    mkdir -- "$work" "$home"
-    cp -R -- "$demo_dir/." "$work/"
-    find "$work" -type f -name '*.gif' -delete
+    prepare_work "$tool" "$work" "$home"
     cp -- "$script_dir/header.tape" "$work/header.tape"
-
-    if [[ ! -x "$demo_bin/$binary" ]]; then
-        report "$tool" "$stem" "failed (no binary)" "$started" 0 ""
-        printf '    %s/%s is missing; build the workspace first\n' "$demo_bin" "$binary"
+    if ! require_binary "$tool" "$stem" "$binary" "$started"; then
         return 0
     fi
 
@@ -257,22 +348,79 @@ record_tape() {
         return 0
     fi
 
-    bytes="$(wc -c <"$gif")"
-    bytes=$((bytes))
-    mkdir -p -- "$run_dir/gifs/$tool"
-    cp -- "$gif" "$run_dir/gifs/$tool/$stem.gif"
-    mv -f -- "$gif" "$demo_dir/$stem.gif"
+    publish_gif "$tool" "$stem" "$gif" "$stem.gif" "$started" "$log"
     passed_dirs+=("$work" "$home")
+}
 
-    result="ok"
-    if ((bytes > oversize_bytes)); then
-        result="ok (oversize)"
+# Turns a video into a GIF with ffmpeg's two-pass palette, about 960 px wide at 15 frames a
+# second, appending ffmpeg's output to the log.
+encode_gif() {
+    local input="$1" output="$2" log="$3"
+    local palette="${output%.gif}.palette.png"
+    local filters="fps=15,scale=960:-1:flags=lanczos"
+
+    ffmpeg -nostdin -y -loglevel error -i "$input" -vf "$filters,palettegen" "$palette" \
+        </dev/null >>"$log" 2>&1 &&
+        ffmpeg -nostdin -y -loglevel error -i "$input" -i "$palette" \
+            -lavfi "$filters [x]; [x][1:v] paletteuse" "$output" </dev/null >>"$log" 2>&1
+}
+
+# Records one browser clip. A failed clip is reported and counted; it never stops the run.
+record_clip() {
+    local tool="$1" stem="$2" binary="$3"
+    local work="$run_dir/$tool/browser-$stem"
+    local home="$run_dir/$tool/browser-$stem-home"
+    local log="$run_dir/logs/$tool-browser-$stem.log"
+    local video="$work/$stem.webm"
+    local gif="$work/browser/$stem.gif"
+    local started=$SECONDS status=0 result=""
+
+    prepare_work "$tool" "$work" "$home"
+    mkdir -- "$work/.clip-tmp"
+    if ! require_binary "$tool" "browser/$stem" "$binary" "$started"; then
+        return 0
     fi
-    report "$tool" "$stem" "$result" "$started" "$bytes" "$log"
+
+    (
+        cd -- "$work" &&
+            exec timeout -k 10 "$timeout_seconds" env -i \
+                PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 TMPDIR="$work/.clip-tmp" \
+                DEMO_BIN="$demo_bin" DEMO_HOME="$home" DEMO_BROWSER_DEPS="$browser_deps" \
+                ${XDG_CACHE_HOME:+"XDG_CACHE_HOME=$XDG_CACHE_HOME"} \
+                ${PLAYWRIGHT_BROWSERS_PATH:+"PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH"} \
+                node "browser/$stem.mjs"
+    ) </dev/null >"$log" 2>&1 || status=$?
+
+    case "$status" in
+        0) ;;
+        20) result="failed (port busy)" ;;
+        21) result="failed (server start)" ;;
+        22) result="failed (step)" ;;
+        23) result="failed (server exit)" ;;
+        24) result="failed (browser)" ;;
+        124 | 137) result="timed out after ${timeout_seconds}s" ;;
+        *) result="failed (exit $status)" ;;
+    esac
+    if [[ -z "$result" && ! -s "$video" ]]; then
+        result="failed (no video)"
+    fi
+    if [[ -z "$result" ]] && ! encode_gif "$video" "$gif" "$log"; then
+        result="failed (gif encode)"
+    fi
+    if [[ -z "$result" && ! -s "$gif" ]]; then
+        result="failed (no gif)"
+    fi
+    if [[ -n "$result" ]]; then
+        report "$tool" "browser/$stem" "$result" "$started" 0 "$log"
+        return 0
+    fi
+
+    publish_gif "$tool" "browser/$stem" "$gif" "browser/$stem.gif" "$started" "$log"
+    passed_dirs+=("$work" "$home")
 }
 
 # Runs on every exit once the run folder exists: prints the summary, removes the folders
-# of tapes that passed, and keeps gifs/, logs/, and the folders of failed tapes.
+# of demos that passed, and keeps gifs/, logs/, and the folders of failed demos.
 finish() {
     local status=$?
     local line dir
@@ -286,8 +434,8 @@ finish() {
         rm -rf -- "$dir" || printf 'record.sh: could not remove %s\n' "$dir" >&2
     done
     printf 'Run folder: %s\n' "$run_dir"
-    printf '%s\n' "  gifs/ holds this run's recordings and logs/ every tape's VHS output; folders of" \
-        "  failed tapes are kept. Delete the run folder by hand when you're done with it."
+    printf '%s\n' "  gifs/ holds this run's recordings and logs/ every demo's output; folders of" \
+        "  failed demos are kept. Delete the run folder by hand when you're done with it."
 
     if ((status == 0 && failures > 0)); then
         status=1
@@ -296,8 +444,9 @@ finish() {
 }
 
 record_cli() {
+    mode=cli
     require_linux
-    require_tools vhs ttyd ffmpeg timeout
+    require_tools "$vhs_install_hint" vhs ttyd ffmpeg timeout
     read_settings
     select_tools "$@"
 
@@ -307,9 +456,29 @@ record_cli() {
     print_versions
 
     local entry tool stem binary
-    for entry in "${tape_entries[@]}"; do
+    for entry in "${entries[@]}"; do
         read -r tool stem binary <<<"$entry"
         record_tape "$tool" "$stem" "$binary"
+    done
+}
+
+record_browser() {
+    mode=browser
+    require_linux
+    require_tools "$browser_install_hint" node ffmpeg timeout
+    require_browser_deps
+    read_settings
+    select_tools "$@"
+
+    run_dir="$(mktemp -d "$demo_tmp/run-XXXXXX")"
+    trap finish EXIT
+    mkdir -- "$run_dir/logs" "$run_dir/gifs"
+    print_versions
+
+    local entry tool stem binary
+    for entry in "${entries[@]}"; do
+        read -r tool stem binary <<<"$entry"
+        record_clip "$tool" "$stem" "$binary"
     done
 }
 
@@ -318,6 +487,10 @@ main() {
         cli)
             shift
             record_cli "$@"
+            ;;
+        browser)
+            shift
+            record_browser "$@"
             ;;
         -h | --help)
             usage
