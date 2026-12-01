@@ -11,6 +11,15 @@ It runs a simple 1-second loop that schedules connectivity and speed checks usin
 - Cleans up activity older than 1 year (configurable interval)
 - Notifies on outage recovery and speed threshold changes
 
+## Demo
+
+![netquality running connectivity checks and raising a speed notification, then stopping on Ctrl+C](.demo/netquality.gif)
+
+Trace logging for netquality's own module shows each check and the notification, which the
+default log level keeps quiet. The connectivity checks are real; the speed test is a stand-in
+script that prints a fixed Ookla-style result (55 of the expected 100 Mbps down), so recording
+the demo downloads no test data.
+
 ## Command-Line Options
 - `--config <FILE>`: Path to a JSON configuration file (mutually exclusive with the tool-specific flags below)
 - `--url <URL>`: Connectivity check URL (repeatable)

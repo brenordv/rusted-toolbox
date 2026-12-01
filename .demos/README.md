@@ -56,14 +56,24 @@ The rules:
   scrolls, a wait never sees the new lines.
 - Show only our tools. A tape may show its results with another of our tools (`cat`, `head`,
   `lookup`), so build those too: `record.sh` checks only the tape's own tool, and a missing
-  `cat` or `head` falls through to coreutils without failing. The one other command is `ls -go`
-  in touch's tape, since touch prints nothing and no tool of ours shows file times; `-go`
-  leaves out the owner and group names.
+  `cat` or `head` falls through to coreutils without failing. The other commands are `ls -go`
+  in touch's tape, since touch prints nothing and no tool of ours shows file times (`-go`
+  leaves out the owner and group names), and tmux in whisper's, which runs the two sides of a
+  chat in two panes.
 - Hidden setup (between `Hide` and `Show`) uses shell built-ins such as `export`, `cd`, and
-  `printf`, plus `sleep` and `clear`, never `cat`, `head`, `tail`, or `touch`: the prologue
-  puts our binaries first on PATH, so those names run our ports, not coreutils. Text typed
-  while hidden stays on the screen, so hidden setup ends with `clear`, and splits any text a
-  later `Wait` looks for across a `printf` argument.
+  `printf`, plus `sleep`, `clear`, `mkdir`, `chmod`, `timeout`, `tmux`, and our own tools,
+  never `cat`, `head`, `tail`, or `touch`: the prologue puts our binaries first on PATH, so
+  those names run our ports, not coreutils. Text typed while hidden stays on the screen, so
+  hidden setup ends with `clear`, and splits any text a later `Wait` looks for across a
+  `printf` argument.
+- A background process a tape starts runs under `timeout` (whurl's `https` for 45 seconds,
+  each of mqtt's posts for 10), so a failed recording doesn't leave it running.
+- A shell a tape starts itself (a tmux pane) runs `bash --norc --noprofile` with `PS1` set.
+  A login shell prints the distribution's banner and sets a prompt holding the user and host
+  names. tmux runs on its own socket with no config, its status bar off (it shows the host
+  name), and `exit-unattached` on, so a failed recording leaves no tmux server behind.
+- A tape that needs a service says so in its header comment. mqtt's needs a broker on
+  127.0.0.1:1883; never point a tape at a broker or server on another machine.
 - Point searches at a sample subfolder (`lookup text todo -p project`), never at `.`: the
   working folder is a copy of the whole `.demo/`, tapes included, and a tape holds its own
   search text.
@@ -105,7 +115,16 @@ without them VHS stops with "could not start browser". Ubuntu's ttyd package als
 `ttyd` service that offers a login shell on localhost port 7681. VHS starts its own ttyd for
 each recording and doesn't need it, so the last line turns it off.
 
-Building the whole workspace also needs the GUI libraries from `ci.yml`.
+Building the whole workspace also needs the GUI libraries from `ci.yml`, and whurl needs the
+libraries its readme lists for Debian (`libxml2-dev` among them). The mqtt tape needs a broker
+and the whisper tape needs tmux:
+
+```bash
+sudo apt install mosquitto tmux
+```
+
+Ubuntu's mosquitto package starts a broker on 127.0.0.1:1883 as a service, which is the one
+the mqtt tape talks to.
 
 Build into a Linux-side target folder, so the Linux binaries never mix with the Windows
 `target/`, then record the tool folders you name (or every tape, with none named):

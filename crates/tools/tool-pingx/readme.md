@@ -19,6 +19,10 @@ line templates.
 - Optional beep on packet loss
 - Reverse DNS lookup (disable with --numeric)
 
+## Demo
+
+![pingx pinging 127.0.0.1 three times with a summary, then twice with CSV output](.demo/pingx.gif)
+
 ## Usage
 ```bash
 pingx <target> [OPTIONS]

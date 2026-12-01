@@ -27,6 +27,13 @@ It's not perfect, but it's a good start, and helps me solve this problem.
 - Provides commands to list collections, preview the merged document, and execute through Hurl.
 - Surfaces rich reporting: optional JSON artifacts, test-friendly summaries, and source remapping.
 
+## Demo
+
+![whurl showing a request file that includes another, then running both requests with a test summary](.demo/whurl.gif)
+
+The requests go to `https` serving a small sample API on 127.0.0.1, started out of view before
+the recording.
+
 ## Features
 - Automatic `requests/` root detection (crate-relative, binary-relative, or `WHURL_REQUEST_HOME` override).
 - Include graph cycle detection plus optional boundary markers for readability.

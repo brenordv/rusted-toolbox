@@ -33,6 +33,10 @@ jobs:
       # per its README; rodio (common-audio) needs the ALSA development files.
       - name: Install GUI system libraries
         run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev libasound2-dev
+      # The mqtt tape talks to a broker on 127.0.0.1:1883, which Ubuntu's mosquitto package
+      # runs as a service, and the whisper tape runs its two sides in tmux.
+      - name: Install the broker and tmux the tapes use
+        run: sudo apt-get install -y mosquitto tmux
       - name: Build the workspace
         run: cargo build --workspace --locked
       # With an empty `path`, the action installs VHS, ttyd, and ffmpeg and records nothing.

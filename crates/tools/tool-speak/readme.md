@@ -13,6 +13,13 @@ speak talks to a server you run that takes the OpenAI-style speech request
 audio. It was built against Chatterbox TTS Server. speak returns when the audio has
 finished playing.
 
+## Demo
+
+![speak asking for the speech server and port on its first run](.demo/speak.gif)
+
+A recording has no speech server and no speaker, so the demo shows the questions a first run
+asks (see "First run") and stops with Ctrl+C before anything is saved.
+
 ## Usage
 
 ```

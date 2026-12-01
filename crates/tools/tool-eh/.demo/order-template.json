@@ -1,0 +1,1 @@
+{"seq": {{sequence}}, "order": {{random.integer min=1000 max=9999}}, "email": "{{person.email escape=json}}"}
