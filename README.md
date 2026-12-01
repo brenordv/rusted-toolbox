@@ -168,14 +168,22 @@ otherwise, stdout carries only data and diagnostics go to stderr, so chaining th
   support call to your ISP comes with receipts.
 
 ## Demos
-### Whisper
-![Whisper Demo](https://github.com/brenordv/rusted-toolbox/raw/refs/heads/master/.demos/whisper-demo-0001.mp4)
-
-### HTTP Server
-![HTTP Server Demo](https://github.com/brenordv/rusted-toolbox/raw/refs/heads/master/.demos/http-server-demo-0001.mp4)
-
-### QR Code
-![QR Code Demo](https://github.com/brenordv/rusted-toolbox/raw/refs/heads/master/.demos/qrcode-demo-0001.mp4)
+Each terminal tool's readme has a Demo section with a short recording of the tool at work:
+[b64](crates/tools/tool-b64/readme.md#demo), [cat](crates/tools/tool-cat/readme.md#demo),
+[csv-split](crates/tools/tool-csv-split/readme.md#demo), [csvn](crates/tools/tool-csvn/readme.md#demo),
+[dep-check](crates/tools/tool-dep-check/readme.md#demo), [eh](crates/tools/tool-eh/readme.md#demo),
+[get-lines](crates/tools/tool-get-lines/readme.md#demo), [gitignore](crates/tools/tool-gitignore/readme.md#demo),
+[guid](crates/tools/tool-guid/readme.md#demo), [head](crates/tools/tool-head/readme.md#demo),
+[https](crates/tools/tool-http-server/readme.md#demo), [imgx](crates/tools/tool-image/readme.md#demo),
+[jwt](crates/tools/tool-jwt/readme.md#demo), [lookup](crates/tools/tool-lookup/readme.md#demo),
+[mock](crates/tools/tool-mock/readme.md#demo), [mqtt](crates/tools/tool-mqtt/readme.md#demo),
+[netquality](crates/tools/tool-netquality/readme.md#demo), [pingx](crates/tools/tool-pingx/readme.md#demo),
+[qrcode](crates/tools/tool-qrcode/readme.md#demo), [remove-zw](crates/tools/tool-remove-zw/readme.md#demo),
+[rxget](crates/tools/tool-rxget/readme.md#demo), [seal](crates/tools/tool-seal/readme.md#demo),
+[speak](crates/tools/tool-speak/readme.md#demo), [tail](crates/tools/tool-tail/readme.md#demo),
+[touch](crates/tools/tool-touch/readme.md#demo), [ts](crates/tools/tool-timestamp/readme.md#demo),
+[whisper](crates/tools/tool-whisper/readme.md#demo), and [whurl](crates/tools/tool-whurl/readme.md#demo).
+The desktop tools (alert, dep-check-gui, eh-gui, and seal-gui) have none.
 
 ## Where tools keep their data
 Every tool keeps what it saves in a folder named after it under `~/.rusted-toolbox` in your home

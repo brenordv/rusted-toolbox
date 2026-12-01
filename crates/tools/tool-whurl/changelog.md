@@ -6,6 +6,9 @@
   and `dry-run` use the one that holds the requested file. When both hold it, whurl asks which to
   run in a terminal, and elsewhere stops with exit code 3 and names both. `list` lists the first
   folder found. With neither folder present, the error names both places.
+- Readme corrections: the runtime example shows 3.3.0 and hurl 8.1.0, and the Windows build
+  section drops the step that pointed Cargo at hurl's GitHub tag, since the workspace takes hurl
+  8.1.0 from crates.io and that crate builds on Windows.
 
 ## 3.2.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/whurl/logs` (they went to

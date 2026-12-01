@@ -204,7 +204,7 @@ You can add as many includes as you need. Just add one line after the other.
 If you run the provided example `requests/httpbin/extended.hurl` file with `--app-header`, you'll get the following
 result (without the flag, only the log lines print):
 ```text
-whurl (3.1.1)
+whurl (3.3.0)
 ---------------------------------------------------
 - Basic Runtime Config
   - Verbose mode: 0
@@ -227,7 +227,7 @@ whurl (3.1.1)
   "headers": {
     "Accept": "*/*",
     "Host": "httpbin.org",
-    "User-Agent": "hurl/8.0.1",
+    "User-Agent": "hurl/8.1.0",
     "X-Amzn-Trace-Id": "<redacted>"
   },
   "origin": "<redacted>",
@@ -469,27 +469,12 @@ The steps below set up everything needed to compile this Rust app (that embeds *
 
 ### Why do we need these steps?
 
-- **Hurl crate from crates.io fails on Windows** because its build script tries to embed an icon from a path not 
-included in the published crate. Pointing Cargo at the **GitHub repo tag** fixes that.
 - **`libxml2` is required** by Hurl. On MSVC, the `libxml` Rust crate discovers it via **vcpkg**. 
 Installing `libxml2:x64-windows` makes the header/libs available to the build.
 - **`bindgen` needs `libclang.dll`** to generate bindings on Windows. 
 Installing **LLVM** and pointing `LIBCLANG_PATH` to its `bin` folder solves this.
 
-### 1) Use the Hurl GitHub repo (avoids missing icon during build)
-
-> The project is already setup like this. I'm keeping this here so you know why we're doing it this way.
-
-In `Cargo.toml`:
-
-```toml
-hurl = { git = "https://github.com/Orange-OpenSource/hurl", tag = "8.0.1" }
-hurl_core = { git = "https://github.com/Orange-OpenSource/hurl", tag = "8.0.1" }
-```
-
-> This avoids the `RC2135 : file not found: ../../bin/windows/logo.ico` error during the `hurl` build on Windows.
-
-### 2) Install vcpkg and libxml2 (MSVC x64)
+### 1) Install vcpkg and libxml2 (MSVC x64)
 
 Open a `PowerShell` terminal:
 
@@ -516,7 +501,7 @@ $env:VCPKGRS_DYNAMIC = "1"
 
 > `libxml2:x64-windows` provides headers and DLLs; `VCPKGRS_DYNAMIC=1` ensures the Rust build links against the dynamic (DLL) triplet.
 
-### 3) Install LLVM and point bindgen to libclang
+### 2) Install LLVM and point bindgen to libclang
 
 ```powershell
 # Install LLVM (ships libclang.dll)
@@ -529,7 +514,7 @@ $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 
 > `bindgen` requires `libclang.dll` at build time to parse C headers (like libxml2’s).
 
-### 4) Re-open the terminal and build
+### 3) Re-open the terminal and build
 
 ```powershell
 cargo clean -p libxml

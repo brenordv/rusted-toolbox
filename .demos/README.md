@@ -19,8 +19,6 @@ This folder holds the shared pieces:
   lockfile).
 - `header.tape` holds the settings every tape uses and the hidden prologue that sets up its
   shell.
-- The three `*-demo-0001.mp4` files are older hand-made recordings, linked from the root
-  README until the per-tool GIFs replace them.
 
 [VHS](https://github.com/charmbracelet/vhs) types each tape's commands into a real bash
 inside a virtual terminal and writes the frames out as a GIF.
