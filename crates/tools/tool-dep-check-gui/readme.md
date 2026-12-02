@@ -12,6 +12,15 @@ dep-check-gui --log-level debug
 
 The flags only tune logging; the window has no command-line input.
 
+## Demo
+
+![dep-check-gui checking three packages: one vulnerable, one clean, one not found](.demo/gui/check.gif)
+
+Recorded with `dep-check-gui-demo`, a dev-only binary behind the `demo` feature. It makes no
+request: every check gets the same canned report, and its package names and its advisory
+(`DEMO-2026-0001`) are made up. `bash .demos/record.sh gui tool-dep-check-gui` re-records it
+(see `.demos/README.md`).
+
 ## The window
 
 - **Ecosystem**: Cargo, NuGet, PyPI, npm, or RubyGems. The choice lasts until the window closes.

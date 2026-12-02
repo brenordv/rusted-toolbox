@@ -2,6 +2,8 @@
 //! and the GitHub Advisory Database, on Rune.
 
 pub mod cli_utils;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod design;
 pub mod services;
 pub mod state;
@@ -14,8 +16,8 @@ use common_cli::app_logger::FileLogging;
 use common_gui_rune::window::{WatchHooks, run_watched};
 use dep_check_core::engine::Checker;
 use design::{WINDOW_MIN, WINDOW_SIZE};
-use rune::{App, AppSpec};
-use services::ProdServices;
+use rune::{App, AppHandle, AppSpec};
+use services::{ProdServices, Services};
 use state::DepCheckState;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,7 +33,9 @@ pub const USER_AGENT: &str = concat!(
 );
 
 /// The checks run on this many threads.
-const WORKER_THREADS: usize = 2;
+pub const WORKER_THREADS: usize = 2;
+/// What the dep-check window's event loop failing to start is reported with.
+pub const WINDOW_FAILURE: &str = "Could not start the dep-check window";
 
 /// Opens the dep-check window and returns once it is closed, with the reason when the window
 /// could not be created. A check still running when the window closes is dropped: its report
@@ -53,6 +57,19 @@ pub fn run(file_logging: FileLogging) -> Result<Option<String>> {
         .context("Failed to start the async runtime")?;
     let checker = Arc::new(Checker::new(TOOL, USER_AGENT).context("Failed to set up the checks")?);
 
+    let rt = runtime.handle().clone();
+    let app = build_app(move |handle| Rc::new(ProdServices::new(handle, rt, checker)));
+    let ran = run_watched(app, watch_hooks(), WINDOW_FAILURE);
+    // Without waiting for a check still running: dropping the runtime would wait for it.
+    runtime.shutdown_background();
+    ran
+}
+
+/// The dep-check window, with the services `make_services` builds from the window's handle
+/// when its first state is made. Closing the window logs a check it drops.
+pub fn build_app(
+    make_services: impl FnOnce(AppHandle<DepCheckState>) -> Rc<dyn Services> + 'static,
+) -> App<DepCheckState> {
     let mut spec = AppSpec::new(
         views::OS_TITLE,
         WINDOW_SIZE,
@@ -63,21 +80,16 @@ pub fn run(file_logging: FileLogging) -> Result<Option<String>> {
     spec.on_key = Some(views::window_key);
     let app = App::new(spec);
     let handle = app.handle();
-    let rt = runtime.handle().clone();
-    let app = app
-        .on_close(views::on_close)
-        .init(move || DepCheckState::new(Some(Rc::new(ProdServices::new(handle, rt, checker)))));
-    let ran = run_watched(
-        app,
-        WatchHooks {
-            shown: views::shown,
-            appearance: views::set_appearance,
-        },
-        "Could not start the dep-check window",
-    );
-    // Without waiting for a check still running: dropping the runtime would wait for it.
-    runtime.shutdown_background();
-    ran
+    app.on_close(views::on_close)
+        .init(move || DepCheckState::new(Some(make_services(handle))))
+}
+
+/// What the dep-check window does when it first shows and when the system appearance changes.
+pub fn watch_hooks() -> WatchHooks<DepCheckState> {
+    WatchHooks {
+        shown: views::shown,
+        appearance: views::set_appearance,
+    }
 }
 
 /// The log file the boot opened, for the start line.

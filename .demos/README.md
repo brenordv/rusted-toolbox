@@ -9,8 +9,8 @@ crates/tools/<tool-folder>/.demo/
   <sample inputs>    small files the tapes read, a few KB each
   browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
   browser/<stem>.gif its recording
-  gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (alert, eh-gui,
-                     seal-gui, speak)
+  gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (alert,
+                     dep-check-gui, eh-gui, seal-gui, speak)
   gui/<stem>.gif     its recording
 ```
 
@@ -198,8 +198,8 @@ folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
 
 A desktop tool records through its dev-only demo binary, which runs the real window over a
 temporary folder, with made-up services where the app would reach a service or a device:
-`eh-gui-demo`, `speak-demo`, `alert-demo`, and `seal-gui-demo`, each built with its crate's
-`demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
+`eh-gui-demo`, `speak-demo`, `alert-demo`, `seal-gui-demo`, and `dep-check-gui-demo`, each
+built with its crate's `demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
 own renderer with no window on screen, and writes the frames to a video through ffmpeg;
 `record.sh gui` then turns the video into a GIF.
 
@@ -229,9 +229,10 @@ The rules:
 - Type only short, fixed text, and name only relative paths. `record.sh` reads every script
   first and stops before recording anything when one holds a backslash (which also rules out
   `\n` and `\u` escapes), `..`, or a string that starts with `/` or a drive letter: Rune hands
-  a file dialog's answer to the app as written, and the demo writes where it points.
-- The window records at its own size (eh-gui 1280x800, seal-gui 980x720, speak 720x560, alert
-  440x220) with Rune's keycaps (the keys typed, bottom left) and a ripple at each tap. The GIF
+  a file dialog's answer to the app as written, and the demo writes where it points. Type a
+  line break as a `key` event named `Enter`.
+- The window records at its own size (eh-gui 1280x800, seal-gui 980x720, dep-check-gui
+  760x720, speak 720x560, alert 440x220) with Rune's keycaps (the keys typed, bottom left) and a ripple at each tap. The GIF
   is at most 960 pixels wide; a narrower window keeps its size.
 - seal-gui's scripts answer its file dialogs with files from `.demo/` (`report.txt`), and the
   real worker writes its output next to them in the run folder. The recipient key they paste

@@ -35,12 +35,13 @@ jobs:
       # never build them; the harness feature also runs the secret-hygiene test binary.
       - run: cargo clippy -p eh-gui --features demo,test-harness --all-targets --locked -- -D warnings
       - run: cargo test -p eh-gui --features demo,test-harness --locked
-      # The speak, alert, and seal-gui demo binaries are feature-gated the same way; speak's demo
-      # module has tests of its own.
+      # The speak, alert, seal-gui, and dep-check-gui demo binaries are feature-gated the same
+      # way; speak's demo module has tests of its own.
       - run: cargo clippy -p speak --features demo --all-targets --locked -- -D warnings
       - run: cargo test -p speak --features demo --locked
       - run: cargo clippy -p alert --features demo --all-targets --locked -- -D warnings
       - run: cargo clippy -p seal-gui --features demo --all-targets --locked -- -D warnings
+      - run: cargo clippy -p dep-check-gui --features demo --all-targets --locked -- -D warnings
       # dep-check-core's fake server is behind `test-support`, and so are its log test binaries.
       - run: cargo clippy -p dep-check-core --features test-support --all-targets --locked -- -D warnings
       - run: cargo test -p dep-check-core --features test-support --locked
