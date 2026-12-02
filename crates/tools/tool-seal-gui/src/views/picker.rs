@@ -17,6 +17,11 @@ use common_utils::string_utils::display_line;
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit};
 
+/// The recipient checkbox's width: its box alone. A hidden label still lays out its
+/// description, and a post-quantum key (about 2,000 characters) would otherwise stretch the
+/// checkbox far past the window.
+const CHECKBOX_BOX: f32 = 16.0;
+
 /// One picker's keys.
 pub struct PickerKeys {
     /// The recipient list.
@@ -157,7 +162,8 @@ fn recipient_row(
         .description(entry.public_key.clone())
         .on_toggle_tx(toggle)
         .build(choice_kit)
-        .key(recipient_key(picker, id));
+        .key(recipient_key(picker, id))
+        .w(CHECKBOX_BOX);
     row()
         .w_full()
         .min_h(CONTROL_HEIGHT)
