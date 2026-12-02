@@ -1,5 +1,44 @@
 # Workspace Changelog
 
+## v11
+- Every tool has a recorded demo. Each of the 28 terminal tools' readmes has a Demo section with
+  a GIF, and so do the four desktop tools (`alert`, `dep-check-gui`, `eh-gui`, `seal-gui`);
+  speak's readme shows its window too. The root README's Demos section links all of them, and
+  the three hand-made mp4s it embedded are gone.
+- `.demos/record.sh` records the demos, each from a throwaway copy of the tool's `.demo` folder
+  with an empty home and an allowlisted environment: VHS tapes for the terminal tools, a
+  Playwright clip that walks `https`'s listing and downloads a zip (Playwright 1.65.1 pinned in
+  `.demos/browser`), and `record.sh gui`, which runs a windowed tool's demo binary headless
+  through Rune on Windows (Git Bash) and turns its video into a GIF. `.demos/README.md` has the
+  rules. The manual Demos workflow (`demos.yml`) records the tapes and clips on ubuntu-latest
+  and uploads the GIFs as an artifact; it never commits.
+- `speak`, `alert`, `seal-gui`, and `dep-check-gui` get dev-only demo binaries behind a `demo`
+  feature, left out of release builds, each running the real window: `speak-demo` calls no
+  server and plays nothing, `alert-demo` shows a fixed message with no sound, `seal-gui-demo`
+  runs the real worker over a settings file in a temporary folder, and `dep-check-gui-demo`
+  makes no request and answers each check with a canned report for made-up packages.
+  `common-gui-rune` gains `window::run_demo` behind its own `demo` feature for them. These
+  crates keep their versions and list the change under Unreleased in their changelogs. CI
+  lints every demo feature and runs speak's demo tests.
+- `default-run` keeps `cargo run -p <tool>` on the tool itself in `speak`, `alert`, `seal-gui`,
+  `dep-check-gui`, and `eh-gui`; eh-gui's had failed since its `eh-gui-demo` binary was added.
+- `csv-split` 3.1.1's progress line counts the parts it wrote: when the rows divided evenly
+  into parts it showed one more than there were (`Files:4` for three), and `Files:1` for empty
+  input.
+- `imgx` 2.2.1's progress bars stop at 100% (a job ended between 125% and 150%) and fit an
+  80-column terminal: a 20-cell bar, and a status message cut to the width that is left.
+- `head` 1.3.1 and `tail` 1.4.1 stop on Ctrl+C without printing a warning, as GNU head and
+  tail do; exit code 130 and the `--log-level debug` line stay. `common-signal-monitor` 1.1.0
+  gains `setup_quiet_shutdown` for them; the other tools keep the warning.
+- `whurl` 3.3.0 finds `requests/` in the current folder too, as its readme said. When the
+  current folder's and the binary's collections both hold the requested file, it asks which to
+  run, or stops outside a terminal; `WHURL_REQUEST_HOME` still picks one outright. Its readme
+  drops the Windows build step that pointed Cargo at hurl's GitHub tag, since the workspace
+  takes hurl 8.1.0 from crates.io.
+- `deny.toml` ignores RUSTSEC-2026-0620 (curve25519-dalek 4.1.3's AVX-512 backend). The crate
+  arrives through `age` 0.12.1's `x25519-dalek` 2, and no `age` release reaches the fixed 5.1
+  line. The backend compiles only on a nightly rustc, and `rust-toolchain.toml` pins stable.
+
 ## v10
 - Library crates follow one naming rule, written up in `crates/libs/README.md`: `common-*` for
   libs any tool may use, and `<tool>-*` for libs that hold one tool's own logic. Eight libs are
@@ -29,17 +68,6 @@
   result only while the data was confirmed current in the last 7 days (48 hours offline only).
   The workspace table gains `semver` and `pep440_rs` for its version ordering. The CLI and the
   window keep checking online until their own phases add the controls.
-- `csv-split` 3.1.1's progress line counts the parts it wrote: when the rows divided evenly
-  into parts it showed one more than there were (`Files:4` for three), and `Files:1` for empty
-  input.
-- `imgx` 2.2.1's progress bars stop at 100% (a job ended between 125% and 150%) and fit an
-  80-column terminal: a 20-cell bar, and a status message cut to the width that is left.
-- `head` 1.3.1 and `tail` 1.4.1 stop on Ctrl+C without printing a warning, as GNU head and
-  tail do; exit code 130 and the `--log-level debug` line stay. `common-signal-monitor` 1.1.0
-  gains `setup_quiet_shutdown` for them; the other tools keep the warning.
-- `whurl` 3.3.0 finds `requests/` in the current folder too, as its readme said. When the
-  current folder's and the binary's collections both hold the requested file, it asks which to
-  run, or stops outside a terminal; `WHURL_REQUEST_HOME` still picks one outright.
 
 ## v9
 - `eh-gui`'s connection sheet has a muted hint under each sign-in field saying what goes in it,
