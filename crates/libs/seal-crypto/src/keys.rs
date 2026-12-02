@@ -8,9 +8,9 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use age::secrecy::{ExposeSecret, SecretString};
 pub use age::pq::Identity;
 pub use age::pq::Recipient;
+use age::secrecy::{ExposeSecret, SecretString};
 use anyhow::{Context, anyhow, bail};
 use common_file_utils::permissions::{create_dir_all_owner_only, open_owner_only};
 
