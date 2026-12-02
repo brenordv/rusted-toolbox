@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const MARKER: &str = "marker-48151";
-const KEY_MARKER: &str = "AGE-SECRET-KEY-1MARKER48151";
+const KEY_MARKER: &str = "AGE-SECRET-KEY-PQ-1MARKER48151";
 const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Default)]

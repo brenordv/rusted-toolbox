@@ -110,7 +110,7 @@ fn keygen_without_output_prints_the_identity_file_and_a_stderr_notice() {
     assert_eq!(lines.len(), 3, "stdout: {stdout}");
     assert!(lines[0].starts_with("# created: "));
     assert!(lines[1].starts_with("# public key: age1"));
-    assert!(lines[2].starts_with("AGE-SECRET-KEY-1"));
+    assert!(lines[2].starts_with("AGE-SECRET-KEY-PQ-1"));
     assert!(stderr_of(&output).contains("prefer -o"));
 }
 
