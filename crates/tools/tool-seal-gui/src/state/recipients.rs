@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn the_pickers_debug_never_shows_the_pasted_key() {
         let picker = RecipientPicker {
-            other_key: TextEdit::new("AGE-SECRET-KEY-1MARKER"),
+            other_key: TextEdit::new("AGE-SECRET-KEY-PQ-1MARKER"),
             ..RecipientPicker::default()
         };
 

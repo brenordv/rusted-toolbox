@@ -8,8 +8,9 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+pub use age::pq::Identity;
+pub use age::pq::Recipient;
 use age::secrecy::{ExposeSecret, SecretString};
-use age::x25519::{Identity, Recipient};
 use anyhow::{Context, anyhow, bail};
 use common_file_utils::permissions::{create_dir_all_owner_only, open_owner_only};
 
@@ -245,7 +246,7 @@ mod tests {
             lines[1],
             format!("# public key: {}", public_key_of(&identity))
         );
-        assert!(lines[2].starts_with("AGE-SECRET-KEY-1"));
+        assert!(lines[2].starts_with("AGE-SECRET-KEY-PQ-1"));
     }
 
     #[test]
@@ -435,7 +436,7 @@ mod tests {
         let secret = identity.to_string();
 
         assert!(!format!("{secret:?}").contains("AGE-SECRET-KEY"));
-        assert!(secret.expose_secret().starts_with("AGE-SECRET-KEY-1"));
+        assert!(secret.expose_secret().starts_with("AGE-SECRET-KEY-PQ-1"));
     }
 
     #[cfg(unix)]

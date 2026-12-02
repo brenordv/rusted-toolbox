@@ -1,6 +1,6 @@
 [package]
 name = "netquality"
-version = "3.0.0"
+version = "3.1.0"
 description = "Cross platform CLI tool that monitors internet connectivity and speed."
 edition.workspace = true
 authors.workspace = true
@@ -23,10 +23,7 @@ anyhow = { workspace = true }
 cfspeedtest = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
-# cfspeedtest 2.2.2 (latest) builds on reqwest 0.12 and its speed_test() takes a
-# reqwest 0.12 Client, so this crate stays on 0.12 instead of the workspace's 0.13.
-# There's a PR to fix that: https://github.com/code-inflation/cfspeedtest/pull/303
-reqwest = { version = "0.12.28", features = ["blocking", "json"] }
+reqwest = { workspace = true, features = ["blocking", "json"] }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

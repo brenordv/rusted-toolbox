@@ -33,8 +33,9 @@ pub mod keys;
 
 // Load-bearing re-exports: phases 2-5 keep their "zero `age::` imports" rule
 // only through these names.
+pub use age::pq::Identity;
+pub use age::pq::Recipient;
 pub use age::secrecy::SecretString;
-pub use age::x25519::{Identity, Recipient};
 
 /// Which way [`output_name_for`] maps a file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

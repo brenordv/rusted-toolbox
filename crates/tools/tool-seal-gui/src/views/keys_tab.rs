@@ -1,6 +1,7 @@
 //! The Keys tab: the recipient book with its add form, the key pair the user generates, what
 //! the log file is doing, and the action row with the status line.
 
+use super::parts::output_box;
 use super::{standing_captions, tab_status, window_key};
 use crate::design::{BOOK_MIN_ROWS, FORM_MAX_WIDTH, LABEL_FIELD_WIDTH};
 use crate::services::dispatch;
@@ -14,8 +15,8 @@ use common_gui_rune::parts::{
     line_field, list_box, reveal, section_header, status_line, warning,
 };
 use common_gui_rune::tokens::{
-    CONTROL_HEIGHT, HAIRLINE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_LABEL,
-    TYPE_MONO,
+    CONTROL_HEIGHT, HAIRLINE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_CAPTION,
+    TYPE_LABEL, TYPE_MONO,
 };
 use common_utils::string_utils::display_line;
 use rune::{Cx, El, KeyEvent, ScrollSpec, Tx, col, row, spacer, text};
@@ -43,6 +44,11 @@ pub const REPLACE_KEY: &str = "seal-keys-replace";
 pub const CANCEL_KEY: &str = "seal-keys-cancel";
 /// The generated public key.
 pub const GENERATED_KEY: &str = "seal-keys-generated";
+/// The box the generated key scrolls in.
+const GENERATED_BOX_KEY: &str = "seal-keys-generated-box";
+/// How many lines of the generated key show; a post-quantum key runs to about 2,000
+/// characters, so the rest scrolls inside its box.
+const GENERATED_KEY_LINES: f32 = 4.0;
 /// "Copy" on the generated key.
 pub const COPY_GENERATED_KEY: &str = "seal-keys-copy-generated";
 /// "Add to recipient book".
@@ -356,8 +362,21 @@ fn key_pair(s: &AppState, k: &Kit) -> El {
                     col()
                         .grow(1.0)
                         .min_w(0.0)
+                        .gap(SPACE_XS)
                         .key(GENERATED_KEY)
-                        .child(detail_row(k, "Public key", &generated.public_key)),
+                        .child(text("Public key").font(TYPE_CAPTION).color(k.c.text_muted))
+                        .child(
+                            col()
+                                .w_full()
+                                .h(GENERATED_KEY_LINES * TYPE_MONO.line_px() + 2.0 * SPACE_SM)
+                                .child(output_box(
+                                    k,
+                                    GENERATED_BOX_KEY,
+                                    "Public key",
+                                    &generated.public_key,
+                                    GENERATED_KEY_LINES,
+                                )),
+                        ),
                 )
                 .child(copy)
                 .child(add),
