@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for Ookla's speedtest CLI in the netquality demo: prints one fixed result in the
+# CLI's JSON shape (bandwidth in bytes per second: 55 Mbps down, 19 Mbps up) and measures
+# nothing, so recording the demo downloads no test data.
+printf '%s\n' '{"download":{"bandwidth":6875000},"upload":{"bandwidth":2375000}}'

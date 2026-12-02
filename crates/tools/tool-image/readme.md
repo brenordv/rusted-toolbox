@@ -14,6 +14,10 @@ quality through advanced encoding algorithms.
 - **Smart Output Naming**: Automatically generates descriptive filenames based on operations performed
 - **Safe Writes**: Output is encoded to a temporary file and renamed into place, so a failed encode never destroys an existing file, including in-place re-encodes where the output name equals the input
 
+## Demo
+
+![imgx resizing and graying two images with progress bars, converting one to WebP, then lookup listing the new files](.demo/imgx.gif)
+
 ## Command-Line Options
 - **Input Files**: Specify files or directories to process (supports recursive directory scanning)
 - `-r, --resize <RESIZE>`: Resize by percentage or exact size.

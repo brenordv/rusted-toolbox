@@ -1,0 +1,100 @@
+name: Demos
+
+# Records the demo GIFs (terminal tapes and browser clips) on a clean runner and uploads them
+# for review. It never commits: the owner downloads the artifact, checks every GIF frame by
+# frame, and commits the ones that pass. Starting it takes write access to the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      tools:
+        description: "Tool folders to record, space-separated (tool-b64 tool-guid); empty records every tape and browser clip"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Tapes and browser clips from the repository run in this job, so it neither restores nor
+# saves a cache another workflow could pick up.
+cache-mode: none
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  record:
+    name: record demos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Rune (eh-gui, seal-gui, dep-check-gui, speak, alert) needs these to build on Linux,
+      # per its README; rodio (common-audio) needs the ALSA development files.
+      - name: Install GUI system libraries
+        run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev libasound2-dev
+      # The mqtt tape talks to a broker on 127.0.0.1:1883, which Ubuntu's mosquitto package
+      # runs as a service, and the whisper tape runs its two sides in tmux.
+      - name: Install the broker and tmux the tapes use
+        run: sudo apt-get install -y mosquitto tmux
+      - name: Build the workspace
+        run: cargo build --workspace --locked
+      # With an empty `path`, the action installs VHS, ttyd, and ffmpeg and records nothing.
+      - uses: charmbracelet/vhs-action@f6d7db07a432fcd3b06772628d36a57f96d95dcf # v2.1.1
+        with:
+          version: v0.12.1
+      - name: Record the tapes
+        env:
+          TOOLS: ${{ inputs.tools }}
+        run: |
+          read -ra tools <<< "$TOOLS"
+          bash .demos/record.sh cli "${tools[@]}"
+      # Node and the pinned Playwright for the browser clips, installed after the tapes so a
+      # failed download can't cost the tapes. Install scripts stay off, and `npx --no` uses
+      # the pinned local package or fails, never fetching another version.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the pinned Playwright
+        if: ${{ !cancelled() }}
+        working-directory: .demos/browser
+        run: npm ci --ignore-scripts
+      - name: Install Playwright's headless Chromium
+        if: ${{ !cancelled() }}
+        working-directory: .demos/browser
+        run: npx --no playwright install --with-deps --only-shell chromium
+      # Runs even after a failed tape, and records only the selected tools that have a clip.
+      - name: Record the browser clips
+        if: ${{ !cancelled() }}
+        env:
+          TOOLS: ${{ inputs.tools }}
+        run: |
+          read -ra tools <<< "$TOOLS"
+          if ((${#tools[@]} == 0)); then
+            bash .demos/record.sh browser
+            exit
+          fi
+          clips=()
+          for tool in "${tools[@]}"; do
+            if [[ "$tool" =~ ^[a-z0-9-]+$ && -d "crates/tools/$tool/.demo/browser" ]]; then
+              clips+=("$tool")
+            fi
+          done
+          if ((${#clips[@]} == 0)); then
+            echo "No browser clip among the selected tools."
+            exit 0
+          fi
+          bash .demos/record.sh browser "${clips[@]}"
+      # Uploads this run's folder only, never crates/tools/*/.demo/*.gif, so a GIF already
+      # committed can't pass for a new recording.
+      - name: Upload the recordings and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: demos
+          path: |
+            /tmp/rt-demos/run-*/gifs/
+            /tmp/rt-demos/run-*/logs/
+          if-no-files-found: error

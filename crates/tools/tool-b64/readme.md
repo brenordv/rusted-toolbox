@@ -12,6 +12,10 @@ while adding helpful quality-of-life improvements:
 - Optional line wrapping that matches the traditional 76-column layout (configurable with `--wrap`).
 - `--ignore-garbage` keeps decoding resilient when pasted data includes whitespace or noisy characters.
 
+## Demo
+
+![b64 encoding a file, decoding it back through a pipe, and encoding inline text](.demo/b64.gif)
+
 ## Command Line Examples
 ### Encode a File (auto-detected)
 ```bash

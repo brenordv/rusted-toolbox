@@ -1,0 +1,6 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "speak-server/value/input"},
+  {"t": 1.1, "type": "type", "text": "http://speech.example:10157", "every": 0.05},
+  {"t": 3.2, "type": "tap", "key": "speak-save"},
+  {"t": 6.5, "type": "mark", "name": "end"}
+]}

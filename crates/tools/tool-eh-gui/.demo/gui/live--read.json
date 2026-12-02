@@ -1,0 +1,9 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "connect"},
+  {"t": 2.4, "type": "tap", "key": "sheet-connect"},
+  {"t": 6.0, "type": "tap", "key": "quick-search"},
+  {"t": 6.4, "type": "type", "text": "shipped", "every": 0.09},
+  {"t": 8.2, "type": "key", "name": "Down"},
+  {"t": 8.7, "type": "key", "name": "Down"},
+  {"t": 12.5, "type": "mark", "name": "end"}
+]}

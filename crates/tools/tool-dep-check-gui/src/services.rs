@@ -5,6 +5,7 @@ use crate::state::{DepCheckState, Effect, Input};
 use dep_check_core::engine::{CheckRequest, Checker, system_clock};
 use dep_check_core::report::Report;
 use rune::{AppHandle, Tx};
+use std::future::Future;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 use tokio::task::JoinError;
@@ -88,14 +89,27 @@ impl ProdServices {
     }
 }
 
+/// Runs `task` on `rt` and applies the report it gives through `handle`; a task that dies is
+/// answered with a failure, so the check gets exactly one answer.
+pub(crate) fn post_check(
+    handle: &AppHandle<DepCheckState>,
+    rt: &Handle,
+    task: impl Future<Output = Report> + Send + 'static,
+) {
+    let handle = handle.clone();
+    rt.spawn(async move {
+        let answer = answer_of(tokio::spawn(task).await);
+        handle.update_if(move |s: &mut DepCheckState, tx: &mut Tx| dispatch(s, tx, answer));
+    });
+}
+
 impl Services for ProdServices {
     fn check(&self, request: CheckRequest) {
-        let handle = self.handle.clone();
-        let task = run_check(Arc::clone(&self.checker), request);
-        self.rt.spawn(async move {
-            let answer = answer_of(tokio::spawn(task).await);
-            handle.update_if(move |s: &mut DepCheckState, tx: &mut Tx| dispatch(s, tx, answer));
-        });
+        post_check(
+            &self.handle,
+            &self.rt,
+            run_check(Arc::clone(&self.checker), request),
+        );
     }
 }
 

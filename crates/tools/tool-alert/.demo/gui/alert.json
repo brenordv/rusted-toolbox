@@ -1,0 +1,4 @@
+{"events": [
+  {"t": 1.5, "type": "move", "key": "alert-close"},
+  {"t": 4.0, "type": "mark", "name": "end"}
+]}

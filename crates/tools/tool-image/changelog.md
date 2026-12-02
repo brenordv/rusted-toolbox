@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.1
+- The progress bars stop at 100%. They left out the save when counting a job's stages and
+  added a step for a conversion that happens during the save, so a job ended at 150% with no
+  options, 125% with a resize and grayscale, and 132% with a conversion. A bar now has one step
+  per stage (decode, resize, grayscale, output plan, save) and shows the percentage of its own
+  length; the save step counts once the file is written.
+- A bar line fits the terminal: the bar is 20 cells instead of 50, and the status message takes
+  the width that is left, cut to fit. At 80 columns a line wraps only when the input path alone
+  is longer than about 37 characters. The input path is the bar's prefix instead of part of its
+  template.
+
 ## 2.2.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/imgx/logs` (they went to
   `~/.imgx/logs`). The old folder is not moved, since another program may use that name;

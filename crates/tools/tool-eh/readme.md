@@ -20,6 +20,13 @@ sends test events.
 The shared flags (`--app-header`, `--verbose`, `--log-level`, `--log-to-file`, ...) go
 **before** the subcommand: `eh --verbose read ...`. After it, they are a usage error.
 
+## Demo
+
+![eh rendering three events from a template in a dry run, then opening the menu and cancelling it](.demo/eh.gif)
+
+No event hub is involved: the dry run sends nothing, and the menu is cancelled at its first
+prompt. The profile it offers is a made-up one the recording saved beforehand.
+
 ## Reading
 
 ### Authenticate

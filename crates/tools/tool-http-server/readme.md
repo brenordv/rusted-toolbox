@@ -27,6 +27,15 @@ serving static websites, testing frontends, or sharing files during development.
 - Graceful shutdown on Ctrl+C: in-flight requests are drained before the process exits
 - Async HTTP server powered by Warp
 
+## Demo
+
+![a browser opening the listing, a folder, and a photo, then ticking two folders and downloading them as one zip](.demo/browser/https.gif)
+
+![https serving a folder, then stopping on Ctrl+C](.demo/https.gif)
+
+The browser recording is headless, so it shows no download bar: after "Download selected as
+.zip" the archive is saved and the page stays as it was.
+
 ## Command-line options
 - `-a, --path <PATH>`: Directory to serve as web root (default: current directory)
 - `-p, --port <PORT>`: Port number to listen on (default: 4200)

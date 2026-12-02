@@ -27,8 +27,15 @@ It's not perfect, but it's a good start, and helps me solve this problem.
 - Provides commands to list collections, preview the merged document, and execute through Hurl.
 - Surfaces rich reporting: optional JSON artifacts, test-friendly summaries, and source remapping.
 
+## Demo
+
+![whurl showing a request file that includes another, then running both requests with a test summary](.demo/whurl.gif)
+
+The requests go to `https` serving a small sample API on 127.0.0.1, started out of view before
+the recording.
+
 ## Features
-- Automatic `requests/` root detection (crate-relative, binary-relative, or `WHURL_REQUEST_HOME` override).
+- Automatic `requests/` root detection (current folder, binary-relative, or `WHURL_REQUEST_HOME` override).
 - Include graph cycle detection plus optional boundary markers for readability.
 - Per-include environment overrides (`env=NAME`) and inline variable feeds (`-> { k=v }`) on `@include`.
 - Source-to-merged line mapping so failures are reported against original files.
@@ -43,6 +50,13 @@ The `WHURL_REQUEST_HOME` environment variable can be used to override the defaul
 
 By default, Whurl will look for `requests/` in the current working directory, and if not found, in the binary's 
 directory.
+
+When both places have a `requests/` folder, `run` and `dry-run` use the one that holds the API and file you asked
+for. When both hold it, whurl lists the two and asks which to run (`1` is the one next to the binary). When its input
+or error output isn't a terminal (piped input, redirected stderr, CI), it stops and names both instead, and
+`WHURL_REQUEST_HOME` picks one. `list` lists the first folder found. A collection runs with your `HURL_*` values,
+your network access, and curl's credential options, whatever the `$shell` gate says, so run only collections you
+trust.
 
 ## Syntax
 ### #@include
@@ -190,7 +204,7 @@ You can add as many includes as you need. Just add one line after the other.
 If you run the provided example `requests/httpbin/extended.hurl` file with `--app-header`, you'll get the following
 result (without the flag, only the log lines print):
 ```text
-whurl (3.1.1)
+whurl (3.3.0)
 ---------------------------------------------------
 - Basic Runtime Config
   - Verbose mode: 0
@@ -213,7 +227,7 @@ whurl (3.1.1)
   "headers": {
     "Accept": "*/*",
     "Host": "httpbin.org",
-    "User-Agent": "hurl/8.0.1",
+    "User-Agent": "hurl/8.1.0",
     "X-Amzn-Trace-Id": "<redacted>"
   },
   "origin": "<redacted>",
@@ -455,27 +469,12 @@ The steps below set up everything needed to compile this Rust app (that embeds *
 
 ### Why do we need these steps?
 
-- **Hurl crate from crates.io fails on Windows** because its build script tries to embed an icon from a path not 
-included in the published crate. Pointing Cargo at the **GitHub repo tag** fixes that.
 - **`libxml2` is required** by Hurl. On MSVC, the `libxml` Rust crate discovers it via **vcpkg**. 
 Installing `libxml2:x64-windows` makes the header/libs available to the build.
 - **`bindgen` needs `libclang.dll`** to generate bindings on Windows. 
 Installing **LLVM** and pointing `LIBCLANG_PATH` to its `bin` folder solves this.
 
-### 1) Use the Hurl GitHub repo (avoids missing icon during build)
-
-> The project is already setup like this. I'm keeping this here so you know why we're doing it this way.
-
-In `Cargo.toml`:
-
-```toml
-hurl = { git = "https://github.com/Orange-OpenSource/hurl", tag = "8.0.1" }
-hurl_core = { git = "https://github.com/Orange-OpenSource/hurl", tag = "8.0.1" }
-```
-
-> This avoids the `RC2135 : file not found: ../../bin/windows/logo.ico` error during the `hurl` build on Windows.
-
-### 2) Install vcpkg and libxml2 (MSVC x64)
+### 1) Install vcpkg and libxml2 (MSVC x64)
 
 Open a `PowerShell` terminal:
 
@@ -502,7 +501,7 @@ $env:VCPKGRS_DYNAMIC = "1"
 
 > `libxml2:x64-windows` provides headers and DLLs; `VCPKGRS_DYNAMIC=1` ensures the Rust build links against the dynamic (DLL) triplet.
 
-### 3) Install LLVM and point bindgen to libclang
+### 2) Install LLVM and point bindgen to libclang
 
 ```powershell
 # Install LLVM (ships libclang.dll)
@@ -515,7 +514,7 @@ $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 
 > `bindgen` requires `libclang.dll` at build time to parse C headers (like libxml2’s).
 
-### 4) Re-open the terminal and build
+### 3) Re-open the terminal and build
 
 ```powershell
 cargo clean -p libxml

@@ -12,6 +12,10 @@ standard input. It offers two processing modes:
 - **Raw mode**: Direct file-to-stdout copy for maximum performance when no formatting is needed
 - **Formatted mode**: Line-by-line processing with various formatting options
 
+## Demo
+
+![cat printing a recipe, numbering its lines, and squeezing blank lines while showing tabs and line ends](.demo/cat.gif)
+
 ## Examples
 ### Basic file concatenation
 ```bash

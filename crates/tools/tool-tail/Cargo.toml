@@ -1,6 +1,6 @@
 [package]
 name = "tail"
-version = "1.4.0"
+version = "1.4.1"
 description = "Port of the Unix tail command"
 edition.workspace = true
 authors.workspace = true

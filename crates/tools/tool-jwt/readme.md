@@ -16,6 +16,10 @@ It disables signature verification to focus on extracting publicly available dat
 - Educational purposes to understand JWT structure
 - Quick token validation and expiration checking
 
+## Demo
+
+![jwt decoding a made-up token's claims, then printing them as JSON](.demo/jwt.gif)
+
 ## Command Line Examples
 
 ### Basic Usage - Pretty Print (Default)

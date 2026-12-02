@@ -10,6 +10,10 @@ ChaCha20-Poly1305, the same cryptography that protects TLS 1.3 and WireGuard tra
 It implements the age format, a published specification with interoperable
 implementations, so files sealed here open with any age-compatible tool.
 
+## Demo
+
+![seal making a key pair, sealing a note in armored form, and opening it again](.demo/seal.gif)
+
 ## Command line examples
 
 ### Generate an identity

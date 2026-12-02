@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+- New `setup_quiet_shutdown()`: the same Ctrl-C handler and flag as
+  `setup_graceful_shutdown(false)`, with the interrupt logged at debug instead of warn, so the
+  default logging prints nothing. Both functions go through one installer. The handler's body
+  is a private function the tests drive without a signal: one test checks each level's line and
+  that both set the flag (`tracing-subscriber` joins the dev-dependencies for it).
+
 ## 1.0.2
 - The interrupt message is logged at warn instead of error ("Shutdown signal received,
   stopping"): a Ctrl-C is a requested stop, and warn keeps it visible at the tools' default

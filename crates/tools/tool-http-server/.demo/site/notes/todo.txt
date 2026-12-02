@@ -1,0 +1,3 @@
+- Recalibrate the humidity sensor
+- Replace the anemometer bearing
+- Send the Q4 report to the board

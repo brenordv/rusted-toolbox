@@ -15,6 +15,10 @@ data consistent and prevents errors in downstream processing systems that cannot
 - Optional string cleaning (removes non-printable characters)
 - High-performance buffered I/O (128KB buffer)
 
+## Demo
+
+![csvn filling the empty cells of a small CSV with a default per column](.demo/csvn.gif)
+
 ## Command-Line Options
 - `-f, --file`: Input CSV file path (required)
 - `-e, --headers`: Comma-separated headers (optional, auto-detected from the first row if not provided)

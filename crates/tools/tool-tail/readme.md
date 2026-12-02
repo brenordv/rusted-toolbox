@@ -5,6 +5,13 @@ as a native command. Prints the last part of files (the last 10 lines of each FI
 and can follow files as they grow. Its sibling [head](../tool-head/readme.md) covers the other
 end of the file; both are built on the shared `head-tail-core` engine crate.
 
+## Demo
+
+![tail printing the last lines of a build log, then following it as new lines arrive](.demo/tail.gif)
+
+While `tail -f` runs, a background job hidden from the recording appends the last three
+lines.
+
 ## Examples
 ### Last lines of a file
 ```bash
@@ -87,6 +94,9 @@ These flags are common to every tool in this workspace and have no short form:
 - With no FILE, or when FILE is `-`, tail reads standard input. Run in a terminal with no path,
   it waits for typed input; end it with Ctrl+D (Ctrl+Z then Enter on Windows). This is the pipe
   idiom, not a hang.
+- Ctrl+C stops tail, `tail -f` included, with exit code 130 and no message, as in GNU tail;
+  `--log-level debug` logs the interrupt. On Linux and macOS, while tail waits on typed input,
+  the stop takes effect at the next Enter or Ctrl+D.
 - A missing or unreadable file is reported on stderr and processing continues with the remaining
   files; the exit code is 1 at the end.
 - When the reading end of a pipe closes early, the run stops quietly and exits 0. GNU dies from

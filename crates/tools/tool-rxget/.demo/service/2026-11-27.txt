@@ -1,0 +1,5 @@
+09:12:04 INFO  checkout order=1042 user=ana total=18.40
+09:12:31 INFO  checkout order=1043 user=bruno total=7.99
+09:13:02 WARN  retry order=1043 user=bruno reason=timeout
+09:14:47 INFO  checkout order=1044 user=ana total=42.00
+09:15:20 INFO  checkout order=1045 user=chen total=12.50

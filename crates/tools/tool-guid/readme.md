@@ -3,6 +3,10 @@
 Generates UUIDv4 values: a single guid, the all-zeros empty guid, or N guids in
 one run. A single guid can be copied straight to the clipboard.
 
+## Demo
+
+![guid printing one guid, five guids, and the all-zeros guid](.demo/guid.gif)
+
 ## Usage
 
 ```bash

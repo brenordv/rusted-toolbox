@@ -1,0 +1,10 @@
+2026-11-28 09:00:01 INFO  server started on port 8080
+2026-11-28 09:00:02 INFO  loaded 12 routes
+2026-11-28 09:03:17 WARN  slow query on /reports took 2.4 s
+2026-11-28 09:04:45 INFO  user ana signed in
+2026-11-28 09:06:12 ERROR database connection reset
+2026-11-28 09:06:13 INFO  reconnected to the database
+2026-11-28 09:11:58 WARN  disk 85% full on /var
+2026-11-28 09:15:30 INFO  user bruno signed in
+2026-11-28 09:18:04 ERROR payment provider returned 503
+2026-11-28 09:20:00 INFO  nightly report queued

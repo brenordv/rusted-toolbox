@@ -12,6 +12,10 @@ A fast and intuitive CLI tool for generating various types of mock data for test
 - **Simple Output**: Only prints the requested value, no extra formatting
 - **Fast Execution**: Quick startup and generation
 
+## Demo
+
+![mock generating a name, an email, a password, a dice roll, a color, a GUID, and a product](.demo/mock.gif)
+
 ## Usage
 ### Basic Syntax
 ```bash

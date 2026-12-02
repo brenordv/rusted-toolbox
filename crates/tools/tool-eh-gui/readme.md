@@ -6,8 +6,6 @@ one, copy it, or export it to a file. The Export section searches the archive by
 text and exports one message or every match, with or without a connection. The Send section
 publishes test events to an event hub, batched or one every N milliseconds.
 
-Screenshots come in a later version.
-
 ```
 eh-gui                      # opens the window
 eh-gui --log-level debug    # more detail in the log file
@@ -16,6 +14,17 @@ eh-gui --log-level debug    # more detail in the log file
 The only flags are the shared logging flags (`--log-level`, `--log-to-console`,
 `--log-to-file`, `--rotate-log-file-by-day`, `--app-header`). Everything else happens in the
 window.
+
+## Demo
+
+Recorded in the demo mode (see "Demo mode (development)" below): the real window against a
+generated event hub, so the data folder shown is a temporary one.
+
+![eh-gui connecting to a generated event hub, filtering the live list for "shipped", and opening a message in the inspector](.demo/gui/live--read.gif)
+
+![eh-gui searching its archive for "shipped", opening the export options, and exporting every match](.demo/gui/seeded-export--export.gif)
+
+![eh-gui sending 10 events, one a second](.demo/gui/send-paced--send.gif)
 
 ## Connecting
 
@@ -416,6 +425,10 @@ EH_GUI_DEMO=seeded-failed cargo run -p eh-gui --features demo --bin eh-gui-demo 
 ```
 
 Release builds of the workspace leave the demo out.
+
+The Demo recordings above come from the Rune scripts in `.demo/gui/`, one per scenario
+(`live--read.json` runs under `EH_GUI_DEMO=live`). Re-record them from Git Bash with
+`bash .demos/record.sh gui tool-eh-gui`; `.demos/README.md` has the rules.
 
 ## Headless tests
 

@@ -6,6 +6,7 @@ use crate::files::discover::{
 };
 use crate::files::{
     FileResolver, ResolvedRunContext, list_apis, list_requests, locate_requests_root,
+    locate_requests_root_for,
 };
 use crate::includer;
 use crate::includer::Includer;
@@ -75,7 +76,7 @@ fn handle_list(args: ListArgs) -> ToolResult<()> {
 }
 
 fn handle_dry_run(args: DryRunArgs) -> ToolResult<()> {
-    let requests_root = locate_requests_root()?;
+    let requests_root = locate_requests_root_for(&args.exec.api, &args.exec.file)?;
     let resolver = FileResolver::new(requests_root.clone());
 
     let context = resolver.resolve_run_context(&args.exec.api, &args.exec.file)?;
@@ -88,7 +89,7 @@ fn handle_dry_run(args: DryRunArgs) -> ToolResult<()> {
 }
 
 fn handle_run(args: RunArgs) -> ToolResult<()> {
-    let requests_root = locate_requests_root()?;
+    let requests_root = locate_requests_root_for(&args.exec.api, &args.exec.file)?;
     let resolver = FileResolver::new(requests_root.clone());
 
     let silent_mode = args.silent_mode();

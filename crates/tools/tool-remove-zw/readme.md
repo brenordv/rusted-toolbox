@@ -4,6 +4,12 @@
 byte-order mark (BOM) from UTF-8 files. It works with stdin and files, and defaults to
 non-destructive output when file inputs are provided.
 
+## Demo
+
+![remove-zw previewing, cleaning, and checking a folder whose note holds a BOM and zero-width characters](.demo/remove-zw.gif)
+
+`cat -v` makes the invisible characters visible before and after the cleanup.
+
 ## Command Line Examples
 ### Read from stdin, write to stdout
 The input contains a zero-width space (U+200B) between the two words:

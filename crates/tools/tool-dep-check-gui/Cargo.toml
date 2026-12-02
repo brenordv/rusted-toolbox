@@ -6,6 +6,17 @@ edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
+default-run = "dep-check-gui"
+
+[features]
+# Dev-only demo mode: the `dep-check-gui-demo` binary, the window with services that make no
+# request and answer every check with a canned report. Release builds leave it out.
+demo = ["common-gui-rune/demo"]
+
+[[bin]]
+name = "dep-check-gui-demo"
+path = "src/bin/dep_check_gui_demo.rs"
+required-features = ["demo"]
 
 [dependencies]
 # Internal

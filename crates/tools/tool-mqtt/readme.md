@@ -10,6 +10,13 @@ debugging message flows, or quickly sending/receiving messages during developmen
 - **Authentication support**: Connect anonymously or with username/password credentials
 - **Real-time messaging**: Async implementation for high-performance message handling
 
+## Demo
+
+![mqtt reading three temperature readings from a topic, then posting a message the broker acknowledges](.demo/mqtt.gif)
+
+Recorded against a local mosquitto broker. While `mqtt read` runs, a background job hidden from the recording posts
+the three readings with `mqtt post`.
+
 ## Command-line options
 - `command`: Operation to perform - `read`/`reads` (subscribe) or `post`/`send` (publish)
 - `-o, --host`: MQTT broker host to connect to (required)

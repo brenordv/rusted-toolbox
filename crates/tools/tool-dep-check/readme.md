@@ -10,6 +10,12 @@ dep-check -e npm --format json @types/node@20.1.0 left-pad@1.3.0
 printf 'tokio@1.20.0\nserde@1.0.215\n' | dep-check -e cargo
 ```
 
+## Demo
+
+![dep-check finding two advisories for chrono 0.4.19 and none for the latest serde](.demo/dep-check.gif)
+
+The services were asked live when the demo was recorded, so advisories and scores follow them.
+
 ## Usage
 
 ```

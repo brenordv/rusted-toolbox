@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Dev-only demo mode (`--features demo`, binary `alert-demo`): the alert window with a fixed
+  message and no sound, and Rune's agent flags in debug builds. Release builds leave it out.
+  `cargo run -p alert` still starts alert (`default-run`).
+
 ## 1.1.0
 - Log files go to `~/.rusted-toolbox/alert/logs` (they went to `~/.alert/logs`). The old
   folder is not moved, since another program may use that name; delete it if it holds only

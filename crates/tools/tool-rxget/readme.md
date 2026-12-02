@@ -8,6 +8,10 @@ fast on large inputs.
 The value is capture group 1 when the pattern has capture groups, the whole match otherwise.
 Every non-overlapping match on every line counts.
 
+## Demo
+
+![rxget extracting order ids from one log, then each user once across all logs with the file name](.demo/rxget.gif)
+
 ## Examples
 ### Extract every ID from a log
 ```bash

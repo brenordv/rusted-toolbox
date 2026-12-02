@@ -16,6 +16,13 @@ end-to-end, with no external servers or third-party services involved.
 - Message content is never logged; no message history is stored
 - Fully private/anonymous
 
+## Demo
+
+![whisper in two tmux panes: a host waits, a client connects, and each side sends a message](.demo/whisper.gif)
+
+Both sides run on one machine, in two tmux panes. Each side generates its RSA 4096 key pair
+first, which takes a few seconds.
+
 ## Command-Line Options
 - `-w, --wait [PORT]`: Host mode - Listen for connections on specified port (default: 2428)
 - `-c, --connect <HOST:PORT>`: Client mode - Connect to specified host and port

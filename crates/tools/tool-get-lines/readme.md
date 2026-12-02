@@ -14,6 +14,10 @@ It can output results either to the console or to a separate file per search ter
 - Optional line number display control
 - Resilient to invalid (non-UTF-8) bytes: the scan continues to the end of the file
 
+## Demo
+
+![get-lines printing the error and warning lines of a log, then writing one file per search term](.demo/get-lines.gif)
+
 ## Command-Line Options
 - `-s, --search`: Required a comma-separated list of search terms (case-insensitive)
 - `-f, --file`: Required a path to an input text file

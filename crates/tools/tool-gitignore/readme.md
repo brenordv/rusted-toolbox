@@ -16,6 +16,12 @@ Key features:
 - **Broad Coverage**: Supports 25+ programming languages and development environments
 - **Conflict Resolution**: Sanitizes and deduplicates gitignore entries
 
+## Demo
+
+![gitignore building a .gitignore for a Rust and Python project, then the first lines of the file](.demo/gitignore.gif)
+
+The templates were fetched from GitHub when the demo was recorded, so the line counts follow upstream.
+
 ## Merge behavior
 When a `.gitignore` already exists, its lines keep their original order and come first in the
 merged file; downloaded template lines are appended after them, in download order. Comment lines

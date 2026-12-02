@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
+  its own flags from the command line, the system appearance applied before the first frame,
+  and the app's `shown` hook run from `on_ready` (which a headless run reaches with
+  `--realtime`). Release builds leave it out.
+
 ## 1.4.0
 - `parts::list_box` with `ListRows` (built or virtual rows) and `ListHeight` (a row count or
   `Fill` with a minimum), and `parts::list_height`: a list in a form, with its empty text

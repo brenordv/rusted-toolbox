@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Dev-only demo mode (`--features demo`, binary `dep-check-gui-demo`): the window with services
+  that make no request and answer every check with a canned report for made-up packages, and
+  Rune's agent flags in debug builds. Release builds leave it out. `cargo run -p dep-check-gui`
+  still starts dep-check-gui (`default-run`).
+
 ## 1.0.0
 - First release: a Rune window over dep-check's engine. Pick an ecosystem, type the packages one
   per line, press Check (or `mod+enter`), and read one row per package with its badge, findings,

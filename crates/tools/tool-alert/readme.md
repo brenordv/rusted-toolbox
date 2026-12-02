@@ -11,6 +11,14 @@ alert -t "Build finished" "All 214 tests passed on the release branch."
 The window has an optional title, the message, and one button, Close. There is nothing to
 answer: closing it is the acknowledgement.
 
+## Demo
+
+![alert's window with a title, a one-line message, and Close](.demo/gui/alert.gif)
+
+Recorded with `alert-demo`, a dev-only binary behind the `demo` feature that shows a fixed
+alert with no sound; `bash .demos/record.sh gui tool-alert` re-records it (see
+`.demos/README.md`).
+
 ## Usage
 
 ```

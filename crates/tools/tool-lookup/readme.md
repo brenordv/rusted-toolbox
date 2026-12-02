@@ -16,6 +16,10 @@ configurable output, and per-subcommand headers.
 - Clean progress output for `files` search (single-line updates)
 - Per-subcommand summary controls
 
+## Demo
+
+![lookup finding TODO notes in a small project, narrowing the search to Markdown, and finding Markdown files by name](.demo/lookup.gif)
+
 ## Installation
 This crate is part of Rusted Toolbox. Build with:
 ```bash

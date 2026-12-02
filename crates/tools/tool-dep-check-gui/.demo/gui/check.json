@@ -1,0 +1,10 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "dep-check-packages/scroll/input"},
+  {"t": 1.0, "type": "type", "text": "example-http@0.3.1", "every": 0.05},
+  {"t": 2.1, "type": "key", "name": "Enter"},
+  {"t": 2.3, "type": "type", "text": "example-json", "every": 0.05},
+  {"t": 3.1, "type": "key", "name": "Enter"},
+  {"t": 3.3, "type": "type", "text": "left-padd", "every": 0.05},
+  {"t": 4.3, "type": "tap", "key": "dep-check-check"},
+  {"t": 10.0, "type": "mark", "name": "end"}
+]}

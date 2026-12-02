@@ -1,0 +1,5 @@
+Quarterly report (made up for the seal-gui demo)
+
+Orders shipped: 1,204
+Returns: 17
+Next review: the first Monday of the quarter

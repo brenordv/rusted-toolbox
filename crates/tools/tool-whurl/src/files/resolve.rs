@@ -367,4 +367,39 @@ mod tests {
             .expect("resolve include");
         assert_eq!(resolved.path, target);
     }
+
+    #[test]
+    fn a_root_relative_to_the_working_folder_resolves_runs_and_includes() {
+        let temp = tempfile::Builder::new()
+            .prefix(".whurl-relative-root-")
+            .tempdir_in(".")
+            .expect("tempdir in the working folder");
+        let folder = temp
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("utf8 temp folder name");
+        let root = Utf8PathBuf::from(folder).join("requests");
+        fs::create_dir_all(root.join("api")).expect("api dir");
+        fs::write(root.join("api").join("a.hurl"), "GET https://example.com\n").expect("write a");
+        fs::write(
+            root.join("api").join("b.hurl"),
+            "GET https://example.com/b\n",
+        )
+        .expect("write b");
+        let resolver = FileResolver::new(root.clone());
+
+        let context = resolver
+            .resolve_run_context("api", "a")
+            .expect("run context");
+        let include = resolver
+            .resolve_include(&context.resolution.file_path, "b")
+            .expect("include");
+
+        assert_eq!(
+            context.display_path,
+            Utf8Path::new("api").join("a.hurl").to_string()
+        );
+        assert_eq!(include.path, root.join("api").join("b.hurl"));
+    }
 }

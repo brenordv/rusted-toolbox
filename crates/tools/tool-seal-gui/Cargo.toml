@@ -6,6 +6,17 @@ edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
+default-run = "seal-gui"
+
+[features]
+# Dev-only demo mode: the `seal-gui-demo` binary, the window over a settings file in a
+# temporary folder. Release builds leave it out.
+demo = ["dep:tempfile", "common-gui-rune/demo"]
+
+[[bin]]
+name = "seal-gui-demo"
+path = "src/bin/seal_gui_demo.rs"
+required-features = ["demo"]
 
 [dependencies]
 # Internal
@@ -22,6 +33,7 @@ rune = { workspace = true }
 rune-kit = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true, optional = true }
 tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 

@@ -6,6 +6,7 @@ edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
+default-run = "eh-gui"
 
 [features]
 # Dev-only demo mode: the `eh-gui-demo` binary with a generated event hub. Release builds

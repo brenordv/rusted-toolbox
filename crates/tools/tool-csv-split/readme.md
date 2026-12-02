@@ -13,6 +13,10 @@ Notes:
    (exit code 1); output written up to that point is left on disk.
 2. When splitting files in CSV mode, we are not validating the file or if there's any malformed data.
 
+## Demo
+
+![csv-split splitting a 28-row CSV into parts of 10 rows with the header repeated in each](.demo/csv-split.gif)
+
 ## Command-line options
 
 | Flag                          | Description                                                                   |
