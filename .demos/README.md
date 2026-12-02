@@ -9,7 +9,8 @@ crates/tools/<tool-folder>/.demo/
   <sample inputs>    small files the tapes read, a few KB each
   browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
   browser/<stem>.gif its recording
-  gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (eh-gui only)
+  gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (alert, eh-gui,
+                     seal-gui, speak)
   gui/<stem>.gif     its recording
 ```
 
@@ -195,15 +196,20 @@ folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
 
 ## Desktop tools (Rune)
 
-A desktop tool records through its dev-only demo binary, which runs the real window against
-made-up services and a temporary data folder. Today that is eh-gui alone (`eh-gui-demo`, built
-with its `demo` feature). Rune, the GUI framework, replays a script of timed taps and keys on
-the app's own renderer with no window on screen, and writes the frames to a video through
-ffmpeg; `record.sh gui` then turns the video into a GIF.
+A desktop tool records through its dev-only demo binary, which runs the real window over a
+temporary folder, with made-up services where the app would reach a service or a device:
+`eh-gui-demo`, `speak-demo`, `alert-demo`, and `seal-gui-demo`, each built with its crate's
+`demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
+own renderer with no window on screen, and writes the frames to a video through ffmpeg;
+`record.sh gui` then turns the video into a GIF.
 
-A script is JSON in `.demo/gui/`, named `<scenario>--<name>.json`. The scenario is the
-demo state the script starts from: `live--read.json` runs under `EH_GUI_DEMO=live`. The
-scenarios are listed in eh-gui's readme, under "Demo mode (development)".
+A script is JSON in `.demo/gui/`. A tool whose demo has scenarios (eh-gui, speak) names the
+script `<scenario>--<name>.json`, and the scenario is the state the script starts from:
+`live--read.json` runs under `EH_GUI_DEMO=live`, `configured--compose.json` under
+`SPEAK_DEMO=configured` (the package name upper-cased, dashes as underscores, then `_DEMO`).
+Any other name sets no scenario, and the demo starts in its default one. eh-gui's scenarios
+are listed in its readme, under "Demo mode (development)"; speak's are `first-run` (the
+default) and `configured`.
 
 ```json
 {"events": [
@@ -224,22 +230,28 @@ The rules:
   first and stops before recording anything when one holds a backslash (which also rules out
   `\n` and `\u` escapes), `..`, or a string that starts with `/` or a drive letter: Rune hands
   a file dialog's answer to the app as written, and the demo writes where it points.
-- The window records at 1280x800 (the GIF is 960 pixels wide) with Rune's keycaps (the keys
-  typed, bottom left) and a ripple at each tap.
+- The window records at its own size (eh-gui 1280x800, seal-gui 980x720, speak 720x560, alert
+  440x220) with Rune's keycaps (the keys typed, bottom left) and a ripple at each tap. The GIF
+  is at most 960 pixels wide; a narrower window keeps its size.
+- seal-gui's scripts answer its file dialogs with files from `.demo/` (`report.txt`), and the
+  real worker writes its output next to them in the run folder. The recipient key they paste
+  is a public key made for the demo; its identity was never kept.
 
 Install once on Windows: Rust, and ffmpeg (`winget install Gyan.FFmpeg`), then open a new Git
-Bash so it finds ffmpeg. Then record:
+Bash so it finds ffmpeg. Then record every desktop tool, or the tool folders you name:
 
 ```bash
-bash .demos/record.sh gui tool-eh-gui
+bash .demos/record.sh gui
+bash .demos/record.sh gui tool-speak tool-alert
 ```
 
-`record.sh gui` builds the demo binary itself (`cargo build -p eh-gui --features demo --bin
-eh-gui-demo --locked`, a debug build, which always has Rune's recording flags), then runs it
-once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
-`WINDIR`, the scenario, and `HOME`, `USERPROFILE`, `TMP`, `TEMP`, and `TMPDIR` all pointing at
-an empty home in the run folder. The demo's data folder lands there, which matters because eh-gui
-shows that folder's full path on screen. Runs live under `C:/rt-demos` by default; `record.sh`
+`record.sh gui` builds each demo binary itself (`cargo build -p <package> --features demo
+--bin <package>-demo --locked`, a debug build, which always has Rune's recording flags), then
+runs it once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
+`WINDIR`, the scenario variable when the script names one, and `HOME`, `USERPROFILE`, `TMP`,
+`TEMP`, and `TMPDIR` all pointing at an empty home in the run folder. The demo's data folder
+lands there, which matters because eh-gui shows that folder's full path on screen, and no demo
+reads or moves a settings file of yours. Runs live under `C:/rt-demos` by default; `record.sh`
 refuses a `DEMO_TMP` inside your home folder or with a folder named after your user. A
 12-second script takes about 13 to 17 seconds to record, plus a few seconds of GIF encoding.
 
@@ -247,7 +259,7 @@ Besides `ok`, `ok (oversize)`, `failed (exit N)`, `failed (no binary)`, and `tim
 GUI script can report `failed (no video)`, `failed (gif encode)`, or `failed (no gif)`.
 
 Before committing, step through every frame. The demo's paths are short temporary ones, but
-the inspector prints each message's time in UTC and in the machine's local time zone.
+eh-gui's inspector prints each message's time in UTC and in the machine's local time zone.
 
 ## Recording in CI
 

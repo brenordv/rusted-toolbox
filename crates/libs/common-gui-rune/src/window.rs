@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tracing::error;
+#[cfg(any(test, feature = "demo"))]
+use tracing::warn;
 
 /// The graphics backend Rune draws with on each platform, for the text of a window failure.
 pub const GPU_BACKENDS: &str = "DirectX 12 on Windows, Vulkan on Linux, Metal on macOS";
@@ -46,6 +48,45 @@ pub fn run_watched<S: 'static>(
         .map_err(|reason| anyhow::anyhow!(reason))
         .context(context)?;
     Ok(watch.failure())
+}
+
+/// Runs `app` for a demo recording until it quits. Rune reads its flags from the process's
+/// arguments. The system appearance is read once and applied before the first frame, and
+/// `hooks.shown` runs from `on_ready`, which a headless run reaches only with `--realtime`.
+///
+/// # Errors
+/// When the event loop cannot start; the error carries `context`.
+#[cfg(feature = "demo")]
+pub fn run_demo<S: 'static>(
+    app: App<S>,
+    hooks: WatchHooks<S>,
+    context: &'static str,
+) -> anyhow::Result<()> {
+    let WatchHooks { shown, appearance } = hooks;
+    let handle = app.handle();
+    if let Some(dark) = read_once(|| SystemAppearance::default().poll()) {
+        handle.update_if(move |state, _| appearance(state, dark));
+    }
+    app.on_ready(move |_| {
+        handle.update_if(shown);
+    })
+    .try_run()
+    .map_err(|reason| anyhow::anyhow!(reason))
+    .context(context)
+}
+
+/// What `read` returns, read on a thread of its own: the Windows runtime the appearance read
+/// starts stays off the thread the event loop runs on. `None` when the read panicked.
+#[cfg(any(test, feature = "demo"))]
+fn read_once(read: impl FnOnce() -> Option<bool> + Send + 'static) -> Option<bool> {
+    match thread::spawn(read).join() {
+        Ok(dark) => dark,
+        Err(_) => {
+            // Best-effort: the window keeps Rune's own appearance.
+            warn!("reading the system appearance stopped unexpectedly");
+            None
+        }
+    }
 }
 
 /// How long a window gets to appear before an error from Rune counts as a failure to create it.
@@ -161,6 +202,23 @@ mod tests {
         let failure = window_failure(waited, shown, error.map(str::to_owned));
 
         assert_eq!(failure.as_deref(), expected);
+    }
+
+    #[rstest]
+    #[case::dark(Some(true))]
+    #[case::light(Some(false))]
+    #[case::unchanged(None)]
+    fn read_once_returns_what_the_read_found(#[case] found: Option<bool>) {
+        let read = read_once(move || found);
+
+        assert_eq!(read, found);
+    }
+
+    #[test]
+    fn read_once_is_none_when_the_read_panics() {
+        let read = read_once(|| panic!("the appearance read failed"));
+
+        assert_eq!(read, None);
     }
 
     #[test]

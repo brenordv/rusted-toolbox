@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Dev-only demo mode (`--features demo`, binary `seal-gui-demo`): the window over a settings
+  file in a temporary folder, with the real worker and no lookup of the user's settings, and
+  Rune's agent flags in debug builds. Release builds leave it out. `cargo run -p seal-gui`
+  still starts seal-gui (`default-run`).
+
 ## 2.0.1
 - The list box and the status badge come from `common-gui-rune` 1.4.0, where they moved with
   their tests; nothing on screen changes.

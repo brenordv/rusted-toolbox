@@ -117,9 +117,18 @@ pub fn run(args: AlertArgs) -> Result<Option<String>> {
     }
 }
 
+/// What the alert window's event loop failing to start is reported with.
+pub const ALERT_WINDOW_FAILURE: &str = "Could not start the alert window";
+
 /// Shows the alert above other windows at its fixed size. Rune reads no process arguments:
 /// clap owns the command line.
 fn show(spec: AlertSpec) -> Result<Option<String>> {
+    run_watched(alert_app(spec), alert_hooks(), ALERT_WINDOW_FAILURE)
+}
+
+/// The alert window for `spec`: above other windows, at its fixed size, starting its sound, if
+/// it has one, on a thread of its own.
+pub fn alert_app(spec: AlertSpec) -> App<AlertState> {
     let mut app_spec = AppSpec::new(
         window::OS_TITLE,
         ALERT_SIZE,
@@ -137,8 +146,7 @@ fn show(spec: AlertSpec) -> Result<Option<String>> {
         max_size: Some(ALERT_SIZE),
         ..WindowOptions::default()
     };
-    let app = app
-        .window_options(options)
+    app.window_options(options)
         .on_close(window::on_close)
         .init(move || {
             let start_sound = spec.sound.clone().map(|path| {
@@ -149,15 +157,15 @@ fn show(spec: AlertSpec) -> Result<Option<String>> {
                 }) as Box<dyn FnOnce()>
             });
             AlertState::new(&spec, start_sound)
-        });
-    run_watched(
-        app,
-        WatchHooks {
-            shown: window::shown,
-            appearance: window::set_appearance,
-        },
-        "Could not start the alert window",
-    )
+        })
+}
+
+/// What the alert window does when it first shows and when the system appearance changes.
+pub fn alert_hooks() -> WatchHooks<AlertState> {
+    WatchHooks {
+        shown: window::shown,
+        appearance: window::set_appearance,
+    }
 }
 
 /// Opens the tester. Its Test button starts this same executable.

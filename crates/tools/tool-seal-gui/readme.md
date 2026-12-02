@@ -33,6 +33,17 @@ Everything cryptographic runs through the same `seal-crypto` engine as the
 CLI, on one background thread, so the window stays live during large files.
 Files sealed here open with any age-compatible tool and the other way round.
 
+## Demo
+
+![seal-gui sealing a short note to a pasted public key, then showing the armored output](.demo/gui/text-encrypt.gif)
+
+![seal-gui adding report.txt on the Files tab, sealing it to a pasted key, and the row done](.demo/gui/files-encrypt.gif)
+
+Recorded with `seal-gui-demo`, a dev-only binary behind the `demo` feature that runs the real
+window and worker over a settings file in a temporary folder; the pasted key is a public key
+made for the demo. `bash .demos/record.sh gui tool-seal-gui` re-records them (see
+`.demos/README.md`).
+
 ## Security notes
 
 - **There is no paste box for secret keys.** Unsealing takes the identity as

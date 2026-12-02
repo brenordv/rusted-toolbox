@@ -20,6 +20,13 @@ finished playing.
 A recording has no speech server and no speaker, so the demo shows the questions a first run
 asks (see "First run") and stops with Ctrl+C before anything is saved.
 
+The window (`speak --gui`, see "The window"), recorded in its demo mode, where requests reach
+no server and nothing plays:
+
+![speak's Settings on a first run: a server typed in and saved](.demo/gui/first-run--settings.gif)
+
+![speak's Compose: a sentence with a vocal reaction, Generate, then Play](.demo/gui/configured--compose.gif)
+
 ## Usage
 
 ```

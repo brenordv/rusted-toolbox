@@ -17,9 +17,9 @@ use tokio::task::JoinError;
 use tracing::{error, info, warn};
 
 /// The steps a failure is logged under.
-const STEP_GENERATE: &str = "generate";
+pub(super) const STEP_GENERATE: &str = "generate";
 const STEP_PLAY: &str = "play";
-const STEP_SAVE: &str = "save";
+pub(super) const STEP_SAVE: &str = "save";
 
 /// What an effect is answered with when the window has no services.
 const NOT_SET_UP: &str = "speak's window is not set up";
@@ -99,11 +99,11 @@ pub async fn saved(config: SpeakConfig, path: PathBuf) -> Input {
     answer_of(written, STEP_SAVE, save_failed)
 }
 
-fn generate_failed(why: String) -> Input {
+pub(super) fn generate_failed(why: String) -> Input {
     Input::Generated(Err(why))
 }
 
-fn save_failed(why: String) -> Input {
+pub(super) fn save_failed(why: String) -> Input {
     Input::ConfigSaved(Err(why))
 }
 
@@ -209,21 +209,22 @@ impl ProdServices {
             audio,
         }
     }
+}
 
-    /// Runs `work` on the runtime and applies its answer; a `work` that dies is answered with
-    /// `failed`.
-    fn post(
-        &self,
-        work: impl Future<Output = Input> + Send + 'static,
-        step: &'static str,
-        failed: fn(String) -> Input,
-    ) {
-        let handle = self.handle.clone();
-        self.rt.spawn(async move {
-            let answer = answer_of(tokio::spawn(work).await, step, failed);
-            deliver(&handle, answer);
-        });
-    }
+/// Runs `work` on `rt` and applies its answer through `handle`; a `work` that dies is answered
+/// with `failed`.
+pub(super) fn post(
+    handle: &AppHandle<SpeakState>,
+    rt: &Handle,
+    work: impl Future<Output = Input> + Send + 'static,
+    step: &'static str,
+    failed: fn(String) -> Input,
+) {
+    let handle = handle.clone();
+    rt.spawn(async move {
+        let answer = answer_of(tokio::spawn(work).await, step, failed);
+        deliver(&handle, answer);
+    });
 }
 
 /// Applies `input` on the UI thread.
@@ -234,7 +235,9 @@ fn deliver(handle: &AppHandle<SpeakState>, input: Input) {
 impl Services for ProdServices {
     fn generate(&self, config: SpeakConfig, text: String) {
         let client = self.client.clone();
-        self.post(
+        post(
+            &self.handle,
+            &self.rt,
             async move { generated(&client, &config, &text).await },
             STEP_GENERATE,
             generate_failed,
@@ -250,7 +253,13 @@ impl Services for ProdServices {
     }
 
     fn save(&self, config: SpeakConfig, path: PathBuf) {
-        self.post(saved(config, path), STEP_SAVE, save_failed);
+        post(
+            &self.handle,
+            &self.rt,
+            saved(config, path),
+            STEP_SAVE,
+            save_failed,
+        );
     }
 }
 

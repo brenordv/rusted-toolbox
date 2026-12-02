@@ -1,0 +1,8 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "seal-text-input/scroll-scroll-area/scroll/input"},
+  {"t": 1.1, "type": "type", "text": "Meet at the north gate at nine.", "every": 0.05},
+  {"t": 3.2, "type": "tap", "key": "seal-text-other-key/value/input"},
+  {"t": 3.5, "type": "paste", "text": "age1gxc3jf7n85chycyhrpkcy3ff9g9l3srxudk7k2h03zx6v0q2w3zsf9ysz2"},
+  {"t": 4.8, "type": "tap", "key": "seal-text-submit"},
+  {"t": 8.5, "type": "mark", "name": "end"}
+]}

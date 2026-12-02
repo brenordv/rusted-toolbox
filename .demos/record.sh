@@ -16,18 +16,21 @@
 # exit, 24 browser, which the report shows as words. Node runs through an allowlisted
 # environment with the caller's HOME, where Playwright keeps its browser.
 #
-# `gui` records every Rune script (.demo/gui/<scenario>--<name>.json) of a desktop tool. It
-# builds the tool's dev-only demo binary itself (cargo build -p <package> --features demo
-# --bin <package>-demo), runs it headless with the script under EH_GUI_DEMO=<scenario>, lets
-# Rune write the video, and turns it into .demo/gui/<stem>.gif with ffmpeg. A script may
-# name relative paths only: one holding a backslash, "..", or a string that starts with /
-# or a drive letter stops the run before anything records. Runs in Git Bash on Windows.
+# `gui` records every Rune script (.demo/gui/<stem>.json) of a desktop tool. It builds the
+# tool's dev-only demo binary itself (cargo build -p <package> --features demo --bin
+# <package>-demo), runs it headless at its own window size, lets Rune write the video, and
+# turns it into .demo/gui/<stem>.gif with ffmpeg. A stem <scenario>--<name> runs under
+# <PACKAGE>_DEMO=<scenario> (the package name upper-cased with dashes as underscores:
+# EH_GUI_DEMO, SPEAK_DEMO); any other stem sets no scenario. A script may name relative paths
+# only: one holding a backslash, "..", or a string that starts with / or a drive letter stops
+# the run before anything records. Runs in Git Bash on Windows.
 #
 # Each run gets a new folder under DEMO_TMP, and each demo gets its own subfolder there:
 # a copy of its tool's .demo/ (committed GIFs left out, header.tape added for a tape), and
 # an empty home next to it. VHS, Node, or the demo binary starts in that copy with an
 # allowlisted environment, so the recorded shell, clip, or window sees only the allowlisted
-# variables; a demo binary's HOME, USERPROFILE, TMP, and TEMP all point at its empty home.
+# variables; a demo binary's HOME, USERPROFILE, TMP, TEMP, and TMPDIR all point at its empty
+# home.
 # A tape passes when VHS exits 0, the prologue's marker is in the tape's home, and
 # <stem>.gif exists in the copy; a clip or a GUI script passes when Node or the demo binary
 # exits 0 and ffmpeg turns its video into a GIF. Only then is the GIF copied into the run's
@@ -69,8 +72,6 @@ readonly browser_deps="$script_dir/browser"
 readonly vhs_install_hint='On Ubuntu: add the charm apt repo, then sudo apt install vhs ttyd ffmpeg (.demos/README.md has the steps)'
 readonly browser_install_hint='Install Node.js 22, 24, or 26 and ffmpeg, then run npm ci --ignore-scripts and npx --no playwright install --with-deps --only-shell chromium in .demos/browser (.demos/README.md has the steps)'
 readonly gui_install_hint='Install Rust and ffmpeg; on Windows: winget install Gyan.FFmpeg, then open a new Git Bash (.demos/README.md has the steps)'
-# The window size every GUI recording uses, in points at scale 1.
-readonly gui_size=1280x800
 
 case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) on_windows=1 exe_suffix=".exe" ;;
@@ -284,9 +285,6 @@ add_tool_entries() {
             die "${file#"$repo_root"/}: $kind names take lowercase letters, digits, and dashes only"
         fi
         if [[ "$mode" == gui ]]; then
-            if [[ "$stem" != ?*--?* ]]; then
-                die "${file#"$repo_root"/}: GUI script names start with the demo scenario: <scenario>--<name>.json"
-            fi
             refuse_unsafe_script "$file"
         fi
         entries+=("$tool $stem $binary")
@@ -455,12 +453,12 @@ record_tape() {
     passed_dirs+=("$work" "$home")
 }
 
-# Turns a video into a GIF with ffmpeg's two-pass palette, about 960 px wide at 15 frames a
-# second, appending ffmpeg's output to the log.
+# Turns a video into a GIF with ffmpeg's two-pass palette, at most 960 px wide (a narrower
+# video keeps its size) at 15 frames a second, appending ffmpeg's output to the log.
 encode_gif() {
     local input="$1" output="$2" log="$3"
     local palette="${output%.gif}.palette.png"
-    local filters="fps=15,scale=960:-1:flags=lanczos"
+    local filters="fps=15,scale='min(960,iw)':-1:flags=lanczos"
 
     ffmpeg -nostdin -y -loglevel error -i "$input" -vf "$filters,palettegen" "$palette" \
         </dev/null >>"$log" 2>&1 &&
@@ -522,8 +520,18 @@ record_clip() {
     passed_dirs+=("$work" "$home")
 }
 
-# Records one GUI script. The scenario is the stem's part before "--". A failed script is
-# reported and counted; it never stops the run.
+# Prints the variable a demo binary of package $1 reads its scenario from: the name upper-cased,
+# dashes as underscores, then _DEMO. The C locale keeps the upper-casing ASCII (a Turkish
+# locale turns i into a dotted capital I).
+scenario_variable() {
+    local LC_ALL=C
+    local name="${1^^}"
+    printf '%s_DEMO' "${name//-/_}"
+}
+
+# Records one GUI script, at the demo binary's own window size. A stem <scenario>--<name> runs
+# under the binary's scenario variable set to <scenario>. A failed script is reported and
+# counted; it never stops the run.
 record_gui_script() {
     local tool="$1" stem="$2" binary="$3"
     local work="$run_dir/$tool/gui-$stem"
@@ -531,13 +539,17 @@ record_gui_script() {
     local log="$run_dir/logs/$tool-gui-$stem.log"
     local video="$work/$stem.mp4"
     local gif="$work/gui/$stem.gif"
-    local started=$SECONDS status=0 result="" native_home
+    local started=$SECONDS status=0 result="" native_home variable scenario=""
 
     prepare_work "$tool" "$work" "$home"
     if ! require_binary "$tool" "gui/$stem" "$binary$exe_suffix" "$started"; then
         return 0
     fi
     native_home="$(native_path "$home")"
+    variable="$(scenario_variable "${binary%-demo}")"
+    if [[ "$stem" == ?*--?* ]]; then
+        scenario="${stem%%--*}"
+    fi
 
     (
         cd -- "$work" &&
@@ -545,9 +557,9 @@ record_gui_script() {
                 PATH="$PATH" HOME="$native_home" USERPROFILE="$native_home" \
                 TMP="$native_home" TEMP="$native_home" TMPDIR="$native_home" \
                 ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} ${WINDIR:+"WINDIR=$WINDIR"} \
-                EH_GUI_DEMO="${stem%%--*}" \
+                ${scenario:+"$variable=$scenario"} \
                 "$demo_bin/$binary$exe_suffix" --script "gui/$stem.json" --video "$stem.mp4" \
-                --keys --pointer --size "$gui_size" --scale 1 --realtime
+                --keys --pointer --scale 1 --realtime
     ) </dev/null >"$log" 2>&1 || status=$?
 
     if ((status == 124 || status == 137)); then

@@ -11,6 +11,8 @@ license.workspace = true
 # Dev-only headless test helpers and contrast-contract helpers. A consumer lists this crate
 # under [dev-dependencies] with the feature on; release builds leave it out.
 test-harness = ["dep:serde_json"]
+# Dev-only `window::run_demo`, for a tool's demo binary. Release builds leave it out.
+demo = []
 
 [dependencies]
 # Internal

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Dev-only demo mode (`--features demo`, binary `speak-demo`): the window over a settings file
+  in a temporary folder, with services that call no server and play nothing; scenarios chosen
+  with `SPEAK_DEMO` (`first-run`, `configured`), and Rune's agent flags in debug builds. Release
+  builds leave it out. `cargo run -p speak` still starts speak (`default-run`).
+
 ## 2.0.0
 - Settings live in `~/.rusted-toolbox/speak/config.json` (they lived in
   `~/.rusted-toolbox/tool-speak/config.json`). On its first start speak moves a settings file

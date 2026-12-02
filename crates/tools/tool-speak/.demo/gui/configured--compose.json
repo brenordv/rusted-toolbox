@@ -1,0 +1,7 @@
+{"events": [
+  {"t": 0.8, "type": "tap", "key": "speak-text/scroll-scroll-area/scroll/input"},
+  {"t": 1.1, "type": "type", "text": "The build is green. [chuckle] Time for coffee.", "every": 0.05},
+  {"t": 4.2, "type": "tap", "key": "speak-generate"},
+  {"t": 6.2, "type": "tap", "key": "speak-play"},
+  {"t": 9.0, "type": "mark", "name": "end"}
+]}

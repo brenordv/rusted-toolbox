@@ -6,6 +6,17 @@ edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
+default-run = "alert"
+
+[features]
+# Dev-only demo mode: the `alert-demo` binary, the alert window with a fixed message and no
+# sound. Release builds leave it out.
+demo = ["common-gui-rune/demo"]
+
+[[bin]]
+name = "alert-demo"
+path = "src/bin/alert_demo.rs"
+required-features = ["demo"]
 
 [dependencies]
 # Internal

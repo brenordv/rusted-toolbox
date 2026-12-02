@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- `cargo run -p eh-gui` starts eh-gui again (`default-run`); with the `eh-gui-demo` binary
+  beside it, cargo could not tell which one to run.
+
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was
   `~/.eh/profiles`), the one `eh` 2.0.0 uses. On start eh-gui moves the old `profiles` folder
