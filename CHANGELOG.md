@@ -1,5 +1,16 @@
 # Workspace Changelog
 
+## v12
+- `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):
+  identities are `AGE-SECRET-KEY-PQ-1...` and public keys `age1pq1...`. `seal` and `seal-gui`
+  refuse the X25519 keys their earlier versions made, so files sealed to those keys need the
+  previous release (or the `age` CLI) to decrypt. Both list the change under Unreleased.
+- `netquality` 3.1.0 takes `reqwest` from the workspace: `cfspeedtest` 2.3.1 builds on
+  `reqwest` 0.13, so the crate's own 0.12 pin is gone.
+- Dependency bumps: `age` 0.12.1 to 0.13.0 (`seal-crypto`), `windows` 0.62.2 to 0.101.0
+  (`common-gui-rune`), `cfspeedtest` 2.2.2 to 2.3.1 (`netquality`), `zip` 9.8.2 to 9.9.0,
+  `rustls` 0.23.46 to 0.23.47, and `rstest` 0.29.0 to 0.29.1.
+
 ## v11
 - Every tool has a recorded demo. Each of the 28 terminal tools' readmes has a Demo section with
   a GIF, and so do the four desktop tools (`alert`, `dep-check-gui`, `eh-gui`, `seal-gui`);

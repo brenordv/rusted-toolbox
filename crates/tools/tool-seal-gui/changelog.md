@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
+- Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
+  public key `age1pq1...`), and only those keys are accepted. An identity file or a saved
+  `age1...` recipient from seal-gui 2.0.1 or earlier is refused, so a file sealed to one has to
+  be opened with seal-gui 2.0.1 (or the `age` CLI).
 - Dev-only demo mode (`--features demo`, binary `seal-gui-demo`): the window over a settings
   file in a temporary folder, with the real worker and no lookup of the user's settings, and
   Rune's agent flags in debug builds. Release builds leave it out. `cargo run -p seal-gui`

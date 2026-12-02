@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+- Built on `age` 0.13.0, with age's hybrid post-quantum keys (`age::pq`, ML-KEM-768 plus
+  X25519) in place of plain X25519. `keys::generate_identity` makes an `AGE-SECRET-KEY-PQ-1...`
+  identity whose public key starts with `age1pq1`, and the re-exported `Identity` and
+  `Recipient` are `age::pq`'s.
+- Breaking: `keys::load_identities` and `keys::parse_recipients` refuse X25519 keys
+  (`AGE-SECRET-KEY-1...`, plain `age1...`), so a file encrypted to an X25519 key by 1.1.0 or
+  earlier can't be decrypted through this version.
+
 ## 1.1.0
 - `keys::create_identity_file(identity, path)` creates an identity file only if none is
   there: `Ok(true)` once written, `Ok(false)` when the file already existed (nothing written),

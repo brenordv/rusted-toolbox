@@ -33,7 +33,7 @@ head-tail-core = { path = "crates/libs/head-tail-core" }
 seal-crypto = { path = "crates/libs/seal-crypto" }
 
 # External
-age = { version = "0.12.1", features = ["armor"] }
+age = { version = "0.13.0", features = ["armor"] }
 aho-corasick = "1.1.5"
 anyhow = "1.0.105"
 arboard = "3.7.0"
@@ -44,7 +44,7 @@ azure_messaging_eventhubs = "0.16.0"
 azure_security_keyvault_secrets = "1.1.0-beta.2"
 base64 = "0.23.1"
 camino = "1.2.6"
-cfspeedtest = "2.2.2"
+cfspeedtest = "2.3.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive"] }
 colored = "3.1.1"
@@ -81,8 +81,6 @@ ratatui = "0.30.2"
 rayon = "1.12.0"
 redb = "5.0.0"
 regex = "1.13.2"
-# Workspace default reqwest (gitignore). netquality pins its
-# own 0.12 to match cfspeedtest; see crates/tools/tool-netquality/Cargo.toml.
 reqwest = { version = "0.13.5", features = ["json"] }
 # Sound playback behind `common-audio`. Only the output device and the decoders for the formats
 # the tools accept; on Linux the build needs the ALSA development files (`libasound2-dev`).
@@ -91,7 +89,7 @@ rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-native-tls"] }
 # Only for setting the process crypto provider (eh-core's `tls`); default
 # features, the same set the Azure crates enable.
-rustls = "0.23.46"
+rustls = "0.23.47"
 # Rune is pre-release and not on crates.io (the crates.io `rune` is an unrelated scripting
 # language), so it is a git dependency pinned to one reviewed rev. The rev is on a fork
 # (brenordv/rune, branch `c4eda05-fixes`, tag `c4eda05-fixes-2`): anomalyco/rune's dev rev
@@ -132,17 +130,17 @@ walkdir = "2.5.1"
 warp = { version = "0.4.4", features = ["server"] }
 # Windows' WinRT bindings (Microsoft's windows-rs); common-gui-rune reads the system appearance with
 # `UISettings`. Features are chosen per crate.
-windows = { version = "0.62.2", default-features = false }
+windows = { version = "0.101.0", default-features = false }
 # Write/compress path only; the default bzip2/lzma/zstd/aes surface stays off.
 # The zlib-rs flate2 backend is the pure-Rust one zip's own `deflate`
 # meta-feature selects; bare `deflate-flate2` leaves flate2 backend-less
 # and fails to compile.
-zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Dev dependencies
 azure_core_amqp = "1.2.0-beta.3"
 http-body-util = "0.1.5"
-rstest = "0.29.0"
+rstest = "0.29.1"
 tempfile = "3.27.0"
 
 # Rune's vendored forks, copied from Rune's root Cargo.toml at anomalyco/rune's c4eda05: Cargo

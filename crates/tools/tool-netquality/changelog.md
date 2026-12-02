@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.0
+- Since `cfspeedtest` was updated, we dropped the pinned old version of `reqwest` here. 
+
 ## 3.0.0
 - With no `--db-path` and no `db_path`, the database is
   `~/.rusted-toolbox/netquality/netquality.db` (it was `netquality.db` beside the executable). On start netquality moves a database it finds

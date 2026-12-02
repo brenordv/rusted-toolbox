@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0
+- Built on `seal-crypto` 2.0.0: `keygen` writes a post-quantum identity
+  (`AGE-SECRET-KEY-PQ-1...`, public key `age1pq1...`), and `encrypt`, `decrypt`, and `watch`
+  take only those keys. An identity file or `age1...` recipient made by seal 1.1.0 or earlier
+  is refused, so a file sealed to one has to be decrypted with seal 1.1.0 (or the `age` CLI).
+
 ## 1.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/seal/logs` (they went to
   `~/.seal/logs`). The old folder is not moved, since another program may use that name;

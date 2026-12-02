@@ -7,7 +7,8 @@ use crate::errors::{
     CTX_IO_ENCRYPT, MSG_PASSPHRASE_REFUSED, map_copy_error, map_decrypt_error, map_encrypt_error,
 };
 use age::armor::{ArmoredReader, ArmoredWriter, Format};
-use age::x25519::{Identity, Recipient};
+pub use age::pq::Identity;
+pub use age::pq::Recipient;
 use anyhow::{Context, bail};
 use std::io;
 
