@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.0
+- Added media streaming capabilities. Now movies and audio files can be played directly in the browser.
+
 ## 2.8.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/https/logs` (they went to
   `~/.https/logs`). The old folder is not moved, since another program may use that name;
