@@ -1,5 +1,5 @@
 use crate::conditional::{if_range_allows, not_modified, strong_etag};
-use crate::models::{DirEntry, FileEntry, ServerConfig};
+use crate::models::{DirEntry, FileEntry, MediaKind, ServerConfig, media_kind};
 use crate::range::{RangeOutcome, parse_byte_range};
 use crate::zip_stream::{serve_directory_zip, serve_selection_zip};
 use common_cli::broken_pipe::{BrokenPipe, write_out};
@@ -800,6 +800,26 @@ fn render_directory_listing(
             font-size: 0.9em;
             cursor: pointer;
         }}
+        .media-preview {{
+            margin-left: 8px;
+            padding: 4px 10px;
+            font: inherit;
+            font-size: 0.85em;
+            color: #007bff;
+            background: transparent;
+            border: 1px solid #007bff;
+            border-radius: 4px;
+            cursor: pointer;
+        }}
+
+        .media-preview:hover {{
+            background: #007bff;
+            color: white;
+        }}
+
+        #media-dialog::backdrop {{
+            background: rgba(0, 0, 0, 0.75);
+        }}
     </style>
 </head>
 <body>
@@ -862,22 +882,42 @@ fn render_directory_listing(
     // Add files
     for (name, path, size) in files {
         let size_str = format_file_size(*size);
+
+        let type_cell = match media_kind(name) {
+            Some(MediaKind::Video) => {
+                r#"Video <button
+                type="button"
+                class="media-preview"
+                data-media-kind="video"
+                hidden>Preview</button>"#
+            }
+            Some(MediaKind::Audio) => {
+                r#"Audio <button
+                type="button"
+                class="media-preview"
+                data-media-kind="audio"
+                hidden>Preview</button>"#
+            }
+            None => "File",
+        };
+
         html.push_str(&format!(
             r#"<tr>
-                <td class="select"><input type="checkbox" name="pick" value="{}"></td>
-                <td><a href="{}" class="file">📄 {}</a></td>
-                <td>File</td>
-                <td class="size">{}</td>
-            </tr>"#,
+            <td class="select"><input type="checkbox" name="pick" value="{}"></td>
+            <td><a href="{}" class="file">📄 {}</a></td>
+            <td>{}</td>
+            <td class="size">{}</td>
+        </tr>"#,
             html_escape(name),
             html_escape(path),
             html_escape(name),
+            type_cell,
             size_str
         ));
     }
 
     html.push_str(
-        r#"        </tbody>
+        r##"        </tbody>
         </table>
         <p class="download"><button type="submit" name="download" value="zip" class="zip">📦 Download selected as .zip</button></p>
         </form>
@@ -907,9 +947,165 @@ fn render_directory_listing(
             });
             sync();
         })();
+ </script>
+
+    <dialog id="media-dialog"
+            aria-labelledby="media-title"
+            style="
+                width: min(900px, 90vw);
+                max-height: 90vh;
+                box-sizing: border-box;
+                border: none;
+                border-radius: 10px;
+                padding: 20px;
+                background: #18181b;
+                color: #f4f4f5;
+            ">
+
+        <div style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+        ">
+            <strong id="media-title"
+                    style="overflow-wrap: anywhere;"></strong>
+
+            <button id="media-close" type="button">
+                Close
+            </button>
+        </div>
+
+        <div id="media-player"></div>
+
+        <p id="media-error"
+           role="alert"
+           style="color: #fca5a5;"
+           hidden>
+            This media file could not be played.
+            Your browser may not support its format or codec.
+        </p>
+
+        <p style="margin-bottom: 0;">
+            <a id="media-download"
+               style="color: #93c5fd;"
+               download>
+                Download original file
+            </a>
+        </p>
+    </dialog>
+
+    <script>
+    (function () {
+        "use strict";
+
+        const dialog = document.getElementById("media-dialog");
+        const title = document.getElementById("media-title");
+        const container = document.getElementById("media-player");
+        const error = document.getElementById("media-error");
+        const download = document.getElementById("media-download");
+        const closeButton = document.getElementById("media-close");
+
+        if (typeof dialog.showModal !== "function") {
+            return;
+        }
+
+        let currentMedia = null;
+
+        function releaseMedia() {
+            if (currentMedia !== null) {
+                const media = currentMedia;
+                currentMedia = null;
+
+                media.pause();
+                media.removeAttribute("src");
+                media.load();
+                media.remove();
+            }
+
+            container.replaceChildren();
+            download.removeAttribute("href");
+            error.hidden = true;
+            title.textContent = "";
+        }
+
+        function openPreview(url, filename, kind) {
+            if (kind !== "video" && kind !== "audio") {
+                return;
+            }
+
+            const mediaUrl = new URL(url, document.baseURI);
+
+            if (mediaUrl.origin !== window.location.origin) {
+                return;
+            }
+
+            releaseMedia();
+
+            const media = document.createElement(kind);
+
+            media.controls = true;
+            media.preload = "metadata";
+            media.style.width = "100%";
+
+            if (kind === "video") {
+                media.playsInline = true;
+                media.style.maxHeight = "65vh";
+                media.style.background = "#000";
+                media.style.borderRadius = "6px";
+            }
+
+            media.addEventListener("error", function () {
+                if (currentMedia === media && dialog.open) {
+                    error.hidden = false;
+                }
+            });
+
+            title.textContent = filename;
+            download.href = mediaUrl.href;
+
+            currentMedia = media;
+            container.appendChild(media);
+
+            dialog.showModal();
+            media.src = mediaUrl.href;
+        }
+
+        document.querySelectorAll(".media-preview")
+            .forEach(function (button) {
+                const row = button.closest("tr");
+                const link = row.querySelector("a.file");
+                const pick = row.querySelector('input[name="pick"]');
+
+                if (!link || !pick) {
+                    return;
+                }
+
+                button.addEventListener("click", function () {
+                    openPreview(
+                        link.href,
+                        pick.value,
+                        button.dataset.mediaKind
+                    );
+                });
+
+                button.hidden = false;
+            });
+
+        closeButton.addEventListener("click", function () {
+            dialog.close();
+        });
+
+        dialog.addEventListener("close", function () {
+            if (!dialog.open) {
+                releaseMedia();
+            }
+        });
+    })();
     </script>
 </body>
-</html>"#,
+</html>"##,
     );
 
     html
@@ -2310,7 +2506,7 @@ mod tests {
         let dirs = vec![(r#"<sub>'"x"#.to_string(), "/%3Csub%3E'%22x".to_string())];
         let other = render_directory_listing("/nested", &dirs, &[]);
         assert_eq!(script_of(&html), script_of(&other));
-        assert_eq!(html.matches("<script>").count(), 1);
+        assert_eq!(html.matches("<script>").count(), 2);
     }
 
     #[test]
