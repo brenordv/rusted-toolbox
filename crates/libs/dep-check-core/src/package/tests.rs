@@ -258,3 +258,33 @@ fn parse_specs_quotes_the_line_on_one_line_cut_at_60_characters() {
         format!("{expected_quote}: the name holds U+0007, which is not allowed")
     );
 }
+
+#[rstest]
+#[case::with_a_version(Ecosystem::Cargo, "serde", Some("1.0.215"), "serde@1.0.215")]
+#[case::without_a_version(Ecosystem::Cargo, "serde", None, "serde")]
+#[case::scoped_npm(Ecosystem::Npm, "@types/node", Some("20.1.0"), "@types/node@20.1.0")]
+fn spec_from_parts_writes_the_input_a_typed_package_would_have(
+    #[case] ecosystem: Ecosystem,
+    #[case] name: &str,
+    #[case] version: Option<&str>,
+    #[case] input: &str,
+) {
+    let spec = spec_from_parts(ecosystem, name, version).unwrap();
+
+    assert_eq!(spec, parse_spec(ecosystem, input).unwrap());
+}
+
+#[rstest]
+#[case::bad_name("../etc", Some("1.0.0"), "the name holds '/', which is not allowed")]
+#[case::name_with_an_at("serde@2", None, "the name holds '@', which is not allowed")]
+#[case::bad_version("serde", Some("1.0/x"), "the version holds '/', which is not allowed")]
+#[case::empty_version("serde", Some(""), "the version is empty")]
+fn spec_from_parts_refuses_a_name_or_a_version_that_breaks_the_rules(
+    #[case] name: &str,
+    #[case] version: Option<&str>,
+    #[case] reason: &str,
+) {
+    let error = spec_from_parts(Ecosystem::Cargo, name, version).unwrap_err();
+
+    assert_eq!(error, reason);
+}

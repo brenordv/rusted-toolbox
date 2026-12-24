@@ -1,5 +1,6 @@
 use dep_check_core::ecosystem::Ecosystem;
 use dep_check_core::report::Outcome;
+use std::path::PathBuf;
 
 /// How the report is written to stdout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -10,13 +11,29 @@ pub enum Format {
     Json,
 }
 
+/// Where the packages to check come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    /// A typed list of one ecosystem.
+    Packages {
+        ecosystem: Ecosystem,
+        /// The packages given as arguments; empty when they come from stdin.
+        packages: Vec<String>,
+    },
+    /// One lock or project file; a relative path starts at the current folder.
+    File(PathBuf),
+    /// Every lock and project file under the current folder.
+    All {
+        /// Whether the scan follows links.
+        follow_links: bool,
+    },
+}
+
 /// The parsed command line without the logging flags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepCheckArgs {
-    pub ecosystem: Ecosystem,
+    pub input: Input,
     pub format: Format,
-    /// The packages given as arguments; empty when they come from stdin.
-    pub packages: Vec<String>,
 }
 
 /// How dep-check ends.

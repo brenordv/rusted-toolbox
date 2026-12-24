@@ -26,11 +26,15 @@ impl Read for FailingStdin {
     }
 }
 
+mod project_files;
+
 fn args(format: Format, packages: &[&str]) -> DepCheckArgs {
     DepCheckArgs {
-        ecosystem: Ecosystem::Cargo,
+        input: Input::Packages {
+            ecosystem: Ecosystem::Cargo,
+            packages: packages.iter().map(|text| (*text).to_owned()).collect(),
+        },
         format,
-        packages: packages.iter().map(|text| (*text).to_owned()).collect(),
     }
 }
 
@@ -57,6 +61,7 @@ fn deps<R: Read, W: Write>(stdin: R, stdout: W, checker: Checker) -> Deps<R, W> 
         stdout,
         checker,
         clock: fixed_clock(Utc::now()),
+        root: PathBuf::from("."),
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "dep-check-core"
-version = "1.0.0"
+version = "1.1.0"
 description = "Asks vulnerability and package-metadata services about a list of packages and merges their answers into one report."
 edition.workspace = true
 authors.workspace = true
@@ -24,13 +24,16 @@ futures-util = { workspace = true }
 pep440_rs = { workspace = true }
 percent-encoding = { workspace = true }
 reqwest = { workspace = true }
+roxmltree = { workspace = true }
 rusqlite = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
+toml = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+walkdir = { workspace = true }
 warp = { workspace = true, optional = true }
 zip = { workspace = true }
 

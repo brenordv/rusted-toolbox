@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+- `--file <PATH>` checks the packages of one lock or project file: `Cargo.lock`,
+  `package-lock.json`, `uv.lock`, a pip requirements file, `pyproject.toml`, a `.csproj`, or a
+  `.props` file.
+- `--all` checks every lock and project file under the current folder, one report for each
+  ecosystem.
+- `--all --follow-links` also follows links. Use it only for a project that you trust.
+- An entry that dep-check cannot check or read makes a clean result incomplete (exit 3).
+- With `--file` or `--all`, `--format json` prints one document of kind `project_files` that
+  holds the reports.
+- Limits: 64 MiB for each file and 5,000 packages for each ecosystem.
+
 ## 1.0.0
 - First release: checks the packages of one ecosystem (Cargo, NuGet, PyPI, npm, RubyGems)
   against OSV.dev, deps.dev, and the GitHub Advisory Database and prints one merged report, as
