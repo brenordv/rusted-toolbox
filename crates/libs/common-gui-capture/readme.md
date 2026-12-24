@@ -1,8 +1,8 @@
 # common-gui-capture
 
 The GUI shell that capture tools share. A capture tool reads a message stream, keeps the messages
-in a local archive, and shows them in a workspace window. `eh-gui` uses this lib. The lib knows no
-broker and no message type.
+in a local archive, and shows them in a workspace window. `eh-gui` and `mqtt-gui` use this lib. The
+lib knows no broker and no message type.
 
 The window parts that any tool can use (tokens, parts, toasts, and the error details sheet) are in
 `common-gui-rune`. The rules of a workspace window are in section 14 of its

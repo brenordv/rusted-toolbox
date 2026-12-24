@@ -800,6 +800,7 @@ fn the_secrets_file_is_needed_only_for_a_stored_password_that_was_not_given(
     "environment",
     "user name and password"
 )]
+#[case::typed(Some(PasswordSource::Typed), "typed", "user name and password")]
 #[case::none(None, "none", "user name")]
 fn resolving_logs_where_the_password_came_from_and_no_user_name(
     #[case] source: Option<PasswordSource>,

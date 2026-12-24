@@ -4916,6 +4916,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "mqtt-gui"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "common-capture",
+ "common-capture-store",
+ "common-cli",
+ "common-gui-capture",
+ "common-gui-rune",
+ "common-utils",
+ "mqtt-core",
+ "rstest",
+ "rune",
+ "rune-kit",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "multiversion"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
