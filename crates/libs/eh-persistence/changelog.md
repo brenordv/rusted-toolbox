@@ -10,6 +10,13 @@
   `SecretsStore::open` takes the tool's names. The `secrets` module is now `secret_names`, with
   `CONNECTION_STRING_SECRET` and `client_secret_name`. The secrets file and its format are
   unchanged.
+- Breaking: `workspace`, `CONFIG_FILE_NAME`, `ConfigLoad`, `StoredSecret`, `DiskWriteSettings`,
+  and `ExportSettings` moved to `common-capture-store`. `ConfigLoad`, `ProfileEntry`, and
+  `ProfileState` are generic over the config. `Workspace::locate` takes `EH_WORKSPACE`.
+  `ToolConfig` implements `ToolConfigFile`. `config.json` and profile folders are unchanged.
+- The workspace's debug line on skipped folders and the adoption report now come from
+  `common_capture_store::workspace`. The text is the same, but a `RUST_LOG` filter on
+  `eh_persistence` no longer selects them.
 - `MessageStore` is built on `Archive<CapturedMessage>`. Its methods and the archive format are
   unchanged.
 - Log lines from the archive writer, opening and closing the archive, exports, disk writes, and

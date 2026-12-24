@@ -1,10 +1,10 @@
-//! The workspace: one folder holding saved connection profiles, one
+//! The workspace: one folder holding a tool's saved connection profiles, one
 //! subfolder each. A profile folder looks like any working folder: a
 //! `config.json` and, beside it, the data folder that config names.
 
-use crate::config::{CONFIG_FILE_NAME, ConfigLoad, ToolConfig, read_config};
+use crate::config_file::{CONFIG_FILE_NAME, ConfigLoad, ToolConfigFile, read_config};
+use crate::paths::{DataPaths, plain_relative};
 use anyhow::{Context, bail};
-use common_capture_store::paths::{DataPaths, plain_relative};
 use common_file_utils::adoption::{Adoption, Shape, adopt};
 use common_file_utils::permissions::create_dir_all_owner_only;
 use common_utils::file_system::{get_user_home_folder, toolbox_home_with};
@@ -13,17 +13,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
-/// Environment variable naming the workspace folder (an absolute path).
-pub const WORKSPACE_ENV: &str = "EH_WORKSPACE";
-
-/// eh's folder in the toolbox home. eh-gui shares it: eh owns the profiles.
-const EH_FOLDER: &str = "eh";
-/// The workspace folder inside [`EH_FOLDER`], and inside [`LEGACY_HOME_FOLDER`].
+/// The workspace folder inside a tool's folder in the toolbox home, and inside
+/// a [`WorkspaceSpec::legacy_home_folder`].
 const PROFILES_FOLDER: &str = "profiles";
-/// The folder under the home folder that held the workspace before eh 2.0.0.
-const LEGACY_HOME_FOLDER: &str = ".eh";
-/// What the profiles are called in the line that reports moving them.
-const PROFILES_DATA: &str = "eh's profiles";
 /// The longest profile name, in characters.
 const MAX_NAME_LENGTH: usize = 64;
 /// Windows device names. A file name whose part before the first `.` is one
@@ -33,6 +25,22 @@ const DEVICE_NAMES: [&str; 22] = [
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 const NOT_A_PROFILE_NAME: &str = "the folder name is not a valid profile name: rename it";
+
+/// What a tool's workspace is called and where it lives.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkspaceSpec {
+    /// Environment variable naming the workspace folder (an absolute path).
+    pub env_var: &'static str,
+    /// The tool's folder in the toolbox home; the default workspace is
+    /// `<home>/.rusted-toolbox/<tool_folder>/profiles`.
+    pub tool_folder: &'static str,
+    /// The folder under the home folder that held the workspace before the
+    /// toolbox home; its `profiles` folder is adopted when the default
+    /// workspace is located. `None`: there is nothing to adopt.
+    pub legacy_home_folder: Option<&'static str>,
+    /// What the profiles are called in the line that reports moving them.
+    pub data_label: &'static str,
+}
 
 /// A profile name that is safe as a folder name on Windows, macOS, and
 /// Linux: 1 to 64 ASCII letters, digits, `-`, `_`, and `.`, starting with a
@@ -98,16 +106,16 @@ impl Profile {
     }
 }
 
-/// What listing found in one profile folder.
+/// What listing found in one profile folder, for a tool whose config is `C`.
 #[derive(Clone, Debug)]
-pub enum ProfileState {
-    Ready(Box<ToolConfig>),
-    /// The folder holds an eh `config.json` that cannot be used; the text
-    /// says why.
+pub enum ProfileState<C> {
+    Ready(Box<C>),
+    /// The folder holds the tool's `config.json`, but it cannot be used; the
+    /// text says why.
     CannotLoad(String),
 }
 
-impl ProfileState {
+impl<C> ProfileState<C> {
     /// Whether the folder's `config.json` can be used.
     pub fn is_ready(&self) -> bool {
         match self {
@@ -119,11 +127,11 @@ impl ProfileState {
 
 /// A profile folder and what its `config.json` holds.
 #[derive(Clone, Debug)]
-pub struct ProfileEntry {
+pub struct ProfileEntry<C> {
     /// The folder, named as it is on disk.
     pub profile: Profile,
     /// Whether its `config.json` can be used.
-    pub state: ProfileState,
+    pub state: ProfileState<C>,
 }
 
 /// The folder that holds the profiles.
@@ -138,12 +146,13 @@ struct Subfolder {
     path: PathBuf,
 }
 
-/// What became of the profiles in the folder eh used before 2.0.0 when the default workspace
-/// was located.
+/// What became of the profiles in a [`WorkspaceSpec::legacy_home_folder`] when
+/// the default workspace was located.
 #[derive(Debug)]
 pub struct ProfilesAdoption {
     target: PathBuf,
     adoption: Adoption,
+    data_label: &'static str,
 }
 
 impl ProfilesAdoption {
@@ -154,7 +163,7 @@ impl ProfilesAdoption {
 
     /// Logs profiles moved from the old folder, or left there, at `warn`.
     pub fn report(&self) {
-        self.adoption.report(PROFILES_DATA, &self.target);
+        self.adoption.report(self.data_label, &self.target);
     }
 
     /// The one to report for a run that located the workspace twice, `earlier` and then
@@ -169,52 +178,63 @@ impl ProfilesAdoption {
 }
 
 impl Workspace {
-    /// The workspace at [`WORKSPACE_ENV`], or, when the variable is unset or empty, the default
-    /// one: `<home>/.rusted-toolbox/eh/profiles`. Profiles only in the folder eh used before
-    /// 2.0.0, `<home>/.eh/profiles`, are moved there first (one rename of the whole folder);
-    /// when they cannot be, the old folder stays the workspace. The adoption is `None` under
-    /// the variable: a folder the user chose is never moved.
+    /// The workspace at the variable `spec.env_var` names, or, when the variable is unset or
+    /// empty, the default one: `<home>/.rusted-toolbox/<spec.tool_folder>/profiles`. When the
+    /// spec names a legacy folder, profiles only in `<home>/<legacy folder>/profiles` are moved
+    /// to the default workspace first (one rename of the whole folder); when they cannot be,
+    /// the old folder stays the workspace. The adoption is `None` under the variable (a folder
+    /// the user chose is never moved) and when the spec names no legacy folder.
     ///
     /// # Errors
     /// Fails when the variable is set to a path that is not absolute, or
     /// when it is unset and there is no home folder.
-    pub fn locate() -> anyhow::Result<(Self, Option<ProfilesAdoption>)> {
-        Self::locate_with(std::env::var_os(WORKSPACE_ENV), get_user_home_folder())
+    pub fn locate(spec: &WorkspaceSpec) -> anyhow::Result<(Self, Option<ProfilesAdoption>)> {
+        Self::locate_with(spec, std::env::var_os(spec.env_var), get_user_home_folder())
     }
 
-    /// [`Workspace::locate`] with `variable` as the value of [`WORKSPACE_ENV`] and `home` as
-    /// the home folder.
+    /// [`Workspace::locate`] with `variable` as the value of the variable `spec.env_var` names
+    /// and `home` as the home folder.
     ///
     /// # Errors
     /// Fails when `variable` is a path that is not absolute, or when it is `None` or empty and
     /// `home` is `None` or not absolute.
     pub fn locate_with(
+        spec: &WorkspaceSpec,
         variable: Option<OsString>,
         home: Option<PathBuf>,
     ) -> anyhow::Result<(Self, Option<ProfilesAdoption>)> {
+        let env_var = spec.env_var;
         if let Some(value) = variable.filter(|value| !value.is_empty()) {
             let root = PathBuf::from(value);
             if !root.is_absolute() {
                 bail!(
-                    "{WORKSPACE_ENV} must be an absolute folder path; it is '{}'",
+                    "{env_var} must be an absolute folder path; it is '{}'",
                     root.display()
                 );
             }
             return Ok((Self::at(root), None));
         }
-        let legacy = home
-            .as_ref()
-            .map(|home| home.join(LEGACY_HOME_FOLDER).join(PROFILES_FOLDER));
-        let Some(toolbox) = toolbox_home_with(home) else {
+        let Some(toolbox) = toolbox_home_with(home.clone()) else {
             bail!(
-                "No home folder was found to keep profiles in; set {WORKSPACE_ENV} to an \
-                 absolute folder path"
+                "No home folder was found to keep profiles in; set {env_var} to an absolute \
+                 folder path"
             );
         };
-        let target = toolbox.join(EH_FOLDER).join(PROFILES_FOLDER);
+        let target = toolbox.join(spec.tool_folder).join(PROFILES_FOLDER);
+        let Some(legacy_home_folder) = spec.legacy_home_folder else {
+            return Ok((Self::at(target), None));
+        };
+        let legacy = home.map(|home| home.join(legacy_home_folder).join(PROFILES_FOLDER));
         let adoption = adopt(legacy.as_deref(), &target, Shape::Folder);
         let workspace = Self::at(adoption.path_in_use(&target));
-        Ok((workspace, Some(ProfilesAdoption { target, adoption })))
+        Ok((
+            workspace,
+            Some(ProfilesAdoption {
+                target,
+                adoption,
+                data_label: spec.data_label,
+            }),
+        ))
     }
 
     /// The workspace whose profile folders sit directly under `root`.
@@ -301,25 +321,26 @@ impl Workspace {
         Ok(profile)
     }
 
-    /// Every profile folder: a subfolder holding an eh `config.json`,
-    /// including one whose name or config cannot be used. Sorted by name
-    /// ignoring ASCII case. A missing root lists nothing. Nothing is logged
-    /// per profile.
+    /// Every profile folder of the tool whose config is `C`: a subfolder
+    /// holding that tool's `config.json`, including one whose name or config
+    /// cannot be used. Sorted by name ignoring ASCII case. A missing root
+    /// lists nothing. Nothing is logged per profile.
     ///
     /// # Errors
     /// Fails when the root exists but cannot be listed.
-    pub async fn list(&self) -> anyhow::Result<Vec<ProfileEntry>> {
+    pub async fn list<C: ToolConfigFile>(&self) -> anyhow::Result<Vec<ProfileEntry<C>>> {
         let mut entries = Vec::new();
         for folder in self.subfolders().await? {
             let valid_name = folder
                 .name
                 .to_str()
                 .is_some_and(|text| ProfileName::parse(text).is_ok());
-            let state = match (read_config(&folder.path).await, valid_name) {
+            let state = match (read_config::<C>(&folder.path).await, valid_name) {
                 (Ok(ConfigLoad::Missing | ConfigLoad::Foreign), _) => {
                     debug!(
                         path = %folder.path.display(),
-                        "Skipped a workspace folder without an eh config.json"
+                        "Skipped a workspace folder without an {} config.json",
+                        C::TOOL_MARKER
                     );
                     continue;
                 }
@@ -432,6 +453,10 @@ impl ConfigHome {
     /// inside it: its `config.json` can come with a cloned repository, and an absolute, climbing,
     /// or network folder there would send the archive, the secrets file, or exported messages
     /// somewhere the user never chose. The check reads the text only; the folder is not touched.
+    ///
+    /// The guard is for a `config.json` in the current folder. A tool that reads no
+    /// `config.json` there has no recalled folder under the current folder, so the check never
+    /// refuses a folder for that tool.
     pub fn uses_recalled_folder(&self, folder: &str) -> bool {
         match self {
             Self::CurrentFolder(_) => plain_relative(folder),

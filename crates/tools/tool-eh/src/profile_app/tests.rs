@@ -1,6 +1,6 @@
 use super::*;
+use common_capture_store::config_file::CONFIG_FILE_NAME;
 use common_cli::test_writers::{ClosedPipe, FailingDisk};
-use eh_persistence::config::CONFIG_FILE_NAME;
 
 const CREDENTIAL_CONFIG: &str = r#"{"tool":"eh","schema_version":1,"target":{"namespace":"billing.servicebus.windows.net","event_hub":"invoices","auth":{"method":"credential","credential":{"kind":"developer-tools"}}}}"#;
 const STRING_CONFIG: &str = r#"{"tool":"eh","schema_version":1,"target":{"event_hub":"orders","auth":{"method":"connection-string","stored":"local-db"}}}"#;
@@ -13,7 +13,10 @@ fn profile_folder(root: &Path, name: &str, config: &str) {
 }
 
 async fn listing(root: &Path) -> String {
-    let entries = Workspace::at(root.to_owned()).list().await.unwrap();
+    let entries = Workspace::at(root.to_owned())
+        .list::<ToolConfig>()
+        .await
+        .unwrap();
     list_text(root, &entries)
 }
 

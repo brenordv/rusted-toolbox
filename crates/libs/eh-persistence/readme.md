@@ -180,6 +180,12 @@ store and the dump) is still in the archive; `eh export` writes it.
 
 ## config.json and secrets
 
+`common_capture_store::config_file` reads and writes the file. `ToolConfig`
+implements its `ToolConfigFile` with eh's marker and schema version, and
+`load_config` and `save_config` add eh's checks and secrets. `ConfigLoad`,
+`StoredSecret`, `DiskWriteSettings`, `ExportSettings`, and `CONFIG_FILE_NAME`
+come from that module.
+
 `config.json` in the working directory recalls a run's settings. It is only
 read when it carries `"tool": "eh"`; any other `config.json` (including one
 that is not JSON) is reported as `Foreign`, ignored, and never overwritten.
@@ -224,14 +230,18 @@ ships both could point `eh read` at someone else's event hub and dump folders.
 
 ## Workspace (profiles)
 
-`workspace::Workspace` is a folder of saved connection profiles, one subfolder
+The workspace code is in `common_capture_store::workspace`. `EH_WORKSPACE` at
+the crate root is eh's `WorkspaceSpec`: pass it to `Workspace::locate`, and
+name `ToolConfig` in `Workspace::list::<ToolConfig>()`.
+
+`Workspace` is a folder of saved connection profiles, one subfolder
 each, laid out like a working directory (`config.json` beside its data
 folder). `Workspace::locate` uses the absolute folder in `EH_WORKSPACE`, or
 `<home>/.rusted-toolbox/eh/profiles`; a relative `EH_WORKSPACE` is an error. Without the
 variable it first moves profiles only in the old folder, `<home>/.eh/profiles`, to the new
 one in one rename, and returns a `ProfilesAdoption` saying what it found (the old folder stays
 the workspace when the move fails); `ProfilesAdoption::report` logs it once logging is up.
-`Workspace::locate_with` takes the variable's value and the home folder as arguments.
+`Workspace::locate_with` takes the spec, the variable's value, and the home folder as arguments.
 
 - `ProfileName::parse` allows 1 to 64 ASCII letters, digits, `-`, `_`, and
   `.`, starting with a letter or digit, not ending with `.`, and not a Windows

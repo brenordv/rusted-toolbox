@@ -1,7 +1,8 @@
 # common-capture-store
 
 What a capture tool keeps on disk: the data folder, the archive of captured records with its
-search and export, the disk-write modes, and the secrets store. The archive is a
+search and export, the disk-write modes, the secrets store, `config.json`, and the workspace
+of profiles. The archive is a
 [redb](https://github.com/cberner/redb) 5.0.0 database. The eh tool uses this lib: `eh`,
 `eh-gui`, and `eh-persistence`.
 
@@ -14,7 +15,9 @@ search and export, the disk-write modes, and the secrets store. The archive is a
 | `search` | `SearchQuery`, `SearchCursor`, `SearchPage`, and `RecordPredicate` |
 | `export` | the export types, `ExportLayout`, `write_record_file`, and `DiskWriter` |
 | `secret_store` | `SecretsStore` |
-| `test_support` | archives that fail on demand, and `raw` table access (feature `test-support`) |
+| `config_file` | `ToolConfigFile`, `read_config`, `prepare_save`, `StoredSecret`, and the storage settings |
+| `workspace` | `WorkspaceSpec`, `Workspace`, the profile types, and `ConfigHome` |
+| `test_support` | archives that fail on demand, `raw` table access, and `secret_names` (feature `test-support`) |
 
 ## Names
 
@@ -60,6 +63,80 @@ name to a value. `SecretsStore::open` takes the `ToolNames`, so each tool has it
 - On Unix only the owner can read the file.
 - The file is locked while it is open. Open it for one read or one write, then drop it.
 - `remove` deletes a value, but it does not scrub the freed bytes from the file.
+- `retain` deletes each value whose name is not in the given set. It changes only the file of
+  this tool.
+
+## config.json
+
+`config.json` recalls the settings of a tool. The config type of a tool implements
+`ToolConfigFile`, which gives the marker of the tool and its schema version. The file holds
+the marker in `"tool"` and the version in `"schema_version"`.
+
+`read_config` returns a `ConfigLoad`:
+
+| Value | Condition |
+|---|---|
+| `Missing` | the folder has no `config.json` |
+| `Foreign` | the file does not hold the marker of this tool, or it is not JSON |
+| `Loaded` | the file holds the marker, the version, and a valid config |
+
+A file with the marker and a different schema version is an error that names the two
+versions. A file with the marker that is not a valid config is an error. That error never
+shows a value from the file: the lib replaces each quoted value and each unknown name with
+`<redacted>`.
+
+A save has four steps. The tool does its own work between the two calls for the file.
+
+1. Call `prepare_save`. It refuses a config without the marker and the version of the tool.
+   It also refuses to replace the `config.json` of a different tool.
+2. Do the checks of the tool, and write its secrets.
+3. Call `PreparedSave::write`. It writes the file through a temporary file and a rename.
+4. Call `SecretsStore::retain` with the names that the config uses.
+
+`StoredSecret` is the mark in a config for a value that the secrets store holds. Its only
+JSON form is `"local-db"`, so a config never holds the secret.
+
+`DiskWriteSettings` and `ExportSettings` are the two storage blocks that each tool has in its
+config. `DiskWriteSettings::config` gives the `DiskWriteConfig` for a data folder. A tool
+keeps its own storage struct, with its own default data folder, and implements
+`StorageSettings` on it.
+
+## Workspace
+
+A `Workspace` is a folder of profiles. Each profile is one subfolder that holds a
+`config.json` and its data folder. A tool gives a `WorkspaceSpec`:
+
+| Field | Holds |
+|---|---|
+| `env_var` | the environment variable that names the workspace |
+| `tool_folder` | the folder of the tool in `<home>/.rusted-toolbox` |
+| `legacy_home_folder` | an old folder in the home folder to move profiles from, or `None` |
+| `data_label` | the words for the profiles in the adoption report |
+
+`Workspace::locate` uses the absolute folder in the variable. Without the variable, the
+workspace is `<home>/.rusted-toolbox/<tool_folder>/profiles`. A relative value is an error
+that names the variable. `locate_with` takes the value of the variable and the home folder as
+arguments.
+
+With a `legacy_home_folder`, `locate` moves profiles that are only in the old folder to the
+new folder in one rename. It returns a `ProfilesAdoption`, and `ProfilesAdoption::report`
+logs the result. Without a `legacy_home_folder`, `locate` moves nothing and returns `None`.
+
+- `ProfileName::parse` permits 1 to 64 ASCII letters, digits, `-`, `_`, and `.`. A name starts
+  with a letter or a digit, does not end with `.`, and is not a Windows device name. An error
+  never shows a name that has a character outside this set.
+- `Workspace::profile` finds the folder whose name matches without ASCII case. Two matches
+  are an error. It creates nothing.
+- `Workspace::list::<C>` returns each subfolder that holds a `config.json` of the tool, in
+  name order. An entry is `Ready` with the config, or `CannotLoad` with the reason. It skips
+  each folder without a `config.json` of the tool.
+- `ConfigHome` is the location of the `config.json` of a run: the current folder or a profile.
+  `data_paths`, `inbound_dir`, and `export_dir` put a relative folder in a profile folder.
+- `ConfigHome::uses_recalled_folder` tells you if a home uses a folder that its `config.json`
+  names. A profile uses each folder. The current folder uses only a `plain_relative` folder,
+  because its `config.json` can come with a cloned repository.
+
+The lib follows links in the workspace, because only the owner of the workspace writes there.
 
 ## The archive
 

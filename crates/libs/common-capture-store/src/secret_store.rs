@@ -8,6 +8,7 @@ use crate::paths::DataPaths;
 use anyhow::Context;
 use common_utils::string_utils::SecretString;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 const SECRETS: TableDefinition<&str, &str> = TableDefinition::new("secrets");
@@ -83,11 +84,25 @@ impl SecretsStore {
         })
     }
 
+    /// Removes every stored secret whose name is not in `keep`. The freed
+    /// bytes are not scrubbed from the file.
+    ///
+    /// # Errors
+    /// Fails when the secrets file cannot be read or written.
+    pub fn retain(&self, keep: &BTreeSet<String>) -> anyhow::Result<()> {
+        for name in self.names()? {
+            if !keep.contains(&name) {
+                self.remove(&name)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The names of every stored secret.
     ///
     /// # Errors
     /// Fails when the secrets file cannot be read.
-    pub fn names(&self) -> anyhow::Result<Vec<String>> {
+    pub(crate) fn names(&self) -> anyhow::Result<Vec<String>> {
         let read = self
             .database
             .begin_read()
@@ -187,6 +202,38 @@ mod tests {
         secrets.remove("a").unwrap();
 
         assert_eq!(secrets.names().unwrap(), vec!["b".to_owned()]);
+    }
+
+    #[test]
+    fn retain_keeps_only_the_named_secrets() {
+        let root = tempfile::tempdir().unwrap();
+        let secrets = open(&root);
+        for name in ["a", "b", "c"] {
+            secrets.put(name, &"value".to_owned().into()).unwrap();
+        }
+
+        secrets.retain(&BTreeSet::from(["a".to_owned()])).unwrap();
+
+        assert_eq!(secrets.names().unwrap(), vec!["a".to_owned()]);
+    }
+
+    #[test]
+    fn retain_never_reaches_another_tools_secrets_file() {
+        const OTHER: ToolNames = ToolNames {
+            secrets_file: "other-secrets.redb",
+            ..TOOL
+        };
+        let root = tempfile::tempdir().unwrap();
+        let paths = DataPaths::new(root.path().join("data"));
+        let first = SecretsStore::open(&paths, &TOOL).unwrap();
+        first.put("shared-name", &"one".to_owned().into()).unwrap();
+        let second = SecretsStore::open(&paths, &OTHER).unwrap();
+        second.put("shared-name", &"two".to_owned().into()).unwrap();
+
+        first.retain(&BTreeSet::new()).unwrap();
+
+        assert!(first.names().unwrap().is_empty());
+        assert_eq!(second.get("shared-name").unwrap().unwrap().expose(), "two");
     }
 
     #[test]
