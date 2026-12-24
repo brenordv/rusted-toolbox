@@ -261,10 +261,14 @@ async fn the_update_lock_stays_taken_while_an_install_outlives_its_dropped_updat
     );
     let (installing, started) = std::sync::mpsc::channel::<()>();
     let installing = Mutex::new(installing);
+    let (checked, go_on) = std::sync::mpsc::channel::<()>();
+    let go_on = Mutex::new(go_on);
     let progress: ProgressFn = Arc::new(move |event| {
         if event == (UpdateProgress::Installing { done: 0, total: 1 }) {
             installing.lock().unwrap().send(()).unwrap();
-            std::thread::sleep(Duration::from_millis(600));
+            // The install holds here until the test has tried its first removal; the limit
+            // only keeps a failed test from hanging.
+            let _ = go_on.lock().unwrap().recv_timeout(Duration::from_secs(30));
         }
     });
     let updater = updater_at(server.base(), dir.path(), now());
@@ -279,6 +283,7 @@ async fn the_update_lock_stays_taken_while_an_install_outlives_its_dropped_updat
 
     task.abort();
     let during = store::remove(dir.path(), CARGO);
+    checked.send(()).unwrap();
     let after = remove_once_free(dir.path()).await;
 
     assert_eq!(during, store::RemoveOutcome::Busy);
