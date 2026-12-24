@@ -14,11 +14,11 @@ use crate::test_harness::builders::{
 use chrono::Utc;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::pacing::Pacing;
+use common_capture_store::paths::DataPaths;
 use eh_core::models::MessageKey;
 use eh_persistence::config::{
     AuthMethodConfig, ConfigLoad, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
 };
-use eh_persistence::paths::DataPaths;
 use rune::TextEdit;
 use std::path::PathBuf;
 use std::sync::Arc;

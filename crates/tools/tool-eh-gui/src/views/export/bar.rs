@@ -10,8 +10,8 @@ use crate::design::tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::state::{AppState, Input, error_preview};
 use crate::views::details;
 use crate::views::inspector::{CSV_CAPTION, FORMAT_LABELS, FORMATS};
+use common_capture_store::export::ExportFormat;
 use common_cli::app_logger::FileLogging;
-use eh_persistence::export::ExportFormat;
 use rune::{El, FileDialogOptions, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, SegmentedControl, Spinner, popover};
 

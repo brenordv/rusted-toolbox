@@ -13,11 +13,11 @@ use crate::views::{
     NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY, PROFILE_NOTE_KEY,
     ROW_ISSUE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES,
 };
+use common_capture_store::export::DiskWriteMode;
 use eh_persistence::config::{
     AuthMethodConfig, CONFIG_FILE_NAME, ConfigLoad, CredentialKindConfig, StoredSecret,
     TargetConfig, ToolConfig,
 };
-use eh_persistence::export::DiskWriteMode;
 use eh_persistence::workspace::{ConfigHome, ProfileEntry};
 use rune::accesskit::Action;
 use rune::text::{RichLayoutOptions, measure_with};

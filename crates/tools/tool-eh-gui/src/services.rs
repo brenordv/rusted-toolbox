@@ -19,17 +19,19 @@ use crate::tasks::StoreSlot;
 use crate::views::move_profile_focus;
 use crate::views::shell::{keep_toast_focus, return_toast_focus};
 use anyhow::Context;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
+use common_capture_store::paths::{DataPaths, plain_relative};
+use common_capture_store::search::{SearchPage, SearchQuery};
 use common_gui_rune::window::{GPU_BACKENDS, window_failure};
 use eh_core::connection::EventHubTarget;
 use eh_core::engine::CaptureEngine;
-use eh_core::models::MessageKey;
+use eh_core::models::{CapturedMessage, MessageKey};
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     AuthMethodConfig, SensitiveValues, ToolConfig, load_config, needs_stored_secret,
     resolve_target_with, save_config, with_stored_secrets,
 };
-use eh_persistence::export::{ExportOptions, ExportOutcome, WritingSink};
-use eh_persistence::paths::{DataPaths, plain_relative};
-use eh_persistence::search::{SearchPage, SearchQuery};
+use eh_persistence::export::WritingSink;
 use eh_persistence::secrets::SecretsStore;
 use eh_persistence::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use rune::{AppHandle, Tx};
@@ -240,7 +242,7 @@ async fn with_copied_secret(
     given: SensitiveValues,
 ) -> anyhow::Result<(ToolConfig, SensitiveValues)> {
     let joined = tokio::task::spawn_blocking(move || {
-        let file = source.secrets_db();
+        let file = source.secrets_db(&EH_TOOL);
         if !file.exists() {
             anyhow::bail!(
                 "There is no secrets file at '{}' to copy from",
@@ -437,7 +439,7 @@ async fn search_page(
     slot: &StoreSlot,
     paths: &DataPaths,
     query: SearchQuery,
-) -> anyhow::Result<SearchPage> {
+) -> anyhow::Result<SearchPage<CapturedMessage>> {
     let store = slot.acquire(paths).await?;
     let joined = tokio::task::spawn_blocking(move || store.search(&query)).await;
     blocking_result(joined, "Searching the archive stopped unexpectedly")

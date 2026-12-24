@@ -11,6 +11,7 @@ license.workspace = true
 # Internal
 common-azure = { workspace = true }
 common-capture = { workspace = true }
+common-capture-store = { workspace = true }
 common-cli = { workspace = true }
 common-mock-data = { workspace = true }
 common-signal-monitor = { workspace = true }

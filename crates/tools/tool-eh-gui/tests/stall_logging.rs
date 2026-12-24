@@ -4,9 +4,9 @@
 
 use chrono::Utc;
 use common_capture::stats::StatsTracker;
+use common_capture_store::export::ExportOutcome;
 use eh_core::engine::{EngineChannels, EngineEvent, RunEnd, RunSummary, SkipReason};
 use eh_gui::bridge::{EngineDone, SessionSink, UiDelivery, UiPort, spawn_session};
-use eh_persistence::export::ExportOutcome;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};

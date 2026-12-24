@@ -3,6 +3,7 @@
 //! preparation against an endpoint the engine refuses before opening any connection. This is
 //! the only test in its binary, so a global subscriber sees every event of the run.
 
+use common_capture_store::paths::DataPaths;
 use common_utils::string_utils::SecretString;
 use eh_gui::bridge::{EngineDone, UiDelivery, UiPort};
 use eh_gui::design::tokens::WINDOW_SIZE;
@@ -22,7 +23,6 @@ use eh_gui::test_harness::services::ServiceCall;
 use eh_gui::views::details::{COPY_KEY, FAILURE_KEY};
 use eh_gui::views::{NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY};
 use eh_persistence::config::SensitiveValues;
-use eh_persistence::paths::DataPaths;
 use eh_persistence::secrets::CONNECTION_STRING_SECRET;
 use eh_persistence::workspace::Workspace;
 use std::io::Write;

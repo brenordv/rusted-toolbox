@@ -1,8 +1,8 @@
 use super::*;
 use common_capture::stats::StatsSnapshot;
+use common_capture_store::export::DiskWriteConfig;
+use common_capture_store::paths::DataPaths;
 use eh_core::engine::{PartitionEnd, RunSummary};
-use eh_persistence::export::DiskWriteConfig;
-use eh_persistence::paths::DataPaths;
 use std::collections::BTreeMap;
 
 fn summary(end: RunEnd, partitions: &[(&str, PartitionEnd)]) -> LoopEnd {

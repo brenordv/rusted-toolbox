@@ -2,11 +2,11 @@
 //! outcomes.
 
 use common_capture::filters::CaptureFilters;
+use common_capture_store::paths::DataPaths;
 use common_mock_data::template::Template;
 use common_utils::string_utils::SecretString;
 use eh_core::producer::{OutgoingEvent, SendPlan};
 use eh_persistence::config::{ExportSettings, SensitiveValues, ToolConfig};
-use eh_persistence::paths::DataPaths;
 use eh_persistence::workspace::{ConfigHome, Workspace};
 use std::env::VarError;
 use std::path::PathBuf;
