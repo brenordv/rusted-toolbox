@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::ConnectionState;
+use crate::tasks::new_slot;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::record::StoreOutcome;
 use common_mock_data::template::Template;
@@ -53,7 +54,7 @@ impl Services for NoServices {
     fn save_config(&self, _request: SaveRequest) {}
     fn switch_data_folder(&self, _paths: DataPaths) {}
     fn list_profiles(&self, _request: u64, _workspace: Workspace) {}
-    fn load_profile(&self, _request: u64, _dir: PathBuf) {}
+    fn load_profile(&self, _request: u64, _home: ConfigHome) {}
     fn create_profile(&self, _request: CreateRequest) {}
     fn reopen_window(&self) {}
     fn quit(&self) {}
@@ -194,7 +195,7 @@ fn the_seeded_export_scenario_starts_searching_the_archive() {
 #[test]
 fn seeding_fills_the_demo_archive_past_the_export_cap() {
     let root = tempfile::tempdir().unwrap();
-    let slot = StoreSlot::new(data_paths(root.path()));
+    let slot = new_slot(data_paths(root.path()));
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -203,7 +204,10 @@ fn seeding_fills_the_demo_archive_past_the_export_cap() {
 
     rt.block_on(seed_archive(&slot, root.path())).unwrap();
 
-    let store = rt.block_on(slot.acquire(&data_paths(root.path()))).unwrap();
+    let store = rt
+        .block_on(slot.acquire(&data_paths(root.path())))
+        .unwrap()
+        .0;
     let page = store
         .search(&common_capture_store::search::SearchQuery::default())
         .unwrap();
@@ -369,8 +373,8 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     assert!(
         partitions
             .read
-            .session_log
-            .iter()
+            .log
+            .lines()
             .any(|line| crate::state::error_preview(&line.text).cut)
     );
     assert_eq!(toasts.toasts().entries().len(), 3);

@@ -8,7 +8,7 @@ differs today and why.
 Shared code lives in this crate (`common-gui-rune`); names in `code` are its items unless a
 section says otherwise. Section 7 lists the parts that still live inside one app and what moving
 one involves. Rune APIs named here were read at the workspace's pinned rev,
-`6cf05a0ee0f445c25a33ceeede066b78bd73ef6a` of `brenordv/rune` (links in section 15); a Rune bump
+`6cf05a0ee0f445c25a33ceeede066b78bd73ef6a` of `brenordv/rune` (links in section 16); a Rune bump
 re-checks the facts in section 7. Pointer and keyboard only; nothing here is sized for touch.
 
 ## 1. Direction
@@ -43,11 +43,10 @@ Pick the smallest shape that fits.
 | Notice window | one message, one button | fixed size, not resizable, Window surface only, title, a scroll viewport for the body, a footer with the one button | `alert` (440 x 220) |
 | Form window | one task, up to about eight fields | resizable with a minimum, a form column, a fixed action row at the bottom | `alert --gui`, `speak --gui` Settings |
 | Tabbed tool window | two to four related tasks | an area switch in a fixed header row, one form, list, or editor area per task, `mod+1..n` | `speak --gui`, seal-gui |
-| Workspace window | a stream or a large data set | toolbar, sidebar, content, inspector, floating overlays, toasts | eh-gui |
+| Workspace window | a stream or a large data set | toolbar, sidebar, content, inspector, floating overlays, toasts | eh-gui, mqtt-gui |
 
-The first three shapes are covered here in full. The workspace shape's own rules (eh-gui's
-three panes and their widths, its cadence, toasts, sheets, and quit rule) live with eh-gui until
-a second workspace tool exists; section 13 names them.
+The rules in this section apply to every shape. The rules that only a workspace window has (its
+panes, cadence, toasts, sheets, and quit rule) are in section 14.
 
 Rules for every shape:
 
@@ -125,7 +124,7 @@ set lacks is added to the library with its contrast pairs.
 | Window | toolbar band, sidebar, the whole of a notice or form window | dark: darkest layer; light: one step darker than white |
 | Content | the main pane of a workspace; a list box, an editor, or a result box inside a form | dark: one step up; light: white |
 | Raised | cards, popovers, a sheet body | dark: one more step; light: white with the hairline |
-| Floating | a pill or bar hovering over content | blur 12, content tint at alpha 0.78, rim, shadow |
+| Floating | a pill or bar hovering over content | blur 12, content tint at `FLOATING_TINT_ALPHA_LIGHT` (0.78) or `FLOATING_TINT_ALPHA_DARK` (0.88), rim, shadow |
 
 `surface(k, level)` maps a level to a kit role. In light mode the kit's layers step darker
 toward `fg`, so the mapping is by result and the contract test pins the order. Content inside
@@ -136,7 +135,8 @@ floating overlays.
 
 - Status colors are the kit's state colors: success, warning, danger, info. They mark status
   only, and never carry it alone: a status always has words.
-- Selection is the kit's accent-alpha fill.
+- Selection is `selection_fill`: the accent at `SELECTION_ALPHA_LIGHT` (0.20) or
+  `SELECTION_ALPHA_DARK` (0.24). Secondary text on it is `selected_secondary_text`.
 - Hairlines are the kit's weak border role at 1 pt (`hairline`). One between a fixed band and
   a scroll area runs the full width; one between groups in a column is as wide as the column.
 - The focus ring is the accent at full alpha, `FOCUS_RING_WIDTH` 2, keyboard focus only. The
@@ -151,11 +151,14 @@ helpers. The library tests every pair built from shared tokens:
 - Text, 4.5:1: `fg`, muted, and accent text on the three surfaces; danger and warning
   captions on the three surfaces; the `Submit` label at rest, under the sheen, on hover, and
   pressed; each badge label on its fill, for the five `BadgeTone`s (waiting, running, finished,
-  attention, failed) on the list and on the drop fill; text on the drop fill.
+  attention, failed) on the list and on the drop fill; text on the drop fill; text and muted
+  text on a popover; danger and warning captions on a sheet; list text and secondary text on
+  the selection fill; text on the floating tint over white, black, and Content; the number on
+  a `warning_count`; the label of a `warning_badge` on Content.
 - Non-text, 3:1 on the three surfaces: the focus rings (`border_focus`, and the kit
-  checkbox's `border_active`, which `Ds` sets to the accent); the accent edge of a drop target.
-  A tool tests the non-text pairs its own parts add: a border that is a control's only visual
-  mark (an empty checkbox, an empty radio), a status dot, a muted icon.
+  checkbox's `border_active`, which `Ds` sets to the accent); the accent edge of a drop target;
+  a muted icon. A tool tests the non-text pairs its own parts add: a border that is a control's
+  only visual mark (an empty checkbox, an empty radio), a status dot.
 - Not in the contract, per WCAG 2.2's Understanding note for 1.4.11 ("If a control has visible
   content (such as text or a sufficiently contrasting icon) then a border or other indication
   of the overall boundary of the hit area is not required"): the edge of a button with a text
@@ -167,7 +170,7 @@ helpers. The library tests every pair built from shared tokens:
   with a checkbox or radio moves `ChoiceKits` here (section 7).
 
 A tool that adds a pair tests it in its own crate with the same helpers: a status color as
-text on a new surface, text on a selection or drop-hover fill, text on a floating tint.
+text on a new surface, a status dot on a surface.
 
 A failing pair is fixed by an override in the library, never by leaving it out of the test.
 The test models the role the pixel really uses: a contract once passed while a button was
@@ -182,7 +185,7 @@ anything copyable. Numbers use tabular figures.
 |---|---|---|
 | `TYPE_DISPLAY` | 20 / 600 | a workspace empty state's title only |
 | `TYPE_METRIC` | 22 / 600, tnum | stat values (workspace windows) |
-| `TYPE_TITLE` | 15 / 600 | window and sheet titles, a notice's title |
+| `TYPE_TITLE` | 15 / 600 | window and sheet titles, a notice's title, the inspector header |
 | `TYPE_HEADLINE` | 13 / 600 | app name, section headers |
 | `TYPE_BODY` | 13 / 400 | form text, descriptions, prose the user writes or reads |
 | `TYPE_BODY_NUM` | 13 / 400, tnum | a body-sized line of numbers that change in place; muted |
@@ -246,15 +249,14 @@ the box takes `drop_fill` (the accent at `DROP_FILL_ALPHA` 0.12; the kit's selec
 | Role | Token | Radius |
 |---|---|---|
 | Badges | `RADIUS_BADGE` | 4 |
-| Row selection highlight | | 6 |
+| Row selection highlight | `RADIUS_SELECTION` | 6 |
 | Buttons, fields, segmented control, list boxes | `RADIUS_CONTROL` | 7 |
 | Cards, tiles, popovers, toast cards | `RADIUS_TILE` | 10 |
 | Sheets and dialogs | `RADIUS_SHEET` | 14 |
 | Floating pill | | capsule |
 
-Content has no shadow. Floating things get two shadow layers, a 1 pt rim, and a top highlight;
-the values sit with eh-gui's floating parts until a second tool needs them. Shadows never
-animate.
+Content has no shadow. Floating things get the shadow layers of the kit's overlay elevation and
+a 1 pt rim. The blur and the height are this crate's `FLOATING_*` tokens. Shadows never animate.
 
 A literal for a color, size, radius, shadow, or spring lives in `common-gui-rune` or in the
 tool's own `design.rs` (window sizes, line counts, widths only that tool has). A value two
@@ -274,8 +276,7 @@ Assigned by role, never ad hoc. A view never calls `Spring::new`.
 | `SURFACE` | `REFLOW` | 0.40 / 0 | sheets, a workspace empty state's entrance |
 | exits | the preset's `_EXIT` variant | | always quicker than the entrance |
 
-`FEEDBACK`, `CONTROL`, and `CONTROL_EXIT` are in `motion`. `LAYOUT` and `SURFACE` are in
-eh-gui's `design/motion.rs` and move here with the first shared part that needs them. No
+The roles are in `motion`, with `CONTROL_PAIR` and `SURFACE_PAIR` for presence transitions. No
 bounce anywhere; `MORPH` and `POP` are off-limits. Always pass a role to a kit component that
 animates: the kit's defaults bounce (`RollingText`) or spring where the spec says still (the
 kit `TextArea`'s height).
@@ -293,9 +294,19 @@ Every animation in an app is a row here, or in the table its tool keeps for what
 | A field or group appears because a choice changed | occasional | `reveal`: opacity plus a 6 pt rise on `CONTROL`, quicker exit |
 | Status line changes | frequent | `Transition::opacity` on `CONTROL`, keyed on the state, never on the text; a count inside it updates in place |
 | Field validation message | frequent | the caption and the field's invalid mark appear with the state change; no motion |
-| Copy done | frequent | none; the status line says what was copied |
+| Copy done | frequent | none; the status line says what was copied (a workspace window: the label crossfade, see section 14) |
 | A button goes busy | occasional | the kit's `Loading` variant |
 | Sheet or modal open and close | occasional | opacity plus an 8 pt offset and scrim fade on `SURFACE` |
+| A sheet's height changes | occasional | the panel reflows on `LAYOUT` |
+| A workspace empty state appears | occasional | opacity plus an 8 pt offset on `SURFACE` |
+| The stat tiles first appear | rare | opacity plus an 8 pt offset on `SURFACE`, each tile `TILE_STAGGER` (0.04 s) after the one before |
+| A stat value changes | once a second at most | the digits roll (`RollingText`) on `CONTROL` |
+| A toast arrives or leaves | occasional | `toast_presence`: opacity plus an 8 pt offset (`TOAST_TRAVEL`) on `CONTROL`, quicker exit |
+| The toast stack fans out or folds | occasional | the cards travel on `CONTROL`; the contents of the cards behind the front fade on `CONTROL`, quicker exit |
+| A toast repeats | occasional | a ring around the card plays `TOAST_PULSE` once: in over 0.18 s, out by 0.9 s |
+| A floating pill appears or leaves | occasional | opacity plus a scale from 0.96 on `CONTROL`, quicker exit |
+| Press a floating pill | occasional | `.press_scale(PRESS_SCALE)` (0.97) |
+| A floating bar appears or leaves | occasional | opacity plus an 8 pt offset on `SURFACE`, quicker exit |
 | Drop target while a file drag hovers | occasional | border and fill change at once |
 | Theme switch | rare | Rune's built-in color ease |
 | Window resize | constant | layout follows at once |
@@ -331,7 +342,8 @@ tool has.
 
 Buttons. One `Submit` per surface, at most. Secondary actions are `Neutral` or `Outline`;
 inline, row, and header actions are `Ghost`. A secondary action sits at the trailing end of
-the row it acts on. A button's label never changes to report a result.
+the row it acts on. A button's label never changes to report a result, outside a workspace
+window's Copy and Export buttons (section 14).
 
 Badges. The label is `TYPE_CAPTION` in sentence case, in a fixed-width column so the text
 beside it aligns. Neutral: waiting. Accent: running. Success, warning, and danger fills from
@@ -369,10 +381,32 @@ Confirms. An action that cannot be undone asks once, in place.
 | `list_box`, `ListRows`, `ListHeight`, `list_height` | a list in a form: the box, its empty text, built or virtual rows, a row count or `Fill` height | |
 | `badge`, `BadgeTone` | a status badge in a fixed-width column, with its five tones | |
 
+The parts of a workspace window, in the same module:
+
+| Part | What it is | Why not the kit |
+|---|---|---|
+| `sheet`, `SheetFrame`, `footer_status` | a modal sheet that scrolls between a title row and a fixed footer, and the status beside the footer's buttons | the kit `Dialog` is a fixed 368 pt panel that cannot scroll |
+| `popover_body`, `form_popover` | a popover body that scrolls inside the window, and a popover wide enough for a form | the kit popover stops at 320 pt |
+| `labeled_switch`, `LabelSide` | a switch whose whole row toggles, with its label at 4.5:1 | the kit's label is under 4.5:1 |
+| `empty_state`, `empty_state_with_note` | the empty state of a content pane | |
+| `stat_tile`, `Metric`, `live_numbers` | a value whose digits roll, and a line of numbers that change in place | |
+| `pill_face`, `status_dot`, `warning_count` | the face of the connection pill, with its dot and its count | |
+| `floating_pill`, `floating_bar` | overlays on the floating material | |
+| `toolbar_reason` | the line under the toolbar that says why a toolbar control is disabled | |
+| `column_header`, `list_cell`, `list_row` | the cells and the row frame of a dense list | |
+| `metadata_card`, `body_text`, `warning_badge` | the blocks of an inspector | |
+| `body_editor`, `sample_block` | the `mono` body editor and the fixed-height sample card | |
+| `small_icon` | a muted icon at `ICON_SIZE` | |
+
 Beside them, at the crate root and in other modules: `Ds`, `Theme`, `Surface`, `surface`,
-`drop_fill`; `keys::is_chord`, `keys::is_newline`, `keys::area_chord`, `keys::type_newline`;
-`appearance::SystemAppearance`; `window::run_watched`, `spawn_window_watch`, `window_failure`,
-`report_failure`, `gpu_hint`. Behind the `test-harness` feature: `test_harness` and `contrast`.
+`drop_fill`, `floating_tint`, `selection_fill`, `selected_secondary_text`; `keys::is_chord`,
+`keys::is_newline`, `keys::area_chord`, `keys::type_newline`; `appearance::SystemAppearance`;
+`window::run_watched`, `spawn_window_watch`, `window_failure`, `report_failure`, `gpu_hint`.
+For a workspace window: `panes`, `metrics`, `toast`, `notices`, and `icons` (section 14). Behind
+the `test-harness` feature: `test_harness` and `contrast`.
+
+What only a capture tool needs (the session bridge, the archive slot, the quit rule, the session
+log, the profile picker, and the connect sheet's groups) is in `common-gui-capture`.
 
 ### Parts that still live in one app
 
@@ -386,15 +420,6 @@ same change; it never copies it. Each one was kept in its app because one app us
 | `drop_hovered` | seal-gui `src/views/parts.rs` | a list box's look while a file drag hovers it |
 | `output_box` | seal-gui `src/views/parts.rs` | a read-only, selectable `mono` result box |
 | `breakable` | seal-gui `src/views/files_tab.rs` | text with a zero-width space between graphemes, for a tooltip that must wrap a path |
-| `LAYOUT`, `SURFACE`, `SURFACE_PAIR` | eh-gui `src/design/motion.rs` | the reflow and sheet motion roles |
-| `sheet`, `SheetFrame` | eh-gui `src/design/parts.rs` | a modal sheet that scrolls (the kit `Dialog` is a fixed 368 pt panel that cannot) |
-| `labeled_switch` | eh-gui `src/design/parts.rs` | a switch with its label at 4.5:1 (the kit's is under) |
-| `popover_body`, `form_popover` | eh-gui `src/design/parts.rs` | popover bodies wider than the kit's 320 pt cap, shrinking to the window |
-| `empty_state`, `empty_state_with_note` | eh-gui `src/design/parts.rs` | the workspace empty state |
-| `floating_pill`, `floating_bar`, `floating_tint` | eh-gui `src/design/parts.rs`, `src/design/mod.rs` | floating overlays on frosted material |
-| `toast` and the stack | eh-gui `src/design/toast.rs` | toast cards with their hold and focus rules |
-| the error details sheet | eh-gui `src/views/details.rs` | the whole failure text behind "View details" |
-| `lucide` and the icon set | eh-gui `src/design/icons.rs` | Lucide icons (ISC), 16 pt, 1.5 pt stroke |
 
 ### Kit and Rune facts every app meets
 
@@ -433,8 +458,8 @@ same change; it never copies it. Each one was kept in its app because one app us
 ### Icons
 
 16 pt, 1.5 pt stroke, monochrome in the muted text color, tinted only on the active control.
-Icons come from Lucide (ISC, credited in the crate that draws them). A form or tabbed tool is
-better with a word on the button.
+Icons come from Lucide (ISC) and are in `icons`; the readme of this crate credits them. A form or
+tabbed tool is better with a word on the button.
 
 ## 8. Words
 
@@ -574,7 +599,7 @@ One architecture, sized to the window.
   means anything that reads or writes the user's files, or whose time grows with their size.
   A short, bounded file-system call (a stat, an existence check, writing a small settings
   file) may run in the effect runner on the UI thread; it never runs in a view or in `apply`.
-  eh-gui keeps the strict form (section 13).
+  A workspace window keeps the strict form (section 14).
 - A notice window with no background work may skip the `Input` layer and keep plain methods
   on its state, with side effects passed in as closures (alert does).
 
@@ -604,7 +629,7 @@ Window lifecycle:
 
 - `App::on_close` cannot stop a close. Work that must finish either runs to completion after
   the window is gone, with the entry point waiting on it and late posts dropped, or the app
-  keeps running and reopens (`keep_running`, eh-gui's quit rule). Pick the first unless losing
+  keeps running and reopens (`keep_running`, the quit rule of section 14). Pick the first unless losing
   the work loses user data.
 - A thread the entry point waits on is stopped by a message it reads in order, not by hoping
   its channel closes: the state that holds the sender may outlive the event loop.
@@ -701,30 +726,114 @@ Reviews treat each as a defect. The check that backs a rule a diff cannot show i
 
 ## 13. Where eh-gui differs
 
-eh-gui is a stream viewer and keeps rules no small tool inherits: the three-pane anatomy and
-its widths, `CONTENT_MIN` and the pane-yield order, the 1 Hz display cadence and rolling
-numbers, the list caps and flush, the live dot, the floating pill and bar, signature moments,
-the toast stack with its hold and focus rules, the error details sheet, the quit rule with
-Force quit, request ids on every answer, the connect sheet and profiles, and the seeded
-sequence suite.
+eh-gui is a workspace window and follows section 14. Its own parts are the partition column and
+the partitions popover, the Send section with its destination, and its demo mode.
 
 Where it differs from this document on a shared rule. Each difference stands until eh-gui is
 next changed there; none is copied by a new tool.
 
 | Topic | This document | eh-gui | Why it stands |
 |---|---|---|---|
-| Copy done | the status line says so | the button's label crossfades to "Copied" with a drawn check for 1.5 s | eh-gui has a tick to time it |
 | Field validation | appears with the state change | the caption fades in | shipped and reviewed; cosmetic |
 | Status swap | `Transition::opacity` | `blur_replace` on its small action-row block | shipped; a small element |
-| File work | short bounded calls may run in the effect runner | none in a view, a handler, or `on_close` at all | eh-gui's file work is a database and a network |
 
-## 14. Open points
+## 14. The workspace window
+
+A workspace window shows a stream or a large data set. The rules below apply to every workspace
+window. Each rule names the shared item that implements it. An item with the prefix
+`common-gui-capture` is in that crate. All other items are in this crate.
+
+### Panes
+
+- The window has a toolbar, a sidebar, a content area, and an inspector. The kit's `PaneState`
+  holds the width of each side pane.
+- The sizes are tokens. The window is `WORKSPACE_SIZE` (1280 x 800) and at least `WORKSPACE_MIN`
+  (960 x 600).
+- `SIDEBAR_WIDTH` is 264, from 220 to 340. `INSPECTOR_WIDTH` is 380, from 320 to 560.
+- The content area keeps `CONTENT_MIN` (376). `panes::fit` takes the missing width from the
+  inspector first, and then from the sidebar.
+- A drag on a pane edge starts from the width that the pane shows (`panes::hold_shown`).
+- A disabled toolbar control shows its reason under the toolbar (`parts::toolbar_reason`). The
+  control has the same text as its accessible description.
+
+### Numbers and lists
+
+- Numbers change once a second at most, on the tick of the window
+  (`common-gui-capture::runtime::spawn_ticker`).
+- A stat tile rolls its digits (`parts::stat_tile`). The words of its value come from `metrics`.
+- The connection pill shows a status dot beside a short label (`parts::pill_face`). The dot never
+  carries the status alone.
+- New rows join the list four times a second, with no arrival animation.
+- The list holds 5,000 rows and 256 MiB of body text at most. The oldest rows leave first.
+- The code for the row flush and the caps is in eh-gui (`src/read/rows.rs` and
+  `src/services.rs`).
+
+### Overlays
+
+- A floating pill or bar sits over the content on the floating material (`parts::floating_pill`,
+  `parts::floating_bar`, `floating_tint`).
+- A toast is for an outcome that no other part of the window shows. `notices::Notices` holds the
+  stack, and `notices::toast_stack` draws it.
+- The stack holds three cards at most (`MAX_TOASTS`). An info toast stays for six ticks. A danger
+  toast stays until the user closes it.
+- A repeat of the front toast rings its card and adds no card.
+- While a details sheet from a toast is open, new toasts wait and the clock of the stack stops.
+- Focus never stays on a card that is hidden or gone (`notices::keep_toast_focus`,
+  `notices::return_toast_focus`).
+- Failure text that is cut has a "View details" button (`notices::details_button`). It opens the
+  whole text in the error details sheet (`notices::details_sheet`).
+- A sheet opens below the toolbar, and its footer stays on screen (`parts::sheet`).
+
+### Work and answers
+
+- Every answer of background work carries the id of its request. The state drops an answer to an
+  older request.
+- The bridge delivers the events of a session in batches of 512 at most. It sends the next batch
+  after the window applies the last one (`common-gui-capture::bridge`).
+- One slot holds the archive handle (`common-gui-capture::store_slot`). It refuses a request for a
+  previous data folder.
+- The connect sheet draws its secret fields and its Storage group with
+  `common-gui-capture::views::connect`.
+- The profile picker starts a load and changes nothing else. Only the answer moves the window to
+  the new profile (`common-gui-capture::profiles::HomeChange`).
+- The popover of the connection pill shows the last 200 lines of the session log
+  (`common-gui-capture::session_log`, `common-gui-capture::views::pill`).
+
+### Quit
+
+`common-gui-capture::quit::QuitWatch` implements the quit rule.
+
+- A close with no job running quits the app.
+- A close with a job running leaves the app running without a window. The app quits when the
+  last job ends.
+- After 30 seconds the window comes back with a notice that names the running jobs and offers
+  Force quit.
+- Force quit is available only while that notice applies.
+
+### Where a workspace window differs from the other sections
+
+| Topic | The other sections | A workspace window | Why |
+|---|---|---|---|
+| Copy done | the status line says so | the label of a Copy or Export button crossfades to "Copied" or "Exported" for `notices::FEEDBACK_FOR` (1.5 s); a button with an icon also draws a check | the window has a tick that ends it |
+| File work | short bounded calls may run in the effect runner | no file work at all in a view, a handler, or `on_close` | its file work is a database and a network |
+
+The inspector and the error details sheet show the "Copy done" label.
+
+### Tests
+
+A workspace window has many jobs in flight at the same time. Its test suite therefore adds
+seeded sequences to the directed tests of section 11. Each step presses a control, sends a key,
+or delivers an answer, in an order that the seed decides. The suite checks the invariants of the
+state after each step. A failure prints the seed and the step. eh-gui has this suite in
+`src/test_harness/sequence_tests.rs`.
+
+## 15. Open points
 
 1. Light mode has no automated check beyond contrast pairs. It is a standing owner check.
 2. "One `Submit` per surface" cannot be asserted headlessly.
 3. The shared logger has no file-only mode, so a GUI's `info` lines also reach stderr.
 
-## 15. References
+## 16. References
 
 Rune at `6cf05a0ee0f445c25a33ceeede066b78bd73ef6a` (base
 `https://raw.githubusercontent.com/brenordv/rune/6cf05a0ee0f445c25a33ceeede066b78bd73ef6a`):

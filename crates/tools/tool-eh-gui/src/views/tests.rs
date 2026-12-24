@@ -2,7 +2,6 @@ use super::*;
 use crate::archive::results::{More, Results};
 use crate::archive::{ArchiveEffect, ArchiveInput};
 use crate::bridge::UiDelivery;
-use crate::design::tokens::WINDOW_MIN;
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::rows::ROW_CAP;
 use crate::state::{Effect, Input};
@@ -17,6 +16,7 @@ use crate::test_harness::{
 use common_capture::stats::StatsSnapshot;
 use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::tokens::WORKSPACE_MIN;
 use eh_core::engine::EngineEvent;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
@@ -110,19 +110,19 @@ fn a_closed_sheet_mounts_no_dialog_and_no_secret_field(
 
 #[test]
 fn the_sheets_buttons_stay_on_screen_in_the_smallest_window() {
-    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WINDOW_MIN);
+    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WORKSPACE_MIN);
 
     let [_, y, _, height] = rect(&rt, "sheet-connect");
 
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Connect at {y}+{height}"
     );
 }
 
 #[test]
 fn a_form_taller_than_the_sheet_scrolls_inside_it() {
-    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WINDOW_MIN);
+    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WORKSPACE_MIN);
 
     let viewport = rect(&rt, "connect-scroll")[3];
     let form = rect(&rt, "connect-form")[3];
@@ -179,7 +179,7 @@ fn the_toolbar_fits_the_smallest_window_while_connected() {
         .enable_all()
         .build()
         .unwrap();
-    let rt = runtime_at(connected(&tokio), WINDOW_MIN);
+    let rt = runtime_at(connected(&tokio), WORKSPACE_MIN);
 
     let [export_x, _, export_width, _] = rect(&rt, "segment1");
     let [pill_x, ..] = rect(&rt, "pill");
@@ -300,11 +300,11 @@ fn the_pill_counts_session_log_lines_until_its_popover_opens() {
         stats: None,
     }));
     let mut rt = runtime(s);
-    assert_eq!(rt.state.read.session_log_unseen, 1);
+    assert_eq!(rt.state.read.log.unseen(), 1);
 
     press(&mut rt, "pill");
 
-    assert_eq!(rt.state.read.session_log_unseen, 0);
+    assert_eq!(rt.state.read.log.unseen(), 0);
     assert!(rt.elements().iter().any(|element| {
         element
             .text
@@ -545,7 +545,7 @@ fn the_export_options_fit_inside_their_popover() {
         cx >= x && cy >= y && cx + cw <= x + w + 0.5 && cy + ch <= y + h + 0.5
     };
     assert!(rt.state.archive.options_open);
-    assert!(w >= crate::design::tokens::FORM_POPOVER_WIDTH);
+    assert!(w >= common_gui_rune::tokens::FORM_POPOVER_WIDTH);
     assert!(inside("bulk-options-panel"));
     assert!(inside("bulk-destination"));
 }
@@ -582,14 +582,14 @@ fn send_runtime(s: AppState, size: (f32, f32)) -> Runtime<AppState> {
 
 #[test]
 fn the_third_segment_shows_the_send_section_with_send_on_screen_at_the_smallest_size() {
-    let mut rt = runtime_at(state(), WINDOW_MIN);
+    let mut rt = runtime_at(state(), WORKSPACE_MIN);
 
     press(&mut rt, "segment2");
 
     let [_, y, _, height] = rect(&rt, crate::views::send::SEND_BUTTON_KEY);
     assert_eq!(rt.state.section, crate::state::Section::Send);
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Send at {y}+{height}"
     );
 }
@@ -773,7 +773,7 @@ fn an_invalid_interval_shows_its_issue_reachable_in_the_smallest_window() {
     s.send.composer.interval.replace_text("0");
     s.apply(Input::Send(crate::send::SendInput::SendPressed));
 
-    let mut rt = runtime_at(s, WINDOW_MIN);
+    let mut rt = runtime_at(s, WORKSPACE_MIN);
     let issue = "Enter an interval from 1 to 3,600,000 ms (one hour)";
     let shown_at_first = text_visible(&rt, issue);
 
@@ -885,11 +885,11 @@ fn the_placeholder_list_stays_inside_the_smallest_window() {
     let (mut s, _) = template_state("{{person.email}}");
     s.send.composer.placeholders_open = true;
 
-    let rt = runtime_at(s, WINDOW_MIN);
+    let rt = runtime_at(s, WORKSPACE_MIN);
 
     let [_, y, _, height] = rect(&rt, crate::views::send::template::PLACEHOLDER_LIST_KEY);
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "list at {y}+{height}"
     );
 }
@@ -912,17 +912,17 @@ fn a_template_issue_at_the_smallest_size_keeps_eight_editor_lines_and_send_on_sc
     let (mut s, _) = template_state("{{person.fullname}}");
     s.apply(Input::Send(crate::send::SendInput::SendPressed));
 
-    let rt = runtime_at(s, WINDOW_MIN);
+    let rt = runtime_at(s, WORKSPACE_MIN);
 
     let editor = rect(&rt, crate::views::send::BODY_KEY)[3];
     let [_, y, _, height] = rect(&rt, crate::views::send::SEND_BUTTON_KEY);
     assert!(has_text(&rt, "Fix 1 field to send"));
     assert!(
-        editor >= 8.0 * crate::design::tokens::TYPE_MONO.line_px(),
+        editor >= 8.0 * common_gui_rune::tokens::TYPE_MONO.line_px(),
         "editor {editor}"
     );
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Send at {y}+{height}"
     );
 }

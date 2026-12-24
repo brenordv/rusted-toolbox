@@ -4,7 +4,6 @@
 pub use common_utils::string_utils::display_line;
 use eh_core::models::{CapturedMessage, MessageKey};
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::Arc;
 
 /// The most rows held, arrived and displayed together.
@@ -50,11 +49,6 @@ pub trait RowSource {
 /// The list key of a message: `p{partition}-s{sequence}`. The only message identifier logs use.
 pub fn key_string(key: &MessageKey) -> String {
     format!("p{}-s{}", key.partition_id, key.sequence_number)
-}
-
-/// `path` as [`display_line`] shows it.
-pub fn display_path(path: &Path) -> String {
-    display_line(path.display().to_string().chars())
 }
 
 /// `text` with its first letter capitalized, for a parser message shown on its own.

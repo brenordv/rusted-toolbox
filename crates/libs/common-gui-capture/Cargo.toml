@@ -1,0 +1,42 @@
+[package]
+name = "common-gui-capture"
+version = "1.0.0"
+description = "The GUI shell parts capture tools share: the engine-to-UI bridge, the archive slot, the runtime helpers, the quit rule, the session log, and the profile models and views."
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[features]
+# Dev-only: makes `bridge::test_support` and `StoreSlot::seat` public, so another crate's tests can
+# hold a session no engine runs and an archive that fails. Release builds leave it out.
+test-harness = ["common-gui-rune/test-harness"]
+# Dev-only: adds `EngineSession::idle`, for a tool's demo binary. Release builds leave it out.
+demo = []
+
+[dependencies]
+# Internal
+common-capture = { workspace = true }
+common-capture-store = { workspace = true }
+common-cli = { workspace = true }
+common-gui-rune = { workspace = true }
+common-utils = { workspace = true }
+
+# External
+anyhow = { workspace = true }
+chrono = { workspace = true }
+rune = { workspace = true }
+rune-kit = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# Internal
+common-gui-rune = { workspace = true, features = ["test-harness"] }
+
+# External
+rstest = { workspace = true }
+serde = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }

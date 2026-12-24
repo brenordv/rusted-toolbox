@@ -152,7 +152,7 @@ fn filter(state: &mut AppState) {
 /// # Errors
 /// Fails when the archive cannot be opened, bound, or written.
 pub async fn seed_archive(slot: &StoreSlot, root: &Path) -> anyhow::Result<()> {
-    let store = slot.acquire(&super::data_paths(root)).await?;
+    let store = slot.acquire(&super::data_paths(root)).await?.0;
     store
         .bind(&hub::identity())
         .await

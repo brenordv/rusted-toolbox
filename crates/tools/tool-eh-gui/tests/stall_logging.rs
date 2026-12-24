@@ -5,8 +5,9 @@
 use chrono::Utc;
 use common_capture::stats::StatsTracker;
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::bridge::{SessionSink, UiPort, spawn_session};
 use eh_core::engine::{EngineChannels, EngineEvent, RunEnd, RunSummary, SkipReason};
-use eh_gui::bridge::{EngineDone, SessionSink, UiDelivery, UiPort, spawn_session};
+use eh_gui::bridge::{EngineDone, UiDelivery, session_channels};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -33,7 +34,7 @@ struct AckChannel(
     mpsc::UnboundedSender<()>,
 );
 
-impl UiPort for AckChannel {
+impl UiPort<EngineEvent, RunSummary> for AckChannel {
     fn deliver(&self, _delivery: UiDelivery, ack: oneshot::Sender<()>) {
         self.0.send(ack).unwrap();
     }
@@ -66,11 +67,11 @@ async fn a_stalled_ui_is_warned_once_and_its_recovery_logged() {
         &Handle::current(),
         9,
         std::future::ready(()),
-        EngineChannels {
+        session_channels(EngineChannels {
             commands,
             events: events_rx,
             stats: stats_rx,
-        },
+        }),
         async move {
             drop(end.await);
             drop((events, stats));

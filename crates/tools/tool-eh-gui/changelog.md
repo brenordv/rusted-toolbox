@@ -3,6 +3,12 @@
 ## Unreleased
 - `cargo run -p eh-gui` starts eh-gui again (`default-run`); with the `eh-gui-demo` binary
   beside it, cargo could not tell which one to run.
+- Internal: design parts, toasts, the details sheet, the bridge, the archive slot, the quit rule,
+  and the profile models and views now come from common-gui-rune and common-gui-capture; nothing
+  changes in the window.
+- Log lines from the bridge, the archive slot, the quit rule, and the profile picker now carry
+  `common_gui_capture::...` targets; a filter on `eh_gui` no longer matches them. The debug lines
+  from the toasts and the details sheet carry `common_gui_rune::notices` targets.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

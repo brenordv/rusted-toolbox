@@ -10,9 +10,10 @@ use super::{details, message_list};
 use crate::app::dispatch;
 use crate::archive::ArchiveInput;
 use crate::archive::results::{More, Results};
-use crate::design::tokens::{SPACE_LG, SPACE_SM};
-use crate::design::{icons, parts};
 use crate::state::{AppState, Input, ListSection, error_preview};
+use common_gui_rune::notices::details_button;
+use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
+use common_gui_rune::{icons, parts};
 use common_utils::string_utils::format_thousands;
 use rune::{El, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, Spinner};
@@ -47,7 +48,7 @@ pub fn content(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
                 &preview.shown,
                 preview
                     .cut
-                    .then(|| details::button(k, "archive-error-details", open_archive_error)),
+                    .then(|| details_button(k, "archive-error-details", open_archive_error)),
                 None,
             )
         }

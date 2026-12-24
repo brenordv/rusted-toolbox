@@ -1,11 +1,11 @@
 use super::builders::send_state;
 use super::services::ServiceCall;
 use super::{FRAME, Harness, a11y_nodes, rect, row_visible, text_visible};
-use crate::design::tokens::{WINDOW_MIN, WINDOW_SIZE};
 use crate::send::compose::RoutingChoice;
 use crate::views::{
     BODY_KEY, CORRELATION_ID_KEY, COUNT_KEY, PROPERTIES_KEY, SEND_BUTTON_KEY, SWITCH_KEY,
 };
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use rune::Key;
 use serde_json::Value;
 
@@ -61,7 +61,7 @@ fn wheel_over(h: &mut Harness, key: &str, dy: f32) {
 
 #[test]
 fn return_in_the_body_types_a_newline_and_the_template_follows_the_new_text() {
-    let mut h = send_harness(WINDOW_SIZE);
+    let mut h = send_harness(WORKSPACE_SIZE);
     h.press(SWITCH_KEY);
     h.type_into(BODY_KEY, "{{random.integer}}");
     let compiled = composer(&h).template().issue().is_none();
@@ -80,7 +80,7 @@ fn return_in_the_body_types_a_newline_and_the_template_follows_the_new_text() {
 
 #[test]
 fn return_in_properties_types_a_newline_and_sends_nothing() {
-    let mut h = send_harness(WINDOW_SIZE);
+    let mut h = send_harness(WORKSPACE_SIZE);
     h.type_into(PROPERTIES_KEY, "source=load-test");
 
     h.key(Key::Enter);
@@ -93,7 +93,7 @@ fn return_in_properties_types_a_newline_and_sends_nothing() {
 
 #[test]
 fn typing_ten_lines_leaves_the_properties_box_its_height() {
-    let mut h = send_harness(WINDOW_SIZE);
+    let mut h = send_harness(WORKSPACE_SIZE);
     let before = rect(&h.rt, PROPERTIES_KEY);
 
     let lines: Vec<String> = (0..10).map(|n| format!("key{n}=value{n}")).collect();
@@ -104,7 +104,7 @@ fn typing_ten_lines_leaves_the_properties_box_its_height() {
 
 #[test]
 fn send_shortcut_from_properties_sends_the_properties_and_correlation_id() {
-    let mut h = send_harness(WINDOW_SIZE);
+    let mut h = send_harness(WORKSPACE_SIZE);
     h.type_into(CORRELATION_ID_KEY, " trace-1 ");
     h.type_into(PROPERTIES_KEY, "source=load-test\n\nrun = 7");
 
@@ -126,7 +126,7 @@ fn send_shortcut_from_properties_sends_the_properties_and_correlation_id() {
 
 #[test]
 fn a_properties_issue_blocks_the_send_and_lands_focus_on_screen_at_the_smallest_size() {
-    let mut h = with_properties("source=load-test\nno equals", WINDOW_MIN);
+    let mut h = with_properties("source=load-test\nno equals", WORKSPACE_MIN);
 
     h.press(SEND_BUTTON_KEY);
 
@@ -146,7 +146,7 @@ fn count_and_pacing_show_without_scrolling_at_the_smallest_size() {
     s.send.composer.routing = RoutingChoice::PartitionKey;
     s.send.show_issues = true;
     s.send.composer.count.replace_text("0");
-    let h = Harness::new(s, WINDOW_MIN);
+    let h = Harness::new(s, WORKSPACE_MIN);
 
     let pacing =
         h.rt.elements()
@@ -157,7 +157,7 @@ fn count_and_pacing_show_without_scrolling_at_the_smallest_size() {
     assert!(row_visible(&h.rt, COUNT_KEY));
     assert!(text_visible(&h.rt, "Enter a number from 1 to 1,000,000"));
     assert!(
-        pacing.rect[1] + pacing.rect[3] <= WINDOW_MIN.1,
+        pacing.rect[1] + pacing.rect[3] <= WORKSPACE_MIN.1,
         "pacing ends at {:?}",
         pacing.rect
     );
@@ -165,7 +165,7 @@ fn count_and_pacing_show_without_scrolling_at_the_smallest_size() {
 
 #[test]
 fn a_wheel_over_the_empty_properties_box_scrolls_the_sidebar() {
-    let mut h = send_harness(WINDOW_MIN);
+    let mut h = send_harness(WORKSPACE_MIN);
     scroll_sidebar_down(&mut h);
     let before = count_top(&h);
 
@@ -176,7 +176,7 @@ fn a_wheel_over_the_empty_properties_box_scrolls_the_sidebar() {
 
 #[test]
 fn a_filled_properties_box_takes_the_wheel_over_it_but_not_beside_it() {
-    let mut h = with_properties("source=load-test\nrun=7", WINDOW_MIN);
+    let mut h = with_properties("source=load-test\nrun=7", WORKSPACE_MIN);
     scroll_sidebar_down(&mut h);
     let before = count_top(&h);
 
@@ -190,7 +190,7 @@ fn a_filled_properties_box_takes_the_wheel_over_it_but_not_beside_it() {
 
 #[test]
 fn the_first_keystroke_in_an_empty_properties_box_keeps_focus_and_caret() {
-    let mut h = send_harness(WINDOW_SIZE);
+    let mut h = send_harness(WORKSPACE_SIZE);
     h.press(PROPERTIES_KEY);
 
     h.rt.paste("a");
@@ -205,7 +205,7 @@ fn the_first_keystroke_in_an_empty_properties_box_keeps_focus_and_caret() {
 #[test]
 fn a_long_value_with_no_spaces_wraps_inside_the_box() {
     let value = "0123456789abcdef".repeat(5);
-    let h = with_properties(&format!("trace={value}"), WINDOW_SIZE);
+    let h = with_properties(&format!("trace={value}"), WORKSPACE_SIZE);
     let shell = rect(&h.rt, PROPERTIES_KEY);
     let input =
         h.rt.elements()
@@ -218,7 +218,7 @@ fn a_long_value_with_no_spaces_wraps_inside_the_box() {
 
     assert!(input.rect[2] <= shell[2], "{:?} in {shell:?}", input.rect);
     assert!(
-        input.rect[3] > 2.0 * crate::design::tokens::TYPE_MONO.line_px(),
+        input.rect[3] > 2.0 * common_gui_rune::tokens::TYPE_MONO.line_px(),
         "{:?}",
         input.rect
     );
@@ -239,7 +239,7 @@ fn input_named<'a>(tree: &'a Value, name: &str) -> &'a Value {
 
 #[test]
 fn the_metadata_fields_are_named_for_assistive_technology() {
-    let h = send_harness(WINDOW_SIZE);
+    let h = send_harness(WORKSPACE_SIZE);
     let tree = h.a11y();
 
     let properties = input_named(&tree, "Properties");

@@ -4,32 +4,24 @@
 pub mod hints;
 mod profile;
 
-pub(crate) use profile::move_profile_focus;
-pub use profile::{
-    GROUP_KEY as PROFILE_GROUP_KEY, NAME_ISSUE_KEY, NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY,
-    NEW_PROFILE_NAME_KEY, NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, NOTE_KEY as PROFILE_NOTE_KEY,
-    PICKER_KEY, ROW_ISSUE_KEY,
-};
-
 use super::details;
 use crate::app::dispatch;
-use crate::design::parts::{self, SheetFrame};
-use crate::design::tokens::{SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
-use crate::form::{
-    AuthChoice, CredentialChoice, DISK_WRITE_LABELS, DISK_WRITE_MODES, FieldIssues, SecretSource,
-    disk_write_index,
-};
-use crate::read::rows::display_path;
+use crate::design;
+use crate::form::{AuthChoice, CredentialChoice, FieldIssues, SecretSource};
 use crate::state::{
-    AppState, Input, RECALLED_FIELD, SaveStatus, SaveTo, SheetPurpose, ToastKind, error_preview,
+    AppState, Input, RECALLED_FIELD, SaveStatus, SaveTo, SheetPurpose, error_preview,
 };
 use common_capture_store::export::DiskWriteMode;
-use rune::{Align, El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, spacer};
-use rune_kit::{
-    Button, ButtonVariant, IconButton, IconButtonVariant, Kit, ScrollBar, SegmentedControl,
-    TextField, TextInput,
+use common_gui_capture::views::connect::{
+    SecretFieldWords, StorageSlot, StorageWords, secret_field, storage_group,
 };
-use tracing::warn;
+use common_gui_capture::views::display_path;
+use common_gui_rune::notices::{ToastKind, details_button};
+use common_gui_rune::parts::{self, SheetFrame};
+use common_gui_rune::tokens::{SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use rune::{El, ScrollSpec, TextEdit, Tx, col, row, spacer};
+use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, SegmentedControl, TextField};
+use std::path::PathBuf;
 
 /// The key of the footer's save status caption.
 pub const SAVE_STATUS_KEY: &str = "save-status";
@@ -40,34 +32,76 @@ pub const CONNECTION_STRING_EXAMPLE_KEY: &str = "connection-string-example";
 
 type EditAccess = fn(&mut AppState) -> &mut TextEdit;
 
-/// A secret field's fixed words.
-#[derive(Clone, Copy)]
-struct SecretField {
-    /// The key of the typed input with its issue, or of the stored row.
-    key: &'static str,
-    label: &'static str,
-    /// The muted caption under the typed field.
-    hint: &'static str,
-    /// An example value on its own line under the hint: its key and the value.
-    example: Option<(&'static str, &'static str)>,
-}
-
-const CONNECTION_STRING_FIELD: SecretField = SecretField {
+const CONNECTION_STRING_FIELD: SecretFieldWords = SecretFieldWords {
     key: "connection-string",
     label: "Connection string",
     hint: hints::CONNECTION_STRING,
-    example: Some((
-        CONNECTION_STRING_EXAMPLE_KEY,
-        hints::CONNECTION_STRING_EXAMPLE,
-    )),
 };
 
-const CLIENT_SECRET_FIELD: SecretField = SecretField {
+const CLIENT_SECRET_FIELD: SecretFieldWords = SecretFieldWords {
     key: "client-secret",
     label: "Client secret",
     hint: hints::CLIENT_SECRET,
-    example: None,
 };
+
+const STORAGE_WORDS: StorageWords = StorageWords {
+    archive_note: "One data folder holds the archive of one event hub. Keep one config.json per \
+                   data folder.",
+};
+
+/// The form's data folder and message files.
+struct FormStorage;
+
+impl StorageSlot<AppState> for FormStorage {
+    fn folder_text(s: &AppState) -> String {
+        display_path(s.data_paths().base())
+    }
+
+    fn lock(s: &AppState) -> Option<&'static str> {
+        s.data_folder_lock()
+    }
+
+    fn disk_write(s: &AppState) -> DiskWriteMode {
+        s.form.disk_write
+    }
+
+    fn set_disk_write(s: &mut AppState, mode: DiskWriteMode) {
+        s.form.disk_write = mode;
+    }
+
+    fn received_path(s: &AppState) -> &TextEdit {
+        &s.form.received_msg_path
+    }
+
+    fn received_path_mut(s: &mut AppState) -> &mut TextEdit {
+        &mut s.form.received_msg_path
+    }
+
+    fn issues(s: &AppState) -> (Option<String>, Option<String>) {
+        let issues = shown_issues(s);
+        (issues.data_folder, issues.received_msg_path)
+    }
+
+    fn folder_picked(s: &mut AppState, folder: PathBuf) {
+        dispatch(s, Input::DataFolderPicked(folder));
+    }
+
+    fn picker_failed(s: &mut AppState, error: String) {
+        s.toast(
+            ToastKind::Danger,
+            format!("Could not open the folder picker: {error}"),
+        );
+    }
+}
+
+/// The form's issues once a press asked for them; none before.
+fn shown_issues(s: &AppState) -> FieldIssues {
+    if s.show_issues {
+        s.form.issues()
+    } else {
+        FieldIssues::default()
+    }
+}
 
 /// The connection sheet while it is open. A closed sheet builds nothing, so its secret fields
 /// are never mounted, focusable, or exposed to assistive technology.
@@ -75,11 +109,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
     let Some(purpose) = s.sheet else {
         return;
     };
-    let issues = if s.show_issues {
-        s.form.issues()
-    } else {
-        FieldIssues::default()
-    };
+    let issues = shown_issues(s);
     // The kit paints overlays in the order they are pushed, and the sheet pushes its scrim
     // after the body is built, so the picker's list goes on after the sheet.
     let mut overlays = Vec::new();
@@ -108,7 +138,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         let preview = error_preview(caption);
         body = body.child(parts::caption(k, &preview.shown));
         if preview.cut {
-            body = body.child(details::button(k, "config-details", open_config_caption));
+            body = body.child(details_button(k, "config-details", open_config_caption));
         }
     }
     body = method_fields(s, k, &issues, body)
@@ -123,7 +153,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
             ),
             hints::CONSUMER_GROUP,
         ))
-        .child(storage(s, k, &issues));
+        .child(storage_group::<AppState, FormStorage>(s, k, &STORAGE_WORDS));
 
     let scroller = col()
         .key("connect-scroll")
@@ -172,6 +202,10 @@ fn method_fields(s: &AppState, k: &Kit, issues: &FieldIssues, mut body: El) -> E
                 &form.connection_string,
                 &issues.connection_string,
                 |s| s.form.connection_string.edit_mut(),
+                Some(
+                    design::example(k, hints::CONNECTION_STRING_EXAMPLE)
+                        .key(CONNECTION_STRING_EXAMPLE_KEY),
+                ),
             ));
         }
         AuthChoice::Credential => {}
@@ -284,84 +318,10 @@ fn credential(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
                 &form.client_secret,
                 &issues.client_secret,
                 |s| s.form.client_secret.edit_mut(),
+                None,
             ));
     }
     group
-}
-
-fn storage(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
-    let form = &s.form;
-    let lock = s.data_folder_lock();
-    let folder = display_path(s.data_paths().base());
-    let mut group = col()
-        .gap(SPACE_MD)
-        .w_full()
-        .child(parts::section_header(k, "Storage"))
-        .child(
-            row()
-                .gap(SPACE_SM)
-                .w_full()
-                .items_end()
-                .child(parts::detail_row(k, "Data folder", &folder).grow(1.0))
-                .child(
-                    Button::new("Change")
-                        .variant(ButtonVariant::Outline)
-                        .disabled(lock.is_some())
-                        .on_press_tx(choose_data_folder)
-                        .build(k)
-                        .key("change-folder"),
-                ),
-        );
-    if let Some(reason) = lock {
-        group = group.child(parts::caption(k, reason));
-    }
-    group = group.child(parts::caption(
-        k,
-        "One data folder holds the archive of one event hub. Keep one config.json per data \
-         folder.",
-    ));
-    if let Some(issue) = &issues.data_folder {
-        group = group.child(parts::caption(k, issue));
-    }
-    group = group.child(
-        SegmentedControl::new(&DISK_WRITE_LABELS, Some(disk_write_index(form.disk_write)))
-            .label("Message files")
-            .fit()
-            .on_pick(|s: &mut AppState, index: usize, _| {
-                if let Some(mode) = DISK_WRITE_MODES.get(index) {
-                    s.form.disk_write = *mode;
-                }
-            })
-            .build(k),
-    );
-    if form.disk_write != DiskWriteMode::Off {
-        group = group.child(field(
-            k,
-            "Message files folder",
-            &form.received_msg_path,
-            &issues.received_msg_path,
-            |s| &mut s.form.received_msg_path,
-        ));
-    }
-    group
-}
-
-fn choose_data_folder(_: &mut AppState, tx: &mut rune::Tx) {
-    let options = FileDialogOptions {
-        title: "Choose the data folder".to_owned(),
-        ..FileDialogOptions::default()
-    };
-    tx.open_folder(options, |s: &mut AppState, picked, _| match picked {
-        Ok(Some(folder)) => dispatch(s, Input::DataFolderPicked(folder)),
-        Ok(None) => {}
-        Err(error) => {
-            warn!(error = %error, "the folder picker failed");
-            s.toast(
-                ToastKind::Danger,
-                format!("Could not open the folder picker: {error}"),
-            );
-        }
-    });
 }
 
 fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
@@ -375,7 +335,7 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
         SaveStatus::Failed(error) => Some(error_preview(&format!("Not saved: {error}")).shown),
     };
     let status = match caption {
-        Some(caption) => save_status(k, &caption),
+        Some(caption) => parts::footer_status(k, SAVE_STATUS_KEY, &caption, SAVE_STATUS_LINES),
         None => spacer(),
     };
     row()
@@ -415,17 +375,6 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
         })
 }
 
-/// The footer's save status: a caption as wide as the space between Cancel and the buttons,
-/// its lines ending at the buttons, wrapped onto at most [`SAVE_STATUS_LINES`] lines.
-fn save_status(k: &Kit, line: &str) -> El {
-    parts::caption(k, line)
-        .key(SAVE_STATUS_KEY)
-        .align(Align::End)
-        .max_lines(SAVE_STATUS_LINES)
-        .grow(1.0)
-        .min_w(0.0)
-}
-
 fn field(k: &Kit, label: &str, edit: &TextEdit, issue: &Option<String>, access: EditAccess) -> El {
     let mut field = TextField::new(label, edit).on_edit(access);
     if let Some(issue) = issue {
@@ -434,74 +383,22 @@ fn field(k: &Kit, label: &str, edit: &TextEdit, issue: &Option<String>, access: 
     field.build(k)
 }
 
-/// A secret field: typed (hidden, with a reveal toggle, then its issue, its hint, and its
-/// example) or, when stored, a note with Replace and nothing to type, so no hint.
+/// The shared secret field over `source`; `example` goes under the typed field's hint.
 fn secret(
     k: &Kit,
-    words: &SecretField,
+    words: &SecretFieldWords,
     source: &SecretSource,
     issue: &Option<String>,
     access: EditAccess,
+    example: Option<El>,
 ) -> El {
-    let SecretField {
-        key,
-        label,
-        hint,
+    secret_field(
+        k,
+        words,
+        source.is_stored(),
+        source.edit(),
+        issue.as_deref(),
+        access,
         example,
-    } = *words;
-    if source.is_stored() {
-        return row()
-            .key(key)
-            .gap(SPACE_SM)
-            .w_full()
-            .items_end()
-            .child(parts::detail_row(k, label, "Saved in local store").grow(1.0))
-            .child(
-                Button::new("Replace")
-                    .variant(ButtonVariant::Outline)
-                    .on_press(move |s: &mut AppState| {
-                        access(s);
-                    })
-                    .build(k),
-            );
-    }
-
-    let revealed = source.edit().is_revealed();
-    let toggle = IconButton::new(if revealed {
-        k.glyph.eye_off
-    } else {
-        k.glyph.eye
-    })
-    .variant(IconButtonVariant::Ghost)
-    .label(if revealed { "Hide" } else { "Show" })
-    .on_press(move |s: &mut AppState| {
-        let edit = access(s);
-        let shown = edit.is_revealed();
-        edit.set_revealed(!shown);
-    })
-    .build(k);
-    let mut field = col().key(key).gap(SPACE_SM).w_full().child(
-        TextInput::new(source.edit())
-            .secure()
-            .revealed(revealed)
-            .label(label)
-            .width(None)
-            .placeholder(label)
-            .invalid(issue.is_some())
-            .trailing(toggle)
-            .on_edit(access)
-            .build(k),
-    );
-    if let Some(issue) = issue {
-        field = field.child(parts::caption(k, issue));
-    }
-    let mut group = col()
-        .gap(SPACE_SM)
-        .w_full()
-        .child(field)
-        .child(parts::caption(k, hint));
-    if let Some((example_key, line)) = example {
-        group = group.child(parts::example(k, line).key(example_key));
-    }
-    group
+    )
 }

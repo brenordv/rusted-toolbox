@@ -1,22 +1,19 @@
-//! App parts: the styled pieces the kit lacks. Views compose these and kit components; styling
-//! happens only here and in the kit.
+//! The parts of a workspace window: its empty state, pill, sheets, popovers, stat tiles,
+//! floating overlays, message list, and inspector.
 
-use super::tokens::{
-    CONTROL_HEIGHT, COUNT_BADGE_HEIGHT, EMPTY_GLYPH_SIZE, FLOATING_BLUR, FLOATING_HEIGHT,
-    FOCUS_RING_WIDTH, FORM_POPOVER_WIDTH, HAIRLINE, ICON_SIZE, LIST_ROW_HEIGHT, LIVE_DOT_SIZE,
-    POPOVER_WIDTH, PRESS_SCALE, RADIUS_BADGE, RADIUS_SELECTION, RADIUS_SHEET, RADIUS_TILE,
-    SAMPLE_LINES, SELECTION_INSET, SHEET_TOP, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-    SPACE_XXL, TILE_MIN_WIDTH, TILE_STAGGER, TYPE_BODY, TYPE_BODY_NUM, TYPE_CAPTION, TYPE_DISPLAY,
-    TYPE_HEADLINE, TYPE_LABEL, TYPE_METRIC, TYPE_MONO, TYPE_TITLE,
+use super::{EditorHeight, EditorSpec, caption, field_label, hairline, text_editor};
+use crate::tokens::{
+    CONTROL_HEIGHT, COUNT_BADGE_HEIGHT, EMPTY_GLYPH_SIZE, EMPTY_STATE_WIDTH, FLOATING_BLUR,
+    FLOATING_HEIGHT, FOCUS_RING_WIDTH, FORM_POPOVER_WIDTH, HAIRLINE, ICON_SIZE, LIST_ROW_HEIGHT,
+    LIVE_DOT_SIZE, POPOVER_WIDTH, PRESS_SCALE, RADIUS_BADGE, RADIUS_SELECTION, RADIUS_SHEET,
+    RADIUS_TILE, SAMPLE_LINES, SELECTION_INSET, SHEET_TOP, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS, SPACE_XXL, TILE_MIN_WIDTH, TILE_STAGGER, TYPE_BODY, TYPE_BODY_NUM, TYPE_CAPTION,
+    TYPE_DISPLAY, TYPE_HEADLINE, TYPE_LABEL, TYPE_METRIC, TYPE_MONO, TYPE_TITLE,
 };
-use super::{Surface, floating_tint, motion, selected_secondary_text, selection_fill, surface};
-pub use common_gui_rune::parts::{
-    EditorHeight, EditorSpec, caption, detail_row, field_label, hairline, issue, lines_editor,
-    reveal, section_header, text_editor, warning,
-};
+use crate::{Surface, floating_tint, motion, selected_secondary_text, selection_fill, surface};
 use rune::{
-    Color, El, Icon, KeyEvent, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row, spacer,
-    text,
+    Align, Color, El, Icon, KeyEvent, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row,
+    spacer, text,
 };
 use rune_kit::{IconButton, IconButtonVariant, Kit, RollingText, ScrollBar, Switch, popover};
 
@@ -48,7 +45,7 @@ pub fn empty_state_with_note(
         .key(key)
         .gap(SPACE_MD)
         .center()
-        .max_w(420.0)
+        .max_w(EMPTY_STATE_WIDTH)
         .transition(
             Transition::opacity()
                 .combined(Transition::offset(0.0, 8.0))
@@ -96,7 +93,7 @@ pub fn pill_face(k: &Kit, dot: Color, label: &str) -> El {
         .gap(SPACE_SM)
         .center_y()
         .px(SPACE_MD)
-        .h(28.0)
+        .h(CONTROL_HEIGHT)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, 0.0, k.c.border_focus)
         .child(status_dot(dot))
@@ -106,6 +103,29 @@ pub fn pill_face(k: &Kit, dot: Color, label: &str) -> El {
 /// A muted icon at the standard size.
 pub fn small_icon(k: &Kit, glyph: &'static Icon) -> El {
     icon(glyph, ICON_SIZE).color(k.c.icon_muted)
+}
+
+/// The key of a [`toolbar_reason`] line.
+const TOOLBAR_REASON_KEY: &str = "toolbar-reason";
+
+/// A muted line under the toolbar saying why a toolbar control is disabled, cut with an ellipsis
+/// at the window's width; with no `reason`, an element with no size. The control takes the same
+/// text as its accessible description, so focus or a screen reader on it finds the reason too.
+pub fn toolbar_reason(k: &Kit, reason: Option<&str>) -> El {
+    let Some(reason) = reason else {
+        return el();
+    };
+    row()
+        .key(TOOLBAR_REASON_KEY)
+        .w_full()
+        .px(SPACE_LG)
+        .pb(SPACE_XS)
+        .child(
+            text(reason)
+                .font(TYPE_CAPTION)
+                .color(k.c.text_muted)
+                .truncate(),
+        )
 }
 
 /// Which side of a [`labeled_switch`] its label is drawn on.
@@ -219,7 +239,7 @@ pub fn sheet<S: 'static>(
     let footer = col()
         .key("footer")
         .w_full()
-        .child(el().w_full().h(HAIRLINE).fill(k.c.border_weak))
+        .child(hairline(k))
         .child(footer.px(SPACE_XL).py(SPACE_LG));
 
     let mut panel = col()
@@ -267,6 +287,17 @@ pub fn sheet<S: 'static>(
             .items_center()
             .child(panel),
     );
+}
+
+/// A sheet footer's status keyed `key`: `line` as a caption as wide as the space the footer's
+/// buttons leave, its lines ending at the buttons after it, wrapped onto at most `lines` lines.
+pub fn footer_status(k: &Kit, key: &str, line: &str, lines: usize) -> El {
+    caption(k, line)
+        .key(key)
+        .align(Align::End)
+        .max_lines(lines)
+        .grow(1.0)
+        .min_w(0.0)
 }
 
 /// A stat tile: a caption over a metric whose digits roll on change. `order` staggers the
@@ -411,7 +442,7 @@ pub fn form_popover<S: 'static>(
                 .min_h(0.0)
                 .child(body),
         );
-    rune_kit::popover::raised(k, content, RADIUS_TILE)
+    popover::raised(k, content, RADIUS_TILE)
 }
 
 /// A small warning-colored count, as on the connection pill when the session log has news.
@@ -497,12 +528,13 @@ pub fn metadata_card(k: &Kit, rows: Vec<El>) -> El {
 /// The fewest lines the body editor shows.
 const BODY_EDITOR_MIN_LINES: f32 = 8.0;
 
-/// A multi-line monospace editor for an event body: [`text_editor`] in `mono`, at least
+/// A multi-line monospace editor for a message body: [`text_editor`] in `mono`, at least
 /// [`BODY_EDITOR_MIN_LINES`] tall, growing to the space it is given and scrolling past it.
-/// `on_key` and `on_change` are [`text_editor`]'s.
+/// `label` is its accessible name and the faint text it shows while empty. `on_key` and
+/// `on_change` are [`text_editor`]'s.
 pub fn body_editor<S: 'static>(
     k: &Kit,
-    key: &str,
+    (key, label): (&str, &str),
     edit: &TextEdit,
     invalid: bool,
     access: fn(&mut S) -> &mut TextEdit,
@@ -511,8 +543,8 @@ pub fn body_editor<S: 'static>(
 ) -> El {
     let spec = EditorSpec {
         key,
-        label: "Event body",
-        placeholder: "Event body",
+        label,
+        placeholder: label,
         description: None,
         invalid,
         height: EditorHeight::Fill {
@@ -563,14 +595,4 @@ pub fn body_text(k: &Kit, body: &str) -> El {
         .color(k.c.text_base)
         .wrap_anywhere()
         .selectable(true)
-}
-
-/// An example value on its own line under a hint: muted monospace that breaks anywhere, since a
-/// value such as a connection string has no spaces to break at. Not selectable: it shows the
-/// shape of a value, not one to copy.
-pub fn example(k: &Kit, line: &str) -> El {
-    text(line)
-        .font(TYPE_MONO)
-        .color(k.c.text_muted)
-        .wrap_anywhere()
 }

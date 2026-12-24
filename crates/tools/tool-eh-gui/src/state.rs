@@ -13,48 +13,42 @@ mod quit;
 mod send;
 mod toasts;
 
-pub use details::{ERROR_PREVIEW_CHARS, ErrorDetails, ErrorPreview, error_preview};
+pub use details::{ERROR_PREVIEW_CHARS, ErrorPreview, error_preview};
 pub use ending::{Failure, FailureStage};
-pub use new_profile::{
-    NewProfileRow, ProfileDestination, ProfileFocus, RECALLED_FIELD, RowIssue, RowLine,
-};
-pub use panes::{Pane, PaneFit};
-pub use profiles::{
-    LAUNCH_FOLDER, NO_PROFILES, NO_WORKSPACE, ProfileList, ProfileNote, ProfileSwitch, Recalled,
-    home_label, recalled,
-};
+pub use new_profile::{ProfileDestination, RECALLED_FIELD};
+pub use panes::Pane;
+pub use profiles::{PICKER_WORDS, ProfileList, ProfileNote, Recalled, recalled};
 pub use quit::{Job, still_finishing_text};
-pub use toasts::{INFO_TOAST_SECS, MAX_TOASTS, ToastBody, ToastInput};
 
 use crate::archive::bulk::CancelReason;
 use crate::archive::{ArchiveEffect, ArchiveInput, ArchiveState};
 use crate::bridge::{EngineDone, EngineSession, UiDelivery};
-use crate::design::tokens::{SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH};
 use crate::form::{ConnectForm, PendingSave};
 use crate::read::inspector::InspectorInput;
 use crate::read::{LogKind, ReadEffect, ReadInput, ReadState};
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput, SendState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileEntry, ProfileName, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::new_profile::NewProfileRow;
+use common_gui_capture::profiles::data_folder_text;
+use common_gui_capture::quit::QuitWatch;
 use common_gui_rune::Theme;
+use common_gui_rune::notices::{Notices, ToastInput, ToastKind};
+use common_gui_rune::tokens::{SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH};
 use common_utils::file_system::get_current_dir;
 use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
 use eh_persistence::config::{SensitiveValues, ToolConfig};
 use ending::{log_summary, session_failures};
-use rune::TextEdit;
 use rune_kit::PaneState;
 use std::path::PathBuf;
 use std::time::Duration;
 use tracing::{debug, info, warn};
 
-/// How long a closed window waits for the jobs still running before it reopens with a
-/// "Still finishing" notice.
-pub const STILL_FINISHING_AFTER: TimeDelta = TimeDelta::seconds(30);
 /// How long a send may take to stop after a cancel, and to close its producer.
 pub const SEND_STOP_BOUND: Duration = Duration::from_secs(30);
 
@@ -145,13 +139,6 @@ impl ConnectionState {
             Self::Disconnected | Self::Failed(_) => false,
         }
     }
-}
-
-/// How a toast looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToastKind {
-    Info,
-    Danger,
 }
 
 /// The result of the last save (Save config or Save profile), shown as a caption in the sheet.
@@ -287,10 +274,10 @@ pub enum Effect {
         request: u64,
         workspace: Workspace,
     },
-    /// Read `dir`'s `config.json`; the result comes back as [`Input::ProfileLoaded`].
+    /// Read `home`'s `config.json`; the result comes back as [`Input::ProfileLoaded`].
     LoadProfile {
         request: u64,
-        dir: PathBuf,
+        home: ConfigHome,
     },
     /// Save the form as a new profile; the result comes back as [`Input::ProfileCreated`].
     CreateProfile(CreateRequest),
@@ -344,12 +331,9 @@ pub struct AppState {
     pub profile_picker_open: bool,
     /// Where `config.json` lives, the picker's list, and the pending load.
     profiles: profiles::Profiles,
-    /// The name typed in the Save as profile row; emptied when the row opens and after a save.
-    pub(crate) new_profile_name: TextEdit,
-    /// Whether the row shows, and why its last Save profile could not start.
+    /// The Save as profile row: its name, why its last Save profile could not start, and the
+    /// control focus moves to.
     new_profile: NewProfileRow,
-    /// The row control focus moves to once the view shows it, until taken.
-    pending_focus: Option<ProfileFocus>,
     /// Connect attempts abandoned while preparing, until each answers; they hold the data
     /// folder meanwhile.
     abandoned_attempts: Vec<u64>,
@@ -363,20 +347,14 @@ pub struct AppState {
     /// a Save config writes the home's `config.json`.
     pub folders_caption: Option<String>,
     pub file_logging: FileLogging,
-    toasts: toasts::Toasts,
-    /// The error details modal; `None` while it is closed.
-    details: Option<ErrorDetails>,
-    /// The jobs the window reopened for after a close waited past [`STILL_FINISHING_AFTER`],
-    /// less the ones that ended since; `None` in every other case. Never empty.
-    waited: Option<Vec<Job>>,
+    /// The toasts and the error details modal.
+    notices: Notices,
+    /// Whether the window is closed, the jobs it waits for, and whether the app is quitting.
+    quit: QuitWatch<Job>,
     pub read: ReadState,
     pub archive: ArchiveState,
     pub send: SendState,
-    window_closed: bool,
-    closed_at: Option<DateTime<Utc>>,
     next_attempt: u64,
-    /// Set once `Quit` was emitted; the app is ending and nothing asks again.
-    quit_requested: bool,
 }
 
 impl std::fmt::Debug for AppState {
@@ -385,7 +363,7 @@ impl std::fmt::Debug for AppState {
             .field("section", &self.section)
             .field("connection", &self.connection)
             .field("form", &self.form)
-            .field("window_closed", &self.window_closed)
+            .field("window_closed", &self.quit.window_closed())
             .finish_non_exhaustive()
     }
 }
@@ -419,25 +397,19 @@ impl AppState {
             sheet: None,
             profile_picker_open: false,
             profiles: profiles::Profiles::new(get_current_dir()),
-            new_profile_name: TextEdit::new(""),
-            new_profile: NewProfileRow::Closed,
-            pending_focus: None,
+            new_profile: NewProfileRow::default(),
             abandoned_attempts: Vec::new(),
             show_issues: false,
             save_status: SaveStatus::Idle,
             config_caption,
             folders_caption: None,
             file_logging,
-            toasts: toasts::Toasts::default(),
-            details: None,
-            waited: None,
+            notices: Notices::default(),
+            quit: QuitWatch::default(),
             read: ReadState::default(),
             archive: ArchiveState::default(),
             send,
-            window_closed: false,
-            closed_at: None,
             next_attempt: 1,
-            quit_requested: false,
         }
     }
 
@@ -447,7 +419,7 @@ impl AppState {
             changed: true,
             ..Outcome::default()
         };
-        let toasts_before = self.toast_mark();
+        let toasts_before = self.notices.mark();
         match input {
             Input::SectionPicked(section) => self.section = section,
             Input::OpenSheet(purpose) => self.open_sheet(purpose, &mut out),
@@ -457,10 +429,15 @@ impl AppState {
             Input::SavePressed => self.save_pressed(&mut out),
             Input::ConfigSaved(result) => self.config_saved(result, &mut out),
             Input::DataFolderPicked(folder) => self.data_folder_picked(folder, &mut out),
-            Input::Toast(input) => self.toast_input(input, &mut out),
-            Input::ShowDetails { title, text, toast } => self.show_details(title, &text, toast),
-            Input::CloseDetails => self.close_details(&mut out),
-            Input::DetailsCopied(now) => self.details_copied(now, &mut out),
+            Input::Toast(input) => {
+                out.changed = self.notices.toast_input(input, self.quit.window_closed());
+            }
+            Input::ShowDetails { title, text, toast } => {
+                self.pill_open = false;
+                self.notices.show_details(title, &text, toast);
+            }
+            Input::CloseDetails => out.changed = self.notices.close_details(),
+            Input::DetailsCopied(now) => out.changed = self.notices.details_copied(now),
             Input::WindowClosed(at) => self.window_closed(at, &mut out),
             Input::ForceQuit => self.force_quit(&mut out),
             Input::Tick(now) => self.tick(now, &mut out),
@@ -514,7 +491,7 @@ impl AppState {
                 return;
             }
         }
-        if self.profile_loading() {
+        if self.profiles.loading() {
             debug!("Connect ignored: a profile is loading");
             out.changed = false;
             return;
@@ -584,7 +561,7 @@ impl AppState {
         if let Some(text) = archive.bulk_failure {
             self.failure_toast(Section::Export, text);
         }
-        if archive.run_failed && self.window_closed {
+        if archive.run_failed && self.quit.window_closed() {
             info!("a bulk export failed with the window closed; reopening it");
             self.reopen(out);
         }
@@ -623,7 +600,7 @@ impl AppState {
             out.changed = false;
             return;
         }
-        if self.profile_loading() {
+        if self.profiles.loading() {
             debug!("Save config ignored: a profile is loading");
             out.changed = false;
             return;
@@ -758,12 +735,12 @@ impl AppState {
             out.changed = false;
             return;
         }
-        if self.profile_loading() {
+        if self.profiles.loading() {
             debug!("data folder change ignored: a profile is loading");
             out.changed = false;
             return;
         }
-        self.form.data_folder = profiles::data_folder_text(self.home(), &folder);
+        self.form.data_folder = data_folder_text(self.home(), &folder);
         self.folders_caption = None;
         match &self.save_status {
             SaveStatus::Failed(_) => self.save_status = SaveStatus::Idle,
@@ -815,12 +792,10 @@ impl AppState {
     }
 
     fn window_closed(&mut self, at: DateTime<Utc>, out: &mut Outcome) {
-        self.window_closed = true;
-        self.closed_at = Some(at);
-        self.waited = None;
+        self.quit.close(at);
         self.close_sheet();
-        self.details = None;
-        self.fold_toasts();
+        self.notices.close_details();
+        self.notices.fold_toasts();
         self.archive.window_closed();
         self.send.request_cancel(CancelReason::WindowClosed);
         match std::mem::take(&mut self.connection) {
@@ -852,8 +827,8 @@ impl AppState {
     }
 
     fn tick(&mut self, now: DateTime<Utc>, out: &mut Outcome) {
-        out.changed = self.tick_toasts();
-        out.changed |= self.tick_details(now);
+        out.changed = self.notices.tick_toasts();
+        out.changed |= self.notices.tick_details(now);
         let connected = match self.connection {
             ConnectionState::Connected { .. } => true,
             ConnectionState::Disconnected
@@ -967,7 +942,7 @@ impl AppState {
         text: String,
         out: &mut Outcome,
     ) {
-        self.read.log(at, kind, partition, text, self.pill_open);
+        self.read.log.log(at, kind, partition, text, self.pill_open);
         out.changed = true;
     }
 
@@ -1036,7 +1011,7 @@ impl AppState {
                     text: text.clone(),
                 });
                 self.failure_toast(Section::Read, text);
-                if self.window_closed {
+                if self.quit.window_closed() {
                     self.reopen(out);
                 }
             }
@@ -1060,14 +1035,13 @@ impl AppState {
     }
 
     fn reopen(&mut self, out: &mut Outcome) {
-        self.window_closed = false;
-        self.closed_at = None;
+        self.quit.reopened();
         out.effects.push(Effect::ReopenWindow);
     }
 
     /// Whether the window is closed (the app keeps running for a session's at-end pass).
     pub fn window_is_closed(&self) -> bool {
-        self.window_closed
+        self.quit.window_closed()
     }
 }
 

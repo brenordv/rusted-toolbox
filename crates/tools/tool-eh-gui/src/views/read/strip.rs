@@ -1,11 +1,12 @@
 //! The stats strip: the session's counts and rates, refreshed once a second.
 
-use crate::design::parts::{self, Metric};
-use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::read::ShownStats;
 use crate::state::AppState;
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use common_capture::stats::StatsSnapshot;
+use common_gui_rune::metrics::{count, elapsed, last_message, rate};
+use common_gui_rune::parts::{self, Metric};
+use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use common_utils::string_utils::format_thousands;
 use rune::{El, row};
 use rune_kit::{Kit, Placement, Popover};
@@ -119,65 +120,6 @@ fn partition_line(received: u64, last: Option<DateTime<Utc>>) -> String {
     match last {
         Some(at) => format!("{received} · last {}", at.format("%H:%M:%S UTC")),
         None => format!("{received} · nothing yet"),
-    }
-}
-
-fn count(value: u64) -> Metric {
-    Metric {
-        text: format_thousands(value),
-        number: value as f64,
-        warning: false,
-    }
-}
-
-/// `312/s`, with one decimal under 10.
-pub(crate) fn rate(per_second: f64) -> Metric {
-    let text = if per_second < 10.0 {
-        format!("{per_second:.1}/s")
-    } else {
-        format!("{}/s", format_thousands(per_second.round() as u64))
-    };
-    Metric {
-        text,
-        number: per_second,
-        warning: false,
-    }
-}
-
-/// How long ago the last message arrived, as of the tick at `now`: warning-colored while the
-/// hub is quiet.
-pub(crate) fn last_message(at: Option<DateTime<Utc>>, now: DateTime<Utc>, quiet: bool) -> Metric {
-    let Some(at) = at else {
-        return Metric {
-            text: "None yet".to_owned(),
-            number: 0.0,
-            warning: quiet,
-        };
-    };
-    let ago = (now - at).max(TimeDelta::zero());
-    Metric {
-        text: format!("{} ago", short_duration(ago.num_seconds())),
-        number: ago.num_seconds() as f64,
-        warning: quiet,
-    }
-}
-
-fn elapsed(elapsed: std::time::Duration) -> Metric {
-    let seconds = i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX);
-    Metric {
-        text: short_duration(seconds),
-        number: seconds as f64,
-        warning: false,
-    }
-}
-
-/// `45s`, `2m 14s`, `3h 05m`.
-pub(crate) fn short_duration(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    match (seconds / 3_600, (seconds % 3_600) / 60, seconds % 60) {
-        (0, 0, s) => format!("{s}s"),
-        (0, m, s) => format!("{m}m {s:02}s"),
-        (h, m, _) => format!("{h}h {m:02}m"),
     }
 }
 

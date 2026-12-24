@@ -1,11 +1,13 @@
 use super::*;
 use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{messages as archive_messages, page as archive_page};
-use crate::bridge::test_support::detached_session;
 use crate::form::SecretSource;
 use crate::read::inspector::ExportPhase;
+use chrono::TimeDelta;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use eh_core::engine::{EngineCommand, PartitionEnd};
 use eh_core::models::MessageKey;
 use std::collections::BTreeMap;
@@ -1376,8 +1378,8 @@ fn partition_errors_and_ends_go_to_the_session_log() {
     ));
 
     assert!(out.changed);
-    assert_eq!(f.state.read.session_log.len(), 2);
-    assert_eq!(f.state.read.session_log_unseen, 1);
+    assert_eq!(f.state.read.log.lines().len(), 2);
+    assert_eq!(f.state.read.log.unseen(), 1);
 }
 
 #[test]
@@ -1875,7 +1877,7 @@ fn a_tick_ends_export_section_feedback() {
         },
     ));
 
-    let tick = f.apply(Input::Tick(now + crate::read::inspector::FEEDBACK_FOR));
+    let tick = f.apply(Input::Tick(now + common_gui_rune::notices::FEEDBACK_FOR));
 
     assert!(tick.changed);
     assert!(f.state.archive.inspector.feedback.is_none());

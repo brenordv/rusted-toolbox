@@ -1,11 +1,11 @@
 //! The Template switch's parts of the Send section: the switch and its placeholder list in the
 //! body's caption row, and the sample block under the editor.
 
-use crate::design::parts::{self, LabelSide};
-use crate::design::tokens::{SPACE_MD, SPACE_SM, SPACE_XS, TYPE_CAPTION, TYPE_MONO};
 use crate::read::rows::{display_line, sentence};
 use crate::send::template::{TemplateState, shown_sample};
 use crate::state::AppState;
+use common_gui_rune::parts::{self, LabelSide};
+use common_gui_rune::tokens::{SPACE_MD, SPACE_SM, SPACE_XS, TYPE_CAPTION, TYPE_MONO};
 use common_mock_data::template::{OPTIONS_HELP, placeholder_groups};
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement, Popover, ScrollBar, popover};

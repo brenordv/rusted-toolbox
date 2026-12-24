@@ -2,10 +2,10 @@
 
 use crate::app::dispatch;
 use crate::archive::ArchiveInput;
-use crate::design::parts;
-use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::state::{AppState, Input, ListSection};
 use crate::views::rules_form;
+use common_gui_rune::parts;
+use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use rune::{El, col, row};
 use rune_kit::{Button, ButtonVariant, Kit};
 

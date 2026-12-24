@@ -35,14 +35,14 @@ mod toast_tests;
 mod worst_cases;
 
 use crate::bridge::UiDelivery;
-use crate::bridge::test_support::detached_session;
 use crate::read::ReadInput;
 use crate::read::search::{RebuildRequest, Rebuilt};
-use crate::services::apply_input;
 use crate::state::{AppState, Input};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
 use common_capture::stats::StatsSnapshot;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::runtime::ShellApp;
 pub use common_gui_rune::test_harness::{
     FRAME, SETTLE_FRAMES, a11y_node, a11y_nodes, command, command_mods, element, focus_is_inside,
     focused_key, has_key, has_text, label_of, press, press_key, rect, settle, text_visible,
@@ -60,7 +60,7 @@ use tokio::sync::mpsc;
 
 /// A runtime over `state` at the default window size, settled.
 pub fn runtime(state: AppState) -> Runtime<AppState> {
-    runtime_at(state, crate::design::tokens::WINDOW_SIZE)
+    runtime_at(state, common_gui_rune::tokens::WORKSPACE_SIZE)
 }
 
 /// A runtime over `state` at `size`, settled.
@@ -328,7 +328,7 @@ impl Harness {
     /// What a background task posts: applied, its motion and effects run, then a settle.
     pub fn deliver(&mut self, input: Input) {
         self.rt
-            .update_if(move |state, tx| apply_input(state, tx, input));
+            .update_if(move |state, tx| state.apply_input(tx, input));
         self.settle();
     }
 
