@@ -236,7 +236,12 @@ fn write_archive(
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    warn!(dir = %base.display(), error = %error, "Skipping unreadable entry while building zip");
+                    warn!(
+                        dir = %base.display(),
+                        error = %error,
+                        cause = error.io_error().map(tracing::field::display),
+                        "Skipping unreadable entry while building zip"
+                    );
                     continue;
                 }
             };
