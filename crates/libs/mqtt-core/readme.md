@@ -1,7 +1,8 @@
 # mqtt-core
 
 UI-free MQTT capture and publishing: the broker target, the message model, the subscriber
-session, and the publisher. Nothing here prints, renders, or writes a file. The mqtt tool uses
+session, and the publisher. The lib also holds what the mqtt tool keeps on disk: the message
+archive, `config.json`, and the profiles. Nothing here prints or renders. The mqtt tool uses
 this lib: `mqtt` and `mqtt-gui`.
 
 | Module | Holds |
@@ -11,8 +12,15 @@ this lib: `mqtt` and `mqtt-gui`.
 | `link` | the seam between the lib and the MQTT client, and a scripted link for tests |
 | `session` | `Session`, its commands, its events, and the reconnect backoff |
 | `publisher` | `PublishPlan`, `publish`, and the progress and summary types |
+| `storage::archive` | the names of the mqtt files, `MQTT_ARCHIVE`, `open_archive`, and `ArchiveSink` |
+| `storage::layout` | `MqttLayout`, the layout of an exported message |
+| `storage::search` | `topic_matches` and `topic_predicate` |
+| `config` | `MqttConfig`, `load_config`, `save_config`, and the name of a stored password |
+| `profiles` | `MQTT_WORKSPACE` |
 
 The lib speaks MQTT 3.1.1 through `rumqttc`. TLS uses the TLS library of the operating system.
+The archive, the secrets file, the config file, and the profiles come from
+`common-capture-store`.
 
 ## Defaults
 
@@ -29,9 +37,11 @@ The lib speaks MQTT 3.1.1 through `rumqttc`. TLS uses the TLS library of the ope
 | Keep-alive | 30 seconds, fixed |
 | Largest payload | 16 MiB (16,777,216 bytes) |
 | Largest packet | the largest payload, a 65,535-byte topic, and 9 bytes of header |
+| Data folder | `.mqtt-data` |
 
-A front end applies the topic filter and QoS defaults. The lib applies the others in
-`BrokerTarget::resolve`.
+`MqttConfig::defaults` holds the host, the TLS setting, the topic filter and QoS of a read, and
+the data folder. A front end applies the QoS of a publication. `BrokerTarget::resolve` applies
+the others.
 
 ## Broker target
 
@@ -92,10 +102,161 @@ one. It returns a `PublishSummary` and never retries a lost connection.
 A maximum of 100 publications wait for a confirmation at one time. The run reports a stall
 after 30 seconds without a confirmation and fails after 2 minutes.
 
+## Archive
+
+`open_archive` opens the file `mqtt-archive.redb` in a data folder. `ArchiveSink` is the
+`MessageSink` that stores each message of a session in that archive.
+
+- The sink gives each message the next sequence number of the archive. The first message of a
+  new archive gets 1.
+- One write stores the message and the new last sequence. A failed write stores neither.
+- The archive keeps the last sequence, so a later run continues after it.
+- The key of a message is its topic and its sequence.
+- The archive records no broker for a message. One data folder can hold messages from two
+  brokers, and nothing shows which broker sent a message.
+- The sink refuses a message when the last sequence is damaged. The error text says that the
+  archive is damaged.
+- The sink also writes a file for each stored message when the disk-write mode asks for it. Call
+  `ArchiveSink::finish` at the end of a run to write the files of the at-end mode.
+- Call `ArchiveSink::close` to release the archive file.
+
+The file names start with `mqtt-`, so mqtt and another capture tool can use one data folder.
+Each tool opens only its own files.
+
+### Exported messages
+
+`MqttLayout` is the layout of an exported message. Pass it to the export functions of the
+archive. `ArchiveSink` uses it for the disk-write files.
+
+| Field | Content |
+|---|---|
+| `sequence` | the sequence number |
+| `topic` | the topic, as received |
+| `received_at` | the receive time in UTC, with nanoseconds |
+| `qos` | 0, 1, or 2 |
+| `retain` | `true` or `false` |
+| `duplicate` | `true` or `false` |
+| `payload_bytes` | the length of the payload in bytes |
+| `raw_payload` | the payload as base64 when the payload was not valid UTF-8, and no value for other payloads |
+| `message_content` | the body as text |
+
+- A csv or json file with metadata holds these fields in this order.
+- A text file with metadata holds the same data as labeled lines, then the body.
+- A file without metadata holds the body and no other field.
+- The body of a payload that was not valid UTF-8 has the character U+FFFD in place of each
+  invalid byte. Export with metadata to keep the exact bytes of a binary payload.
+- A file name holds the time and the sequence. The topic never becomes a part of a file name.
+
+### Search by topic
+
+`topic_predicate` makes a search condition from a `TopicFilter`. Pass it to the `search` or
+`export` function of the archive, together with the text and time filters.
+
+`topic_matches` compares a topic with a topic filter one level at a time:
+
+- `+` matches exactly one level. An empty level is a level.
+- `#` matches all the remaining levels, and also no level. Thus `sensors/#` matches `sensors`.
+- A topic that starts with `$` does not match a filter that starts with `+` or `#`.
+
+## Config file
+
+`load_config` and `save_config` read and write the `config.json` of a profile. The lib has no
+function that reads a `config.json` from a different folder.
+
+```json
+{
+  "tool": "mqtt",
+  "schema_version": 1,
+  "target": {
+    "host": "broker.example",
+    "port": null,
+    "tls": "system-roots",
+    "auth": { "username": "sensors", "stored": "local-db" }
+  },
+  "read": {
+    "topics": ["#"],
+    "qos": 0,
+    "filters": { "time": null, "text": null }
+  },
+  "storage": {
+    "base_data_folder": ".mqtt-data",
+    "disk_write": { "mode": "off", "received_msg_path": "inbound", "content_only": false },
+    "export": {
+      "format": "txt",
+      "include_metadata": true,
+      "condense_output": false,
+      "use_local_time": false,
+      "export_folder": "exports",
+      "skip_already_exported": true
+    }
+  }
+}
+```
+
+- `tool` must be `mqtt`. A file with a different value, or without one, belongs to a different
+  tool, and `load_config` returns `ConfigLoad::Foreign` for it.
+- `target.port` can be `null`. The port is then 1883, or 8883 with TLS.
+- `target.tls` is `"off"`, `"system-roots"`, or `{ "ca-file": { "path": "ca.pem" } }`.
+  `MqttConfig::target_input` puts a relative path in the profile folder.
+- `read.topics` holds one topic filter or more. Each topic filter gets the one `read.qos`.
+- The file must have `target`. Each field of `target` has a default. `read` and `storage` also
+  have defaults.
+- The file has no client id and no keep-alive. An unknown field makes the load fail.
+- `load_config` also checks each topic filter and the QoS. The error names the field, for
+  example `read.topics[1]`.
+- An error from `load_config` does not show a text value or an unknown field name from the
+  file. It can show a number or a boolean that has the wrong type.
+
+### Password
+
+The config file never holds the password. `auth.stored` accepts only `"local-db"`, which says
+that the secrets file of the data folder holds the password.
+
+- The secrets file is `mqtt-secrets.redb`. It is not encrypted. On Unix, only the owner can read
+  the file.
+- The name of a stored password is `password:<host>:<port>:<user name>`. The host is in
+  ASCII lowercase and the port is the port that a connection uses.
+- The example above stores its password as `password:broker.example:8883:sensors`.
+- A config with a different host, port, or user name finds no stored password.
+  `MqttConfig::target_input` then fails and asks for the password. The old password does not go
+  to the new broker.
+- A password that the caller gives for a run has priority over the stored password.
+- `save_config` stores a given password only when `auth.stored` is set. It writes the password
+  before the config file.
+- `save_config` then removes each secret that the saved config does not use.
+- `save_config` refuses a password without a user name, and a set `auth.stored` when no
+  password is given or stored. It also refuses an empty CA file path. A refused save writes
+  nothing.
+
+## Profiles
+
+`MQTT_WORKSPACE` describes the folder that holds the profiles of mqtt. Pass it to
+`Workspace::locate` of `common-capture-store`.
+
+- The default folder is `.rusted-toolbox/mqtt/profiles` in the home folder of the user.
+- The variable `MQTT_WORKSPACE` sets a different folder. Its value must be an absolute path.
+
+A profile folder has this content:
+
+```
+<workspace>/
+  home-broker/
+    config.json
+    .mqtt-data/
+      mqtt-archive.redb
+      mqtt-secrets.redb
+```
+
 ## Security notes
 
 - The `Debug` text of a target, a session configuration, a message, and a publish plan holds no
   password, user name, topic, or body.
+- The `Debug` text of an `MqttConfig` holds the user name and the topic filters. It holds no
+  password. The `Debug` text of `SensitiveValues` shows only the source of the password.
+- The log lines of `load_config`, `save_config`, and `MqttConfig::target_input` hold the path of
+  the config file and labels. They hold no user name.
+- Another local account that reads the secrets file or replaces the archive is outside the
+  threat model.
 - A log line holds counts, the host, and labels. A user name or a topic appears only at
   `trace`. A payload and a password never appear.
 - Topics and payloads come from any client that publishes on the broker. The lib stores and

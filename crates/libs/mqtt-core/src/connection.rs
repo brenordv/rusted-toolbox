@@ -94,6 +94,18 @@ pub enum TlsChoice {
     CaFile(PathBuf),
 }
 
+impl TlsChoice {
+    /// The label of the [`TlsMode`] this choice resolves to: "off", "system roots", or
+    /// "custom CA".
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::SystemRoots => "system roots",
+            Self::CaFile(_) => "custom CA",
+        }
+    }
+}
+
 /// A user name with an optional password. `Debug` shows that a user name is set and whether a
 /// password is, never either value: a user name can be a token.
 #[derive(Clone)]
@@ -284,11 +296,7 @@ impl BrokerTarget {
 
     /// "anonymous", "user name", or "user name and password", for log fields and headers.
     pub fn auth_label(&self) -> &'static str {
-        match &self.credentials {
-            None => "anonymous",
-            Some(credentials) if credentials.password.is_some() => "user name and password",
-            Some(_) => "user name",
-        }
+        auth_label(self.credentials.is_some(), self.has_password())
     }
 
     /// "host:port", for notices and headers. The text is not escaped.
@@ -326,6 +334,16 @@ impl BrokerTarget {
             }
         });
         options
+    }
+}
+
+/// "anonymous", "user name", or "user name and password": how a connection signs in, for log
+/// fields and headers.
+pub(crate) fn auth_label(has_username: bool, has_password: bool) -> &'static str {
+    match (has_username, has_password) {
+        (false, _) => "anonymous",
+        (true, true) => "user name and password",
+        (true, false) => "user name",
     }
 }
 

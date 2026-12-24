@@ -1,11 +1,20 @@
 //! No log record holds a payload, a body, or a password, and none at `info` or above holds a
-//! topic or a user name. The capture is the process-wide subscriber at `trace`, which also
+//! topic or a user name: not from a session, a publish run, the archive, an export, or a config
+//! save. The capture is the process-wide subscriber at `trace`, which also
 //! receives what rumqttc writes through the `log` crate, so these tests have a binary of their
 //! own.
 
 use common_capture::filters::CaptureFilters;
 use common_capture::pacing::Pacing;
+use common_capture_store::config_file::{ConfigLoad, StoredSecret};
+use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportFormat, ExportOptions};
+use common_capture_store::search::SearchQuery;
+use common_capture_store::secret_store::SecretsStore;
+use common_capture_store::workspace::{ConfigHome, ProfileName, Workspace};
 use common_utils::string_utils::SecretString;
+use mqtt_core::config::{
+    AuthConfig, MqttConfig, PasswordSource, SensitiveValues, TargetConfig, load_config, save_config,
+};
 use mqtt_core::connection::{BrokerTarget, Qos, TargetInput, Topic, TopicFilter};
 use mqtt_core::link::scripted::{ScriptedLink, Step};
 use mqtt_core::link::{IncomingPublish, LinkEvent};
@@ -14,6 +23,8 @@ use mqtt_core::publisher::{PublishBody, PublishEnd, PublishPlan, publish_with};
 use mqtt_core::session::{
     MessageSink, Session, SessionCommand, SessionConfig, SessionEnd, SessionEvent, ViewDelivery,
 };
+use mqtt_core::storage::archive::{ArchiveSink, MQTT_TOOL, open_archive};
+use mqtt_core::storage::layout::MqttLayout;
 use std::io::{self, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -192,6 +203,104 @@ async fn a_scripted_session_and_a_publish_run_leak_nothing() {
         "Session ended",
         "Publish run starting",
         "Publish run ended",
+    ] {
+        assert!(
+            lines.iter().any(|line| line.contains(expected)),
+            "no line holds {expected:?}"
+        );
+    }
+    assert_no_leak(&lines);
+}
+
+#[tokio::test]
+async fn the_archive_an_export_and_a_config_save_leak_nothing() {
+    let captured = capture();
+    let root = tempfile::tempdir().unwrap();
+    let profile = Workspace::at(root.path().join("profiles"))
+        .new_profile(&ProfileName::parse("leak-guard").unwrap())
+        .await
+        .unwrap();
+    let mut saved = MqttConfig::new(TargetConfig {
+        auth: AuthConfig {
+            username: Some(USERNAME.to_owned()),
+            stored: Some(StoredSecret::LocalDb),
+        },
+        ..TargetConfig::default()
+    });
+    saved.read.topics = vec!["sentinel-topic-42de/#".to_owned()];
+    let paths = ConfigHome::Profile(profile.clone()).data_paths(&saved.storage.base_data_folder);
+    let secrets = SecretsStore::open(&paths, &MQTT_TOOL).unwrap();
+    let password = SensitiveValues {
+        password: Some((
+            SecretString::from(PASSWORD.to_owned()),
+            PasswordSource::Flag,
+        )),
+    };
+
+    save_config(&profile, &saved, &secrets, &password).unwrap();
+    let ConfigLoad::Loaded(loaded) = load_config(&profile).await.unwrap() else {
+        panic!("expected a loaded config");
+    };
+    let input = loaded
+        .target_input(
+            Some(&profile),
+            &SensitiveValues::default(),
+            Some(&secrets),
+            None,
+        )
+        .unwrap();
+
+    let archive = open_archive(&paths).unwrap();
+    let sink = ArchiveSink::new(
+        archive.clone(),
+        DiskWriteConfig {
+            mode: DiskWriteMode::Immediate,
+            inbound_dir: root.path().join("inbound"),
+            content_only: false,
+        },
+        CaptureFilters::default(),
+    );
+    let publish = IncomingPublish {
+        topic: TOPIC.to_owned(),
+        qos: Qos::AtMostOnce,
+        retain: false,
+        dup: false,
+        payload: PAYLOAD.as_bytes().to_vec(),
+    };
+    let stored = sink
+        .store(ReceivedMessage::from_publish(publish, chrono::Utc::now()))
+        .await
+        .unwrap();
+    let options = ExportOptions {
+        format: ExportFormat::Json,
+        include_metadata: true,
+        condense_output: false,
+        use_local_time: false,
+        export_folder: root.path().join("exports"),
+        skip_already_exported: false,
+    };
+    let exported = archive
+        .export(
+            &SearchQuery::default(),
+            &|_| true,
+            &options,
+            &MqttLayout,
+            |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+
+    assert_eq!(
+        input.password.as_ref().map(SecretString::expose),
+        Some(PASSWORD)
+    );
+    assert_eq!(stored.body, PAYLOAD);
+    assert_eq!(exported.exported, 1);
+    let lines = captured.lines();
+    for expected in [
+        "Saved config.json",
+        "Loaded config.json",
+        "Resolved the broker target",
     ] {
         assert!(
             lines.iter().any(|line| line.contains(expected)),
