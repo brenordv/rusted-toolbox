@@ -3,7 +3,7 @@
 use crate::store::MessageStore;
 use crate::store::schema::{BY_TIME, MESSAGES, NO_ENQUEUED_TIME, decode_message};
 use anyhow::Context;
-use eh_core::filters::CaptureFilters;
+use common_capture::filters::CaptureFilters;
 use eh_core::models::CapturedMessage;
 use redb::ReadableTable;
 use std::num::NonZeroUsize;
@@ -139,9 +139,9 @@ mod tests {
     use crate::paths::DataPaths;
     use crate::store::schema::test_messages::{checkpoint_for, instant, message};
     use chrono::{DateTime, Duration, Utc};
+    use common_capture::filters::{TextFilter, TimeFilter};
     use eh_core::connection::EventHubIdentity;
     use eh_core::engine::MessageSink;
-    use eh_core::filters::{TextFilter, TimeFilter};
     use rstest::rstest;
 
     async fn archive_with(messages: &[CapturedMessage]) -> (tempfile::TempDir, MessageStore) {

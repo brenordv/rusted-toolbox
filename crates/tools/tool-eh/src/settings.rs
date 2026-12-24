@@ -10,13 +10,12 @@ use crate::progress::{display, target_label};
 use crate::send_cli::{ArgText, SendArgs};
 use anyhow::{Context, Result, bail};
 use common_azure::auth::AuthMethod;
+use common_capture::filters::{CaptureFilters, TextFilter, TimeFilter};
+use common_capture::pacing::Pacing;
 use common_mock_data::template::Template;
 use common_utils::string_utils::{SecretString, non_blank};
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};
-use eh_core::filters::{CaptureFilters, TextFilter, TimeFilter};
-use eh_core::producer::{
-    OutgoingEvent, Pacing, Routing, SendPlan, insert_property, parse_property,
-};
+use eh_core::producer::{OutgoingEvent, Routing, SendPlan, insert_property, parse_property};
 use eh_persistence::config::{
     AuthMethodConfig, CaptureConfig, CredentialKindConfig, DiskWriteSettings, ExportSettings,
     SensitiveValues, StorageConfig, StoredSecret, TargetConfig, ToolConfig,

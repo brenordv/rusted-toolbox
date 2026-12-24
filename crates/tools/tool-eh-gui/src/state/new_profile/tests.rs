@@ -12,9 +12,9 @@ use crate::test_harness::builders::{
     profile_home, ready, state, test_workspace, with_profiles,
 };
 use chrono::Utc;
-use eh_core::filters::{CaptureFilters, TextFilter};
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::pacing::Pacing;
 use eh_core::models::MessageKey;
-use eh_core::producer::Pacing;
 use eh_persistence::config::{
     AuthMethodConfig, ConfigLoad, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
 };

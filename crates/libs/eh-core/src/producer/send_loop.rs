@@ -2,8 +2,8 @@
 //! every way a run can stop into a [`SendSummary`].
 
 use super::{OutgoingEvent, PublishBatch, Publisher, SendEnd, SendPlan, SendProgress, SendSummary};
-use crate::cancel::flag_set;
 use anyhow::Context;
+use common_capture::cancel::flag_set;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;

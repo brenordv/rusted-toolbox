@@ -3,12 +3,10 @@
 
 use super::template::TemplateState;
 use crate::read::rows::display_line;
+use common_capture::pacing::{MAX_SEND_COUNT, MAX_SEND_INTERVAL_MS, Pacing};
 use common_mock_data::template::Template;
 use common_utils::string_utils::{format_thousands, non_blank};
-use eh_core::producer::{
-    MAX_SEND_COUNT, MAX_SEND_INTERVAL_MS, OutgoingEvent, Pacing, Routing, SendPlan,
-    insert_property, parse_property,
-};
+use eh_core::producer::{OutgoingEvent, Routing, SendPlan, insert_property, parse_property};
 use rune::TextEdit;
 use std::collections::BTreeMap;
 use std::sync::Arc;

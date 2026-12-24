@@ -102,7 +102,7 @@ async fn a_saved_config_loads_back_equal() {
     let mut config = connection_string_config();
     config.capture.filters = CaptureFilters {
         time: None,
-        text: Some(eh_core::filters::TextFilter::regex("order-\\d+").unwrap()),
+        text: Some(common_capture::filters::TextFilter::regex("order-\\d+").unwrap()),
     };
     config.storage.disk_write.mode = DiskWriteMode::AtEnd;
 

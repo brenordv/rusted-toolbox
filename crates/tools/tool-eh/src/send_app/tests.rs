@@ -1,5 +1,6 @@
 use super::*;
-use eh_core::producer::{Pacing, Routing};
+use common_capture::pacing::Pacing;
+use eh_core::producer::Routing;
 use std::sync::Arc;
 
 fn renderer() -> Renderer<Vec<u8>, Vec<u8>> {

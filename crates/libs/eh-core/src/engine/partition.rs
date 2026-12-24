@@ -6,9 +6,7 @@ use crate::engine::start::{
     ensure_resumable, initial_high_water, to_start_position, window_before_checkpoint,
 };
 use crate::engine::{Checkpoint, EngineEvent, MessageSink, PartitionEnd, SkipReason, send_control};
-use crate::filters::CaptureFilters;
 use crate::models::{CapturedMessage, captured_from, system_time_to_utc};
-use crate::stats::StatsTracker;
 use anyhow::Context;
 use azure_messaging_eventhubs::error::ErrorKind;
 use azure_messaging_eventhubs::models::ReceivedEventData;
@@ -16,6 +14,8 @@ use azure_messaging_eventhubs::{
     ConsumerClient, EventHubsError, EventReceiver, OpenReceiverOptions,
 };
 use chrono::Utc;
+use common_capture::filters::CaptureFilters;
+use common_capture::stats::StatsTracker;
 use futures_util::{Stream, StreamExt};
 use std::error::Error;
 use std::future::Future;
@@ -439,14 +439,14 @@ fn stream_error(error: EventHubsError, partition_id: &str) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::StoreOutcome;
     use crate::engine::start::StartChoice;
-    use crate::filters::{TextFilter, TimeFilter};
     use crate::models::MessageKey;
     use crate::models::test_events::{annotations, event};
     use azure_core_amqp::AmqpMessage;
     use azure_core_amqp::message::AmqpMessageBody;
     use chrono::{DateTime, Duration};
+    use common_capture::filters::{TextFilter, TimeFilter};
+    use common_capture::record::StoreOutcome;
     use futures_util::stream;
     use std::collections::HashSet;
     use std::sync::Mutex;
