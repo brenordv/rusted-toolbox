@@ -404,7 +404,8 @@ impl ToolConfigFile for MqttConfig {
 /// # Errors
 /// Fails when the file cannot be read, when it is marked as mqtt's but is not a valid config or
 /// has another schema version, and when a topic filter or the QoS breaks its rule. The text
-/// names the field, and never a value from the file.
+/// names the field. It shows no text value and no unknown name from the file; a number or a
+/// boolean can show.
 pub async fn load_config(profile: &Profile) -> anyhow::Result<ConfigLoad<MqttConfig>> {
     let loaded = read_config::<MqttConfig>(profile.dir()).await?;
     match &loaded {

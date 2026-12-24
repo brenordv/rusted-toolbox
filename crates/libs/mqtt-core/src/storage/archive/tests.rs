@@ -251,6 +251,22 @@ async fn a_refused_store_leaves_the_other_writes_of_its_batch_applied() {
 }
 
 #[tokio::test]
+async fn a_last_sequence_below_zero_refuses_the_store() {
+    let fixture = Fixture::new();
+    fixture.set_last_sequence("-3").await;
+
+    let error = fixture.sink.store(received("t", "x", 1)).await.unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "The mqtt archive's last sequence is below zero; the archive is damaged"
+    );
+    assert!(fixture.stored_sequences().is_empty());
+    assert_eq!(fixture.last_sequence().as_deref(), Some("-3"));
+    assert_eq!(fixture.archive().write_failure(), None);
+}
+
+#[tokio::test]
 async fn a_last_sequence_at_the_largest_number_refuses_the_store() {
     let fixture = Fixture::new();
     fixture.set_last_sequence("9223372036854775807").await;

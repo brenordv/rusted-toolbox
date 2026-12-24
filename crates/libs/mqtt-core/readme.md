@@ -205,7 +205,7 @@ function that reads a `config.json` from a different folder.
 - `load_config` also checks each topic filter and the QoS. The error names the field, for
   example `read.topics[1]`.
 - An error from `load_config` does not show a text value or an unknown field name from the
-  file. It can show a number or a boolean that has the wrong type.
+  file. It can show a number or a boolean that has the wrong type or that is out of range.
 
 ### Password
 

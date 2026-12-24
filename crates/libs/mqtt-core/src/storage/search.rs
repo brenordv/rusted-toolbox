@@ -55,6 +55,7 @@ mod tests {
     use rstest::rstest;
 
     #[rstest]
+    #[case::a_dollar_sign_after_the_first_level_is_plain("a/$b", "#", true)]
     #[case::plus_fills_one_level("sensors/kitchen/temp", "sensors/+/temp", true)]
     #[case::plus_is_not_two_levels("sensors/a/b/temp", "sensors/+/temp", false)]
     #[case::hash_matches_the_parent("sensors", "sensors/#", true)]

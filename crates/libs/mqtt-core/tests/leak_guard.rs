@@ -227,7 +227,7 @@ async fn the_archive_an_export_and_a_config_save_leak_nothing() {
         },
         ..TargetConfig::default()
     });
-    saved.read.topics = vec!["sentinel-topic-42de/#".to_owned()];
+    saved.read.topics = vec![format!("{TOPIC}/#")];
     let paths = ConfigHome::Profile(profile.clone()).data_paths(&saved.storage.base_data_folder);
     let secrets = SecretsStore::open(&paths, &MQTT_TOOL).unwrap();
     let password = SensitiveValues {

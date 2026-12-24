@@ -119,7 +119,7 @@ impl MessageSink for ArchiveSink {
 /// counter. This is the only place a sequence is chosen and the only writer of
 /// [`LAST_SEQUENCE_KEY`].
 ///
-/// A counter that is not a number, a counter that cannot grow, and a message already stored at
+/// A counter that is not a number, a counter below zero, a counter that cannot grow, and a message already stored at
 /// the next sequence are refusals, decided before the first write: only this request fails.
 ///
 /// # Errors
@@ -131,7 +131,12 @@ fn store_numbered(
     let last = match txn.meta(LAST_SEQUENCE_KEY)? {
         None => 0,
         Some(stored) => match stored.parse::<i64>() {
-            Ok(last) => last,
+            Ok(last) if last >= 0 => last,
+            Ok(_) => {
+                return Ok(Applied::Refused(anyhow!(
+                    "The mqtt archive's last sequence is below zero; the archive is damaged"
+                )));
+            }
             Err(_) => {
                 return Ok(Applied::Refused(anyhow!(
                     "The mqtt archive's last sequence is not a number; the archive is damaged"
