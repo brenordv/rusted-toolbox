@@ -39,7 +39,7 @@ ignore = [
     # serializes or deserializes. Lift all three with the serde_json pin.
     { id = "RUSTSEC-2026-0649", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs the raw_value feature, which is off" },
     { id = "RUSTSEC-2026-0650", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs the raw_value feature, which is off" },
-    { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs a map with bool keys, and the workspace has none" },
+    { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs a map with bool keys, and no member has one" },
 ]
 
 # Every crate comes from crates.io except Rune (the UI framework of the workspace's windowed tools), which is
