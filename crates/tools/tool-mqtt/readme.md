@@ -21,10 +21,10 @@ of the run. The header never shows the password or the message.
 
 ## Demo
 
-![mqtt reading three temperature readings, publishing a message the broker confirms, and exporting the archive](.demo/mqtt.gif)
+![A terminal recording of mqtt 2.x](.demo/mqtt.gif)
 
-The demo runs against a local mosquitto broker. While `mqtt read` runs, a hidden background job
-publishes the three readings with `mqtt publish`.
+This recording shows mqtt 2.x. The commands of this version are different. The script for a new
+recording is `.demo/mqtt.tape`. It needs a local mosquitto broker.
 
 ## Connecting
 
@@ -225,7 +225,8 @@ mqtt profile list
 ```
 
 `--save-config` needs `--profile NAME`. It saves the settings of the run to the profile, creates
-the profile if necessary, and then continues with the run. The profile holds the host, the port,
+the profile if necessary, and then continues with the run. mqtt checks the connection values and
+reads the CA file before it saves, so a run that fails there saves nothing. The profile holds the host, the port,
 the TLS setting, the user name, the topic filters, the QoS of `read`, the text filter, and the
 storage settings.
 
@@ -407,29 +408,68 @@ That line shows a broker problem.
 
 ## Live checks (manual, against a local mosquitto)
 
-The test suite needs no broker. Four tests that need one are ignored by default. To run them,
-start a broker that accepts anonymous clients on `localhost:1883`, then run:
+The test suite needs no broker. Four tests that need one are ignored by default. To run them:
 
-```bash
-cargo test -p mqtt -- --ignored
-```
+1. Start a broker that accepts anonymous clients on `localhost:1883`.
+2. Run `cargo test -p mqtt -- --ignored`.
 
-`MQTT_TEST_BROKER=HOST:PORT` names another broker.
+`MQTT_TEST_BROKER=HOST:PORT` names another broker. Without a broker, a test fails after its
+time limit.
 
 Do these checks by hand before a release:
 
-1. Run `mqtt read -t 'demo/#'`, then publish to `demo/a` from a second terminal. Make sure the
-   line shows the topic, a tab, and the message.
-2. Run `mqtt read -t 'demo/#' | head -1` and publish one message. Make sure the read ends with
-   exit code 0.
-3. Publish with `-q 0`, `-q 1`, and `-q 2`. Make sure each summary shows every message as
-   confirmed.
-4. Publish with `--retain`, start a new read, and make sure the message arrives. Clear it with an
-   empty message and `--retain`.
-5. Stop the broker during a read. Make sure the notices show the lost connection and then the
-   reconnect, and that messages arrive again.
-6. Save a profile with a password, then run `mqtt read --profile NAME` without `MQTT_PASSWORD`.
-7. Connect with `--tls` and with `--ca-file` to a broker that has TLS.
+Output line:
+
+1. Run `mqtt read -t 'demo/#'`.
+2. In a second terminal, run `mqtt publish -t demo/a -m hello`.
+3. Make sure that the read shows the topic, a tab, and the message.
+
+Closed stdout:
+
+1. Run `mqtt read -t 'demo/#' | head -1`.
+2. In a second terminal, run `mqtt publish -t demo/a -m hello`.
+3. Make sure that the read ends with exit code 0.
+
+QoS:
+
+1. Run `mqtt publish -t demo/a -m hello -n 3 -q 0`.
+2. Make sure that the summary shows 3 confirmed messages.
+3. Do steps 1 and 2 again with `-q 1`.
+4. Do steps 1 and 2 again with `-q 2`.
+
+Retained message:
+
+1. Run `mqtt publish -t demo/kept -m kept --retain`.
+2. Run `mqtt read -t 'demo/#'`.
+3. Make sure that the read shows the message.
+4. Stop the read with Ctrl-C.
+5. Run `mqtt publish -t demo/kept -m '' --retain`.
+6. Run `mqtt read -t 'demo/#'` again.
+7. Make sure that the read shows no message.
+
+Reconnect:
+
+1. Run `mqtt read -t 'demo/#'`.
+2. Stop the broker.
+3. Make sure that a notice shows the lost connection.
+4. Start the broker.
+5. Make sure that a notice shows the reconnect.
+6. In a second terminal, run `mqtt publish -t demo/a -m hello`.
+7. Make sure that the read shows the message.
+
+Stored password, with a broker that requires a user name and a password:
+
+1. Set `MQTT_PASSWORD` to the password.
+2. Run `mqtt read --profile NAME --save-config -u USER`.
+3. Stop the read with Ctrl-C.
+4. Remove `MQTT_PASSWORD` from the environment.
+5. Run `mqtt read --profile NAME`.
+6. Make sure that the `Subscribed` notice shows.
+
+TLS, with a broker whose certificate a private CA signed:
+
+1. Run `mqtt read -H HOST --ca-file CA.pem`.
+2. Make sure that the `Subscribed` notice shows.
 
 ## Security notes
 

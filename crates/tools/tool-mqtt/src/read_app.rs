@@ -67,17 +67,59 @@ pub(crate) async fn run(job: ReadJob, shutdown: &AtomicBool) -> anyhow::Result<E
     let mut view = ReadView::new(&address, job.payload_only);
     let ended = read_loop(channels, session_run, shutdown, &mut renderer, &mut view).await;
 
-    let at_end = match disk_mode {
+    let at_end = write_message_files(&sink, disk_mode, shutdown).await;
+    let shown = Shown {
+        address: &address,
+        printed: view.printed,
+        disk_mode,
+    };
+    end_read(ended, at_end, sink, &shown, &mut renderer).await
+}
+
+/// Writes the message files of at-end mode (nothing to do in the other modes). `None` when a
+/// Ctrl-C interrupted the writes.
+///
+/// The read has ended when this runs, so in at-end mode it clears `shutdown` first: a Ctrl-C
+/// from here on is a new one, and it gives up on the message files.
+///
+/// # Errors
+/// Fails when the writes could not run.
+pub(crate) async fn write_message_files(
+    sink: &ArchiveSink,
+    disk_mode: DiskWriteMode,
+    shutdown: &AtomicBool,
+) -> anyhow::Result<Option<ExportOutcome>> {
+    match disk_mode {
         DiskWriteMode::Off | DiskWriteMode::Immediate => sink.finish(|_| {}).await.map(Some),
         DiskWriteMode::AtEnd => {
-            // The read has ended, so a Ctrl-C from here on is a new one, and it gives up on
-            // the message files.
             shutdown.store(false, Ordering::Relaxed);
             open_or_interrupt(sink.finish(|_| {}), shutdown).await
         }
-    };
+    }
+}
+
+/// What the end of a read needs for its summary.
+pub(crate) struct Shown<'a> {
+    /// The broker's `HOST:PORT`.
+    pub address: &'a str,
+    pub printed: Printed,
+    pub disk_mode: DiskWriteMode,
+}
+
+/// Ends a read: closes the archive, prints the summary of a session that ran, and maps the
+/// whole run to its exit. Interrupted at-end writes (`at_end` is `Ok(None)`) still hold the
+/// archive, so it is not closed then: a notice says so, and the process ends with them.
+///
+/// # Errors
+/// Fails as [`read_exit`] does.
+pub(crate) async fn end_read<O: Write, E: Write>(
+    ended: LoopEnd,
+    at_end: anyhow::Result<Option<ExportOutcome>>,
+    sink: ArchiveSink,
+    shown: &Shown<'_>,
+    renderer: &mut Renderer<O, E>,
+) -> anyhow::Result<Exit> {
     let closed = match &at_end {
-        // The interrupted writes still hold the archive; the process ends with them.
         Ok(None) => {
             renderer.notice(
                 "Interrupted while the message files were written; every message is in the \
@@ -89,12 +131,12 @@ pub(crate) async fn run(job: ReadJob, shutdown: &AtomicBool) -> anyhow::Result<E
     };
 
     if let Ok(summary) = &ended.session {
-        let written = match (disk_mode, &at_end) {
+        let written = match (shown.disk_mode, &at_end) {
             (DiskWriteMode::AtEnd, Ok(Some(outcome))) => Some(outcome),
             (DiskWriteMode::AtEnd, Ok(None) | Err(_))
             | (DiskWriteMode::Off | DiskWriteMode::Immediate, _) => None,
         };
-        for line in summary_lines(summary, &address, &view.printed, written) {
+        for line in summary_lines(summary, shown.address, &shown.printed, written) {
             renderer.notice(&line);
         }
     }
@@ -341,7 +383,7 @@ impl ReadView {
         renderer: &mut Renderer<O, E>,
     ) {
         if self.last_error.as_deref() == Some(error.as_str()) {
-            debug!(error = %error, "The connection error repeated");
+            debug!(error = %display(&error), "The connection error repeated");
             return;
         }
         let reason = display(&error);

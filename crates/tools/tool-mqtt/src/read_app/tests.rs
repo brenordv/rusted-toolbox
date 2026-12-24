@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 use tokio::sync::watch;
 
+mod ending;
 mod rendering;
 
 const ADDRESS: &str = "localhost:1883";

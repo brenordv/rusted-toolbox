@@ -33,6 +33,8 @@
   change.
 - `common-capture-cli`: a render error of a template dry run names the render with the unit word
   of the tool (`event 0` for `eh`, `message 0` for `mqtt`). The text of `eh` does not change.
+- `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
+  of `eh send` and of `mqtt publish` shows the new line.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

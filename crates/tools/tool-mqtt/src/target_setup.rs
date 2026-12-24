@@ -25,8 +25,10 @@ pub(crate) struct TargetSetup<'a> {
 }
 
 /// Builds the broker target, opening the secrets file only when the profile is saved or its
-/// stored password is needed, and saves the profile first when `save_config` is set. Prints
-/// the saved notice, and the notice for a password that would cross the network without TLS.
+/// stored password is needed. When `save_config` is set, it saves the profile once the target
+/// has resolved, so a value that breaks its rule or a CA file that cannot be read saves
+/// nothing. Prints the saved notice, and the notice for a password that would cross the
+/// network without TLS.
 ///
 /// # Errors
 /// Fails when `save_config` is set without a profile, when the secrets file cannot be opened
@@ -45,18 +47,18 @@ pub(crate) async fn prepare_target<O: Write, E: Write>(
         (true, Some(profile)) => Some(profile),
         (false, _) => None,
     };
-    let input = if save_to.is_none() && !config.needs_stored_secret(setup.given) {
-        config.target_input(profile, setup.given, None, client_id)?
+    let secrets = if save_to.is_some() || config.needs_stored_secret(setup.given) {
+        Some(SecretsStore::open(setup.paths, &MQTT_TOOL)?)
     } else {
-        let secrets = SecretsStore::open(setup.paths, &MQTT_TOOL)?;
-        if let Some(profile) = save_to {
-            save_config(profile, config, &secrets, setup.given)?;
-            renderer.notice(&saved_notice(config, setup.given, setup.paths, profile));
-        }
-        config.target_input(profile, setup.given, Some(&secrets), client_id)?
+        None
     };
-
+    let input = config.target_input(profile, setup.given, secrets.as_ref(), client_id)?;
     let target = BrokerTarget::resolve(input).await?;
+
+    if let Some((profile, secrets)) = save_to.zip(secrets.as_ref()) {
+        save_config(profile, config, secrets, setup.given)?;
+        renderer.notice(&saved_notice(config, setup.given, setup.paths, profile));
+    }
     if let Some(notice) = target.plain_password_notice() {
         renderer.notice(&format!(
             "{} Add --tls if the broker offers it.",

@@ -298,6 +298,36 @@ async fn a_ca_file_that_does_not_exist_fails_the_run() {
 }
 
 #[tokio::test]
+async fn saving_with_a_ca_file_that_does_not_exist_fails_and_saves_nothing() {
+    let fixture = Fixture::new();
+    let absent = fixture.folder.path().join("absent.crt");
+    let job = fixture
+        .read(&[
+            "mqtt",
+            "read",
+            "--profile",
+            "bench",
+            "--save-config",
+            "-u",
+            "ana",
+            "--password",
+            PASSWORD,
+            "--ca-file",
+            absent.to_str().unwrap(),
+        ])
+        .await;
+
+    let (target, stderr) = prepare(&job).await;
+
+    let error = format!("{:#}", target.unwrap_err());
+    assert!(error.starts_with("Cannot open the CA file"), "{error}");
+    assert!(!stderr.contains("Saved"), "{stderr}");
+    assert!(!job.home.dir().join("config.json").exists());
+    let secrets = SecretsStore::open(&job.paths, &MQTT_TOOL).unwrap();
+    assert!(secret_names(&secrets).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn the_saved_notice_escapes_the_profile_name() {
     let fixture = Fixture::new();
     let job = fixture

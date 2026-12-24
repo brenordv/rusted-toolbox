@@ -4,10 +4,13 @@
 
 use super::*;
 use std::io::{BufRead, BufReader, Lines};
-use std::process::{Child, ChildStderr, ChildStdout};
+use std::process::{Child, ChildStdout};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const NEEDS_BROKER: &str = "needs a broker at MQTT_TEST_BROKER (default localhost:1883)";
+/// How long a read may take to connect and subscribe.
+const SUBSCRIBE_DEADLINE: Duration = Duration::from_secs(15);
 /// How long a read may take to end once it was asked to.
 const EXIT_DEADLINE: Duration = Duration::from_secs(60);
 
@@ -39,7 +42,6 @@ fn publish(root: &Path, args: &[&str]) -> Output {
 struct Reading {
     child: Child,
     stdout: Lines<BufReader<ChildStdout>>,
-    _stderr: Lines<BufReader<ChildStderr>>,
 }
 
 impl Reading {
@@ -51,21 +53,34 @@ impl Reading {
             .spawn()
             .unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+        let stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+        // The thread reads stderr to its end, so the child never blocks on a full pipe.
+        let (lines, stderr_lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stderr.map_while(Result::ok) {
+                let _ = lines.send(line);
+            }
+        });
+        let deadline = Instant::now() + SUBSCRIBE_DEADLINE;
         loop {
-            let line = stderr
-                .next()
-                .expect("mqtt read ended before it subscribed")
-                .unwrap();
-            if line.contains("Subscribed: ") {
-                break;
+            let left = deadline.saturating_duration_since(Instant::now());
+            match stderr_lines.recv_timeout(left) {
+                Ok(line) if line.contains("Subscribed: ") => break,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    panic!(
+                        "mqtt read did not subscribe within {} s: {NEEDS_BROKER}",
+                        SUBSCRIBE_DEADLINE.as_secs()
+                    );
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("mqtt read ended before it subscribed: {NEEDS_BROKER}")
+                }
             }
         }
-        Self {
-            child,
-            stdout,
-            _stderr: stderr,
-        }
+        Self { child, stdout }
     }
 
     fn next_line(&mut self) -> String {
@@ -107,11 +122,7 @@ fn read_then_publish_round_trip() {
 fn read_exits_0_when_stdout_closes() {
     let root = tempfile::tempdir().unwrap();
     let prefix = unique_prefix();
-    let Reading {
-        mut child,
-        stdout,
-        _stderr,
-    } = Reading::start(root.path(), &format!("{prefix}/#"));
+    let Reading { mut child, stdout } = Reading::start(root.path(), &format!("{prefix}/#"));
 
     drop(stdout);
     let published = publish(root.path(), &["-t", &format!("{prefix}/a"), "-m", "hello"]);
