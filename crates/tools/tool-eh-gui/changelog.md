@@ -6,9 +6,12 @@
 - Internal: design parts, toasts, the details sheet, the bridge, the archive slot, the quit rule,
   and the profile models and views now come from common-gui-rune and common-gui-capture; nothing
   changes in the window.
-- Log lines from the bridge, the archive slot, the quit rule, and the profile picker now carry
-  `common_gui_capture::...` targets; a filter on `eh_gui` no longer matches them. The debug lines
-  from the toasts and the details sheet carry `common_gui_rune::notices` targets.
+- Log lines from the bridge, the archive slot, the runtime, the quit rule, the connect sheet, the
+  profile picker, and the new-profile row now carry `common_gui_capture::...` targets; a filter
+  on `eh_gui` no longer matches them. The debug lines from the toasts and the details sheet carry
+  `common_gui_rune::notices` targets.
+- Force quit logs its warning before it cancels a running send. The two log lines were in the
+  opposite order.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

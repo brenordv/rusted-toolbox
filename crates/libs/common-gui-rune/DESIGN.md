@@ -726,7 +726,8 @@ Reviews treat each as a defect. The check that backs a rule a diff cannot show i
 
 ## 13. Where eh-gui differs
 
-eh-gui is a workspace window and follows section 14. Its own parts are the partition column and
+eh-gui is a workspace window and follows section 14, except where the table below says so. Its
+own parts are the partition column and
 the partitions popover, the Send section with its destination, and its demo mode.
 
 Where it differs from this document on a shared rule. Each difference stands until eh-gui is
@@ -736,6 +737,7 @@ next changed there; none is copied by a new tool.
 |---|---|---|---|
 | Field validation | appears with the state change | the caption fades in | shipped and reviewed; cosmetic |
 | Status swap | `Transition::opacity` | `blur_replace` on its small action-row block | shipped; a small element |
+| Disabled toolbar control | its reason shows under the toolbar (section 14) | Connect is disabled during a send and shows no reason | shipped before `parts::toolbar_reason` |
 
 ## 14. The workspace window
 
