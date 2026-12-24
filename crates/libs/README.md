@@ -57,6 +57,7 @@ Tool-owned:
 | `eh-core`        | eh, eh-gui               |
 | `eh-persistence` | eh, eh-gui               |
 | `head-tail-core` | head, tail               |
+| `mqtt-core`      | mqtt, mqtt-gui           |
 | `seal-crypto`    | seal, seal-gui           |
 
 What each lib holds is listed in `CONTRIBUTING.md` under "Project structure", and each crate's

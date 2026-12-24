@@ -13,6 +13,7 @@ common-cli = { workspace = true }
 common-signal-monitor = { workspace = true }
 common-utils = { workspace = true }
 common-utils-ext = { workspace = true }
+mqtt-core = { workspace = true }
 
 # External
 anyhow = { workspace = true }
