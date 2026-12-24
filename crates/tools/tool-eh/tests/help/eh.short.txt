@@ -1,4 +1,5 @@
-Azure Event Hubs CLI: captures events into a local archive, exports them to txt, csv, or json, and sends events, with saved connection profiles
+Azure Event Hubs CLI: captures events into a local archive, exports them to txt, csv, or json, and
+sends events, with saved connection profiles
 
 Usage: eh [OPTIONS] <COMMAND>
 
@@ -15,7 +16,10 @@ Options:
       --verbose
           Enables verbose output
       --log-level <DEFAULT_LOGGING_LEVEL>
-          Sets the log level. Output goes to stderr by default with no channel flag needed; `disabled` silences everything and overrides `RUST_LOG`, while every other level yields to `RUST_LOG` when it is set [default: Warning] [possible values: trace, debug, info, warn, warning, error, disabled]
+          Sets the log level. Output goes to stderr by default with no channel flag needed;
+          `disabled` silences everything and overrides `RUST_LOG`, while every other level yields to
+          `RUST_LOG` when it is set [default: Warning] [possible values: trace, debug, info, warn,
+          warning, error, disabled]
       --log-to-console
           Log to stdout instead of the default stderr
       --log-to-file

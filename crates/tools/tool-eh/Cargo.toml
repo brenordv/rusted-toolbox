@@ -23,7 +23,9 @@ eh-persistence = { workspace = true }
 # External
 anyhow = { workspace = true }
 chrono = { workspace = true }
-clap = { workspace = true }
+# `wrap_help` wraps help text at the terminal's width. A workspace build has it on through
+# another member, so it is named here to give a build of eh alone the same help text.
+clap = { workspace = true, features = ["wrap_help"] }
 inquire = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

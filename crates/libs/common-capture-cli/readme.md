@@ -1,7 +1,7 @@
 # common-capture-cli
 
 The command-line code that capture tools share: the flag groups, the config home, the terminal
-output, and four commands. The `eh` tool uses this lib. The lib knows no broker and no message
+output, and three commands. The `eh` tool uses this lib. The lib knows no broker and no message
 type.
 
 | Module | Holds |

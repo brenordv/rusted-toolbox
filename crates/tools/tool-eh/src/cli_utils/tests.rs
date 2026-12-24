@@ -82,7 +82,7 @@ fn assert_escaped(rendered: &str) {
     assert!(rendered.contains("\\u{1b}"), "{rendered:?}");
 }
 
-/// What clap prints for `argv`: the help text or the usage error, laid out
+/// What clap prints for `argv`: the help text or the usage error, wrapped
 /// for a width of 100 columns whatever the terminal is.
 fn printed(argv: &[&str]) -> String {
     command()
@@ -93,12 +93,10 @@ fn printed(argv: &[&str]) -> String {
         .to_string()
 }
 
-/// The words of `text` in order. A workspace build turns on clap's wrapping
-/// of long help lines and a build of eh alone does not, so the snapshots are
-/// compared by their words: every flag, value, and sentence, in order,
-/// without the line breaks.
-fn words(text: &str) -> Vec<&str> {
-    text.split_whitespace().collect()
+/// `text` with each line ending as a line feed, as git can check a snapshot
+/// file out with either ending.
+fn unix_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 #[rstest::rstest]
@@ -121,7 +119,7 @@ fn words(text: &str) -> Vec<&str> {
     include_str!("../../tests/help/profile_list.txt")
 )]
 fn help_text_matches_its_snapshot(#[case] argv: &[&str], #[case] expected: &str) {
-    assert_eq!(words(&printed(argv)), words(expected));
+    assert_eq!(printed(argv), unix_lines(expected));
 }
 
 #[rstest::rstest]
@@ -142,7 +140,7 @@ fn help_text_matches_its_snapshot(#[case] argv: &[&str], #[case] expected: &str)
     include_str!("../../tests/help/conflict_no_config_then_profile.txt")
 )]
 fn a_profile_conflict_error_matches_its_snapshot(#[case] argv: &[&str], #[case] expected: &str) {
-    assert_eq!(words(&printed(argv)), words(expected));
+    assert_eq!(printed(argv), unix_lines(expected));
 }
 
 #[test]
