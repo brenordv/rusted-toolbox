@@ -3,7 +3,7 @@
 Everything the EventHub tools keep on disk: the message archive, search over
 it, the txt/csv/json exporters, the disk-write modes, and `config.json` with a
 local secrets store. Built on `common-capture-store` (the data folder, the
-archive, search, export, and the disk-write modes over
+archive, search, export, the disk-write modes, and the secrets store over
 [redb](https://github.com/cberner/redb) 5.0.0) and `eh-core`'s message model;
 the GUI and CLI never open redb themselves.
 

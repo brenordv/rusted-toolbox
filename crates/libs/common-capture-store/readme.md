@@ -1,7 +1,7 @@
 # common-capture-store
 
 What a capture tool keeps on disk: the data folder, the archive of captured records with its
-search and export, and the disk-write modes. The archive is a
+search and export, the disk-write modes, and the secrets store. The archive is a
 [redb](https://github.com/cberner/redb) 5.0.0 database. The eh tool uses this lib: `eh`,
 `eh-gui`, and `eh-persistence`.
 
@@ -13,6 +13,7 @@ search and export, and the disk-write modes. The archive is a
 | `archive` | `Archive`, `ArchiveSpec`, `ArchiveTxn`, `Applied`, `ArchiveView`, and `MetaRead` |
 | `search` | `SearchQuery`, `SearchCursor`, `SearchPage`, and `RecordPredicate` |
 | `export` | the export types, `ExportLayout`, `write_record_file`, and `DiskWriter` |
+| `secret_store` | `SecretsStore` |
 | `test_support` | archives that fail on demand, and `raw` table access (feature `test-support`) |
 
 ## Names
@@ -49,6 +50,16 @@ holds files unless its `.gitignore` is that same `*`.
 On Unix the folder is 0o700, and the redb files and the dump files are 0o600. `open_database`
 tightens an existing file before redb reads it. On Windows the files take the access rules of
 the parent folder.
+
+## Secrets store
+
+`SecretsStore` keeps a tool's secret values in the secrets file, a redb database that maps a
+name to a value. `SecretsStore::open` takes the `ToolNames`, so each tool has its own file.
+
+- The file is not encrypted. It keeps secret values out of `config.json` and out of git.
+- On Unix only the owner can read the file.
+- The file is locked while it is open. Open it for one read or one write, then drop it.
+- `remove` deletes a value, but it does not scrub the freed bytes from the file.
 
 ## The archive
 

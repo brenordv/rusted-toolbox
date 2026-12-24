@@ -142,15 +142,32 @@ mod tests {
         let secrets = open(&root);
 
         secrets
-            .put("connection", &"Endpoint=sb://x/".to_owned().into())
+            .put("connection", &"a stored value".to_owned().into())
             .unwrap();
         drop(secrets);
         let reopened = open(&root);
 
         assert_eq!(
             reopened.get("connection").unwrap().unwrap().expose(),
-            "Endpoint=sb://x/"
+            "a stored value"
         );
+    }
+
+    #[test]
+    fn two_tools_in_one_data_folder_keep_separate_secrets() {
+        const OTHER: ToolNames = ToolNames {
+            secrets_file: "other-secrets.redb",
+            ..TOOL
+        };
+        let root = tempfile::tempdir().unwrap();
+        let paths = DataPaths::new(root.path().join("data"));
+        let first = SecretsStore::open(&paths, &TOOL).unwrap();
+        first.put("a", &"one".to_owned().into()).unwrap();
+
+        let second = SecretsStore::open(&paths, &OTHER).unwrap();
+
+        assert!(second.get("a").unwrap().is_none());
+        assert_eq!(first.names().unwrap(), vec!["a".to_owned()]);
     }
 
     #[test]
