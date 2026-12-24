@@ -43,9 +43,7 @@ arboard = "3.7.0"
 async-trait = "0.1.92"
 azure_core = "1.2.0-beta.2"
 azure_identity = "1.1.0-beta.2"
-# 0.17.1 needs Rust 1.100: rustc 1.99 stops on its recoverable sender with "queries overflow
-# the depth limit".
-azure_messaging_eventhubs = "0.16.0"
+azure_messaging_eventhubs = "0.17.1"
 azure_security_keyvault_secrets = "1.1.0-beta.2"
 base64 = "0.23.1"
 camino = "1.2.6"
@@ -137,7 +135,6 @@ tokio-util = { version = "0.7.20", features = ["io"] }
 # `unbounded` feature stays off, so nesting stops at 80 levels.
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tracing = "0.1.45"
-tracing-log = "0.2.0"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 unicode-segmentation = "1.14.0"
 url = "2.5.9"

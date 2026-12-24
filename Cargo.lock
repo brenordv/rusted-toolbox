@@ -797,9 +797,9 @@ dependencies = [
 
 [[package]]
 name = "azure_messaging_eventhubs"
-version = "0.16.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf66366f3e7506f3d65a10880f9db4d8e53f33ed6b10094891c7ff5383a5d530"
+checksum = "a7547544de61ab8dbee6df34f150bda969dd2c74d093359bb6098034f31cbd66"
 dependencies = [
  "async-lock",
  "async-stream",

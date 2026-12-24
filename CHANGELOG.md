@@ -20,7 +20,9 @@
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full
   `cargo update` moves the locked transitive crates too. `serde_json` stays at 1.0.154 with an
   exact pin, because `hurl` 8.1.0 does not compile against a newer release.
-  `azure_messaging_eventhubs` stays at 0.16.0, because 0.17.1 does not compile on Rust 1.99.
+  `deny.toml` ignores the three `serde_json` advisories until the pin lifts.
+- Toolchain pin moved from Rust 1.99 to 1.100.1. `azure_messaging_eventhubs` moves from 0.16.0
+  to 0.17.1, which needs Rust 1.100.
 
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):
