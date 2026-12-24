@@ -82,8 +82,8 @@ the marker in `"tool"` and the version in `"schema_version"`.
 
 A file with the marker and a different schema version is an error that names the two
 versions. A file with the marker that is not a valid config is an error. That error never
-shows a value from the file: the lib replaces each quoted value and each unknown name with
-`<redacted>`.
+shows a quoted value or an unknown name from the file: the lib replaces each one with
+`<redacted>`. A number or a boolean of the wrong type stays in the error.
 
 A save has four steps. The tool does its own work between the two calls for the file.
 
@@ -131,7 +131,7 @@ logs the result. Without a `legacy_home_folder`, `locate` moves nothing and retu
   name order. An entry is `Ready` with the config, or `CannotLoad` with the reason. It skips
   each folder without a `config.json` of the tool.
 - `ConfigHome` is the location of the `config.json` of a run: the current folder or a profile.
-  `data_paths`, `inbound_dir`, and `export_dir` put a relative folder in a profile folder.
+  `data_paths` puts a relative data folder in a profile folder.
 - `ConfigHome::uses_recalled_folder` tells you if a home uses a folder that its `config.json`
   names. A profile uses each folder. The current folder uses only a `plain_relative` folder,
   because its `config.json` can come with a cloned repository.

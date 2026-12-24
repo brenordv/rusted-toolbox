@@ -455,8 +455,7 @@ impl ConfigHome {
     /// somewhere the user never chose. The check reads the text only; the folder is not touched.
     ///
     /// The guard is for a `config.json` in the current folder. A tool that reads no
-    /// `config.json` there has no recalled folder under the current folder, so the check never
-    /// refuses a folder for that tool.
+    /// `config.json` there has no recalled folder to give to this check.
     pub fn uses_recalled_folder(&self, folder: &str) -> bool {
         match self {
             Self::CurrentFolder(_) => plain_relative(folder),

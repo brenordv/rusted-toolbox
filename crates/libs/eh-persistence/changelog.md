@@ -12,7 +12,8 @@
   unchanged.
 - Breaking: `workspace`, `CONFIG_FILE_NAME`, `ConfigLoad`, `StoredSecret`, `DiskWriteSettings`,
   and `ExportSettings` moved to `common-capture-store`. `ConfigLoad`, `ProfileEntry`, and
-  `ProfileState` are generic over the config. `Workspace::locate` takes `EH_WORKSPACE`.
+  `ProfileState` are generic over the config. `Workspace::locate` takes `EH_WORKSPACE`,
+  the spec that replaces the `WORKSPACE_ENV` constant.
   `ToolConfig` implements `ToolConfigFile`. `config.json` and profile folders are unchanged.
 - The workspace's debug line on skipped folders and the adoption report now come from
   `common_capture_store::workspace`. The text is the same, but a `RUST_LOG` filter on
