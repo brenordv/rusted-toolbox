@@ -639,7 +639,14 @@ async fn failures_in_a_row_during_lookups_stop_the_version_requests() {
         )
         .await;
 
-    assert_eq!(server.received().len(), 3);
+    // A lookup can time out before the server's thread logs it, so the server's log is asked
+    // only for version requests, which wait for their answer when one is sent.
+    assert!(
+        server
+            .received()
+            .iter()
+            .all(|request| !request.path.contains("/versions/"))
+    );
     assert_eq!(run.requests, 3);
     assert!(
         run.answers

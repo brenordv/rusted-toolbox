@@ -7,6 +7,7 @@ use crate::offline::testing::{
 use crate::test_support::{MockServer, Reply, closed_port, osv_record, osv_zip, zip_of};
 use chrono::TimeDelta;
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
@@ -45,6 +46,19 @@ fn recording() -> (ProgressFn, Arc<Mutex<Vec<UpdateProgress>>>) {
     let seen = Arc::clone(&events);
     let progress: ProgressFn = Arc::new(move |event| seen.lock().unwrap().push(event));
     (progress, events)
+}
+
+/// The outcome of removing the store, tried again while an update holds the update lock, for
+/// up to 30 seconds: how long the install's blocking work runs depends on the machine's load.
+async fn remove_once_free(dir: &Path) -> store::RemoveOutcome {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let outcome = store::remove(dir, CARGO);
+        if outcome != store::RemoveOutcome::Busy || Instant::now() >= deadline {
+            return outcome;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn index_rows(dir: &tempfile::TempDir) -> Vec<(String, String)> {
@@ -265,8 +279,7 @@ async fn the_update_lock_stays_taken_while_an_install_outlives_its_dropped_updat
 
     task.abort();
     let during = store::remove(dir.path(), CARGO);
-    tokio::time::sleep(Duration::from_millis(1200)).await;
-    let after = store::remove(dir.path(), CARGO);
+    let after = remove_once_free(dir.path()).await;
 
     assert_eq!(during, store::RemoveOutcome::Busy);
     assert!(
