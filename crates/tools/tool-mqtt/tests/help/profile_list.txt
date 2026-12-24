@@ -1,0 +1,6 @@
+List the saved profiles: name, target, and auth method
+
+Usage: mqtt profile list
+
+Options:
+  -h, --help  Print help

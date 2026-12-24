@@ -25,6 +25,14 @@
   other capture tools need: the shared flag groups, the config home, the terminal renderer, the
   export command, the profile list, body loading, the template dry run, and the waits around a
   stop. `eh` builds on it, and its behavior does not change.
+- `mqtt` 3.0.0 replaces its command line: `read` stores every message in a local archive,
+  `export` writes the archive to txt, csv, or json files, `publish` replaces `post` and `send`,
+  and `profile list` lists the saved profiles. It adds TLS, `MQTT_PASSWORD`, saved profiles,
+  text filters, message files, templates, and dry runs. The 2.x flags `-o` and `-a` and the
+  commands `reads`, `post`, and `send` are removed. The changelog of `mqtt` lists every breaking
+  change.
+- `common-capture-cli`: a render error of a template dry run names the render with the unit word
+  of the tool (`event 0` for `eh`, `message 0` for `mqtt`). The text of `eh` does not change.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

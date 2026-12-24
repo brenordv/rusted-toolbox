@@ -1,133 +1,447 @@
-# MQTT CLI tool
+# mqtt
+
 ## What it does
 
-The MQTT CLI tool is a fast and intuitive command-line utility for publishing messages to and subscribing to MQTT 
-topics. It provides a simple interface for interacting with MQTT brokers, making it very convenient for IoT testing, 
-debugging message flows, or quickly sending/receiving messages during development.
+`mqtt` is a command-line client for MQTT 3.1.1 brokers. It has four commands:
 
-**Key features:**
-- **Publish & subscribe**: Send messages to topics or listen for incoming messages
-- **Authentication support**: Connect anonymously or with username/password credentials
-- **Real-time messaging**: Async implementation for high-performance message handling
+| Command | What it does |
+|---|---|
+| `mqtt read` | Subscribes to topic filters, stores every message in a local archive, and prints the messages. |
+| `mqtt export` | Writes the archived messages to txt, csv, or json files. |
+| `mqtt publish` | Publishes one message, or a template, a given number of times. |
+| `mqtt profile list` | Lists the saved connection profiles. |
+
+A bare `mqtt` prints the help and exits with code 2. `mqtt COMMAND --help` shows every flag of a
+command.
+
+The shared flags (`--app-header`, `--verbose`, `--log-level`, `--log-to-console`,
+`--log-to-file`, `--rotate-log-file-by-day`) go before the command:
+`mqtt --app-header read ...`. `--app-header` prints the tool name, the version, and the settings
+of the run. The header never shows the password or the message.
 
 ## Demo
 
-![mqtt reading three temperature readings from a topic, then posting a message the broker acknowledges](.demo/mqtt.gif)
+![mqtt reading three temperature readings, publishing a message the broker confirms, and exporting the archive](.demo/mqtt.gif)
 
-Recorded against a local mosquitto broker. While `mqtt read` runs, a background job hidden from the recording posts
-the three readings with `mqtt post`.
+The demo runs against a local mosquitto broker. While `mqtt read` runs, a hidden background job
+publishes the three readings with `mqtt publish`.
 
-## Command-line options
-- `command`: Operation to perform - `read`/`reads` (subscribe) or `post`/`send` (publish)
-- `-o, --host`: MQTT broker host to connect to (required)
-- `-p, --port`: MQTT broker port (default: 1883)
-- `-t, --topic`: MQTT topic to publish to or subscribe from (required)
-- `-m, --message`: Message content to publish (required for post command)
-- `-u, --username`: Username for authenticated connections (optional)
-- `-a, --password`: Password for authenticated connections (optional)
+## Connecting
 
-**Note**: When using authentication, both username and password must be provided together.
+`read` and `publish` take the connection flags.
 
-### Shared runtime options
-- `--app-header`: Print the tool name, version, and runtime configuration
-- `--log-level <LEVEL>`: Log level: trace | debug | info | warn | error | disabled (case insensitive; default: warn)
-- `--log-to-console`: Log to stdout instead of the default stderr
-- `--log-to-file`: Also write logs to a file
-- `--rotate-log-file-by-day`: Rotate the log file by day
+| Flag | Default | Meaning |
+|---|---|---|
+| `-H, --host HOST` | `localhost` | The host name or IP address of the broker. Do not add a scheme or a port. |
+| `-p, --port PORT` | 1883, or 8883 with TLS | The port of the broker. |
+| `--tls` | off | Connect with TLS. mqtt checks the certificate of the broker against the trusted roots of the system. |
+| `--ca-file PATH` | | Also trust the CA certificate in this PEM file. This flag turns TLS on. |
+| `-u, --username NAME` | anonymous | The user name. |
+| `--password SECRET` | | The password. It needs a user name. |
+| `--client-id ID` | generated | The client id for this run. mqtt never saves it. |
 
-## Examples
-### Subscribe to a topic (anonymous)
-**Command:**
 ```bash
-mqtt read --host broker.hivemq.com --topic sensors/temperature
-```
-**Behavior:** Continuously listens for messages on the `sensors/temperature` topic and prints each payload to
-stdout as it arrives, one line per message, with control characters escaped. Logs stay on stderr, so stdout can be
-piped: a single-line JSON payload works with `mqtt read ... | jq .` as is, while a multi-line payload arrives
-escaped onto one line. Avoid `--log-to-console` when piping: it routes logs to stdout and they interleave
-with the payloads.
+# A local broker, no sign-in
+mqtt read
 
-### Subscribe with the runtime header (authenticated)
-**Command:**
+# TLS, a user name, and the password from the environment
+MQTT_PASSWORD='...' mqtt read -H broker.example --tls -u ana -t 'home/+/temp'
+
+# A broker with a certificate from a private CA
+mqtt read -H broker.internal --ca-file ./internal-ca.pem
+```
+
+The password comes from `--password`, or from the `MQTT_PASSWORD` environment variable. The flag
+wins when both are set. The process list and the shell history show a password typed on the
+command line. Use `MQTT_PASSWORD`, or save the password one time in a profile.
+
+A password without a user name is an error, and the error names where the password came from. A
+user name without a password is permitted.
+
+Without TLS, the password crosses the network as plain text. mqtt prints a notice when it sends
+a password without TLS to a host that is not the local machine.
+
+Without `--client-id`, mqtt generates a client id for each connection: `mqtt` and 16 hexadecimal
+characters. A broker closes the older of two connections that use one client id. Type a client
+id only when the broker requires a specific one.
+
+The keep-alive interval is 30 seconds. No flag changes it.
+
+## Reading
+
 ```bash
-mqtt read --host my-broker.com --port 8883 --topic private/data --username myuser --password mypass --app-header
+mqtt read                                        # every topic on localhost:1883
+mqtt read -t 'home/+/temp' -t 'garden/#'         # two topic filters
+mqtt read -t 'home/#' --payload-only | jq .      # payloads only, into jq
+mqtt read -t 'home/#' --dump-filter error,timeout
 ```
-**Output:**
-```
-mqtt (2.3.0)
----------------------------------------------------
-- Basic Runtime Config
-  - Verbose mode: <unused>
-  - Log level: Warning
-  - Log to stdout: false
-  - Log to file: false
-  - Rotate log file by day: false
-- Tool Runtime Config
-  - Host: my-broker.com:8883
-  - Connection type: Authenticated
-  - Topic: private/data
-  - Command: Read
-```
-The header block is printed only when `--app-header` is passed.
 
-### Publish a message (anonymous)
-**Command:**
+### Topic filters and QoS
+
+`-t/--topic FILTER` names a topic filter. Repeat the flag for more filters. `+` matches one topic
+level. `#` matches every level below, and is valid only as the last level. The default filter is
+`#`, which is every topic. On a shared broker, name a topic filter.
+
+`-q/--qos` is the QoS that mqtt asks for on every subscription: 0, 1, or 2. The default is 0. The
+broker can grant a lower QoS. The `Subscribed` notice shows the QoS that the broker granted.
+
+### What a run prints
+
+Each message that passes the text filter prints one line on stdout:
+
+```
+home/office/temp<TAB>21.5        default
+21.5                             --payload-only
+```
+
+mqtt escapes control characters in the topic and in the payload. A tab inside a topic or a
+payload prints as `\t`, so the one raw tab on a line always separates the topic from the payload.
+A line break inside a payload prints as `\n`, so each message is one line. A payload that is not
+valid UTF-8 prints with U+FFFD in place of each invalid sequence.
+
+Notices and the summary go to stderr, so stdout holds only the message lines. Do not use
+`--log-to-console` with a pipe, because it sends the log lines to stdout.
+
+A slow reader of the pipe slows the read. mqtt drops no line before the read stops.
+
+The notices on stderr tell you:
+
+- the broker that mqtt connects to
+- each topic filter that the broker granted, with its QoS, and each topic filter that the broker
+  refused
+- a connection that failed or dropped, with the reason
+- a reconnect, with the number of attempts
+- a broker that closes the connection soon after it opens, again and again
+
+A reason that repeats prints one time.
+
+When the read ends, the summary prints on stderr:
+
+```
+Read ended: stopped
+Received: 120 | Stored: 120 | Filtered out: 20 | Shown: 100
+Average rate: 2.00 msg/s | Peak rate: 7.00 msg/s | Elapsed: 00:01:00.000
+Topics: 3 distinct (top 5: home/office/temp 60, home/kitchen/temp 40, garden/pump 20)
+```
+
+The summary adds a line for payloads that were not valid UTF-8, and a line for the message files
+written at the end. The topic statistics track 1,000 topics.
+
+### Filters
+
+Every message goes to the archive. The text filter selects the messages that print and that go
+to message files.
+
+- `--dump-filter KEYWORDS`: a comma-separated list. A message matches when its body contains one
+  of the keywords. Case is ignored.
+- `--filter-regex PATTERN`: a regular expression for the body. Case is ignored unless the pattern
+  starts with `(?-i)`.
+
+`read` has no time filters. MQTT 3.1.1 gives a message no broker time, so the time of a message
+is the time mqtt received it. `export` has the time filters.
+
+### Message files (`--disk-mode`)
+
+`--disk-mode immediate` writes each matching message to a file when it arrives.
+`--disk-mode at-end` writes the files when the read ends. The default is `off`.
+
+The files go to `-r/--received-msg-path` (default `inbound`, inside the data folder), in one
+folder for each day. `--dump-content-only` writes only the message body.
+
+In `at-end` mode, a second Ctrl-C while mqtt writes the files stops the writes. The exit code is
+then 130. The messages stay in the archive, and `mqtt export` can write them.
+
+### How a read ends
+
+Ctrl-C ends the read, and so does a reader that closes stdout (`| head -1`). The exit code is 0
+for both, because a stop is the normal end of a subscription.
+
+The read fails with exit code 1 when:
+
+- the broker refuses the connection (a wrong user name or password, for example)
+- TLS fails before the first connection
+- a message over the packet limit arrives
+- the archive fails
+- stdout fails for a reason other than a closed reader
+
+### Reconnects
+
+When the connection fails or drops, mqtt connects again. The first wait is 500 ms. Each wait
+after a failure is two times the last one, up to 30 seconds. After a reconnect, mqtt subscribes
+to the topic filters again.
+
+A broker that is not reachable is not a failure: `mqtt read` tries again until you press Ctrl-C.
+
+### The packet limit
+
+mqtt accepts a payload of up to 16 MiB. A larger message ends the read with an error that names
+the limit.
+
+A retained message over the limit arrives on every connection. To find it, subscribe to narrower
+topic filters. Then clear it:
+
 ```bash
-mqtt post --host broker.hivemq.com --topic sensors/temperature --message "22.5"
+mqtt publish --retain --message '' --topic TOPIC
 ```
-**Behavior:** Publishes the message "22.5" to the `sensors/temperature` topic and waits for the broker's
-acknowledgment before exiting.
 
-### Publish to a custom port with the send alias
-**Command:**
+## Where mqtt keeps its data
+
+`-b/--base-data-folder` (default `.mqtt-data`, in the folder you run mqtt in) is the data folder.
+It holds:
+
+- `mqtt-archive.redb`: the messages and the export log
+- `mqtt-secrets.redb`: the password that a profile saved. This file is not encrypted.
+- the message files (`inbound`) and the exported files (`exports`)
+
+mqtt puts a `.gitignore` file that holds `*` in a new data folder. It refuses a folder that
+already holds files and does not have that `.gitignore` file.
+
+`read` keeps the archive open while it runs. An `export` of the same data folder at that time
+fails and says that the archive is in use.
+
+A `publish` without a profile creates no data folder.
+
+The profiles are in `~/.rusted-toolbox/mqtt/profiles`. Set `MQTT_WORKSPACE` to an absolute folder
+path to use another folder. Each profile has its own data folder inside its profile folder.
+
+With `--log-to-file`, the log files go to `~/.rusted-toolbox/mqtt/logs`.
+
+## Profiles
+
+A profile is a saved set of settings with a name. mqtt reads settings only from a profile. It
+never reads a `config.json` file from the folder you run it in.
+
 ```bash
-mqtt send --host localhost --port 1884 --topic test/message --message "Hello MQTT!"
-```
-**Behavior:** Same as `post`; `send` is a visible alias. For a post command, the `--app-header` block also shows
-the message under the command line:
-```
-  - Command: Post
-    - Message: Hello MQTT!
+# Save a profile. The password comes from MQTT_PASSWORD.
+MQTT_PASSWORD='...' mqtt read --profile home --save-config -H broker.example --tls -u ana -t 'home/#'
+
+# Use the profile from any folder
+mqtt read --profile home
+mqtt publish --profile home -t home/office/heater -m on
+mqtt export --profile home
+
+# List the profiles
+mqtt profile list
 ```
 
-### Authenticated message publishing
-**Command:**
+`--save-config` needs `--profile NAME`. It saves the settings of the run to the profile, creates
+the profile if necessary, and then continues with the run. The profile holds the host, the port,
+the TLS setting, the user name, the topic filters, the QoS of `read`, the text filter, and the
+storage settings.
+
+The password goes to the secrets file in the data folder of the profile. `config.json` never
+holds the password. The client id is never saved.
+
+A flag overrides the value of the profile for that run. `--profile` and `-b` do not go together,
+because a profile has its own data folder.
+
+The stored password belongs to the broker and the user name of the profile. A run that names
+another host, port, or user name does not use the stored password.
+
+A relative `--ca-file` path that you type with `--profile` is resolved against the current
+folder.
+
+`mqtt profile list` prints each profile with its broker, its TLS setting, and its sign-in method.
+
+## Exporting
+
 ```bash
-mqtt post --host secure-broker.com --topic alerts/system --message "System online" --username admin --password secret123
+mqtt export
+mqtt export -f csv --include-metadata false --export-folder out
+mqtt export -t 'home/+/temp' --between 2026-07-02T00:00:00Z..2026-07-02T23:59:59Z
 ```
-**Behavior:** Connects with the given credentials and publishes the message.
 
-### Real-time message monitoring
-**Command:**
+`mqtt export` reads the archive of the data folder (`-b`, or the data folder of `--profile`). It
+fails when the data folder has no archive.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-f, --export-format FORMAT` | `txt` | `txt`, `csv`, or `json`. |
+| `--export-folder PATH` | `exports` | The folder for the files. A relative path is inside the data folder. |
+| `--condense-output` | off | One file for each month, not one file for each message. |
+| `--include-metadata BOOL` | `true` | Write the details (txt) or the metadata columns (csv, json) with the body. |
+| `--use-local-time` | off | Use local time, not UTC, for the date folders and the file names. |
+| `-i, --ignore-export-log` | off | Export messages again when the export log says that they were exported. |
+| `--dump-filter`, `--filter-regex` | | The text filters of `read`. |
+| `--older-than`, `--older-or-equal`, `--newer-than`, `--newer-or-equal`, `--during`, `--between` | | Time filters. |
+| `-t, --topic FILTER` | every topic | Only the messages whose topic matches this topic filter. |
+
+The time filters use the time that mqtt received the message. A time is RFC 3339
+(`2026-07-02T12:34:56Z`) or a date (`2026-07-02`, midnight UTC).
+
+The files are one file for each message under `<YYYY-MM>/<DD>/`, or one file for each month with
+`--condense-output`.
+
+- txt: the details (sequence, topic, receive time, QoS, retain flag, duplicate flag, payload
+  length) and the body. With `--include-metadata false`, the body only.
+- csv: the columns
+  `sequence,topic,received_at,qos,retain,duplicate,payload_bytes,raw_payload,message_content`, or
+  `message_content` alone without metadata.
+- json: the same fields as an object.
+
+`raw_payload` holds the payload as base64 when the payload was not valid UTF-8.
+
+mqtt writes the topic and the message as they are. In a csv file, a cell that starts with `=`,
+`+`, `-`, or `@` can run as a formula when a spreadsheet opens the file. This applies to the
+topic column and to the message column.
+
+The export log is global for the archive. A later export skips a message that was exported one
+time, in any format or folder, unless you give `-i`.
+
+Ctrl-C stops the export between messages. Each file that mqtt wrote is complete, and the exit
+code is 130.
+
+## Publishing
+
 ```bash
-mqtt reads --host test.mosquitto.org --topic home/+/temperature
-```
-**Input:** Multiple devices publishing to topics like `home/kitchen/temperature`, `home/bedroom/temperature`
-**Output:** One line per message on stdout, payload only:
-```
-21.3
-19.8
-23.1
-...
+mqtt publish -t home/office/temp -m 21.5
+mqtt publish -H broker.example --tls -t home/office/temp --message-file reading.json
+echo '{"c": 21.5}' | mqtt publish -t home/office/temp --message-file -
+mqtt publish -t demo/ping -m ping -n 60 --interval-ms 1000
 ```
 
-## Technical details
-### MQTT protocol support
-- **Protocol version**: MQTT 3.1.1 via rumqttc library
-- **Transport**: TCP connections to MQTT brokers
-- **QoS levels**: 
-  - AtMostOnce (QoS 0) for subscription
-  - AtLeastOnce (QoS 1) for publishing with acknowledgment
-- **Keep-alive**: 5-second interval for connection maintenance
+| Flag | Default | Meaning |
+|---|---|---|
+| `-t, --topic TOPIC` | required | The topic name. Wildcards are not permitted. |
+| `-m, --message TEXT` | | The message, sent as UTF-8. |
+| `--message-file PATH` | | Read the message from a file and send it byte for byte. `-` reads stdin. |
+| `-n, --count N` | 1 | The number of times to publish the message, from 1 to 1,000,000. |
+| `--interval-ms MS` | | Publish one message each MS milliseconds, from 1 to 3,600,000. |
+| `-q, --qos QOS` | 1 | The QoS of every publication: 0, 1, or 2. |
+| `--retain` | off | Ask the broker to keep the message as the retained message of the topic. |
+| `--template` | off | Use the message as a template. |
+| `--dry-run` | off | Print the rendered messages and publish nothing. |
 
-## Command aliases
-The tool supports multiple command aliases for convenience:
-- **Read/Subscribe**: `read`, `reads`
-- **Publish**: `post`, `send`
+Give `--message` or `--message-file`, not both. The largest message is 16 MiB.
 
-## Known issues
-1. **Message size**: No explicit message size limits, but very large messages may impact performance
-2. **Topic wildcards**: Wildcard subscriptions (`+`, `#`) are supported by the broker but the tool treats them as literal topic names in validation
-3. **SSL/TLS**: Currently only supports unencrypted TCP connections; secure connections are not implemented
-4. **Persistent sessions**: Does not support persistent MQTT sessions; each connection is clean session
-5. **Binary messages**: Binary payloads are lossy-converted to UTF-8 for display (invalid bytes become the U+FFFD replacement character, with a warning) and printed with control characters escaped; the raw bytes are not shown
+### What a run prints
+
+A notice on stderr names the topic, the broker, the QoS, and the retain setting. A progress line
+on stdout shows the count while the run continues. The summary prints on stdout at the end:
+
+```
+Publish ended: completed
+Published: 60 of 60 | Confirmed: 60 | Elapsed: 00:00:59.012 | Rate: 1.02 msg/s
+```
+
+"Published" counts the messages that mqtt wrote to the connection. "Confirmed" counts the
+acknowledgments of the broker: PUBACK at QoS 1, and PUBCOMP at QoS 2. QoS 0 has no
+acknowledgment, so a message counts as confirmed when mqtt wrote it. The summary then says
+`(QoS 0: written, not acknowledged)`.
+
+Without `--interval-ms`, mqtt publishes as fast as the broker confirms. With `--interval-ms`, the
+interval is from the start of one publication to the start of the next.
+
+### How a publish ends
+
+`publish` does not connect again. A connection that the broker refuses, or a connection that
+drops, ends the run with exit code 1.
+
+When the broker confirms nothing for 30 seconds while a message waits for its acknowledgment,
+mqtt prints a notice. After 2 minutes without a confirmation, the run fails. The messages that
+were not confirmed possibly arrived.
+
+Ctrl-C stops the run with the counts at that time. The exit code is 130 when Ctrl-C came before
+every message was confirmed.
+
+### Retained messages
+
+With `--retain`, the broker keeps the message and sends it to each new subscriber of the topic.
+
+An empty message with `--retain` clears the retained message of the topic. mqtt refuses an empty
+message without `--retain`.
+
+```bash
+mqtt publish -t home/office/temp -m 21.5 --retain
+mqtt publish -t home/office/temp -m '' --retain      # clears the retained message
+```
+
+### Templates (`--template`) and dry runs (`--dry-run`)
+
+With `--template`, the message is a template. Each `{{type option=value}}` placeholder gets a new
+mock value in each message. `{{now}}` and `{{utc-now}}` give the time that mqtt builds the
+message. `{{sequence}}` gives the number of the message in the run, from 0. `\{{` writes a
+literal `{{`. `mqtt publish --help` lists the placeholders and their options.
+
+```bash
+mqtt publish -t demo/orders --template -n 5 \
+  -m '{"id": {{sequence}}, "customer": "{{person.full-name escape=json}}"}'
+```
+
+`--dry-run` prints the rendered messages on stdout, with an empty line between them. It needs
+`--template`. It connects to nothing, reads no profile, and still checks the topic. It does not
+go with `--profile`, `--save-config`, `--interval-ms`, or `--retain`.
+
+```bash
+mqtt publish -t demo/x --template --dry-run -n 3 -m '{"id": {{sequence}}}'
+```
+
+A dry run whose reader closes stdout (`| head -3`) ends with exit code 0.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | `read` stopped with Ctrl-C or a closed stdout. `export` wrote everything. `publish` got every confirmation. `profile list` and a dry run completed. |
+| 1 | A failure: a value that is not valid, a profile that does not exist, a connection that `publish` could not make or keep, a `read` that failed, message files that mqtt could not write, an archive that is in use. |
+| 2 | A usage error from the flags, or a bare `mqtt`. |
+| 130 | Ctrl-C stopped an `export`, a `publish` before every confirmation, a dry run, or the message files that `read` writes at the end. |
+
+## Logging
+
+Log lines go to stderr. The default level is `warn`. `--log-level` sets the level: `trace`,
+`debug`, `info`, `warn`, `error`, or `disabled`. `--log-to-file` also writes the log to a file.
+
+The log lines of mqtt never hold a password or a message body.
+
+To see the debug lines of mqtt without the debug lines of the MQTT client library, use:
+
+```bash
+RUST_LOG=info,mqtt_core=debug mqtt read ...
+```
+
+At `debug`, the client library (rumqttc) can log the topic of each outgoing publication and the
+topic filters of each SUBSCRIBE. At the default level, rumqttc logs one `error` line that starts
+with "Invalid incoming packet" when a broker sends a packet that a client must never receive.
+That line shows a broker problem.
+
+## Live checks (manual, against a local mosquitto)
+
+The test suite needs no broker. Four tests that need one are ignored by default. To run them,
+start a broker that accepts anonymous clients on `localhost:1883`, then run:
+
+```bash
+cargo test -p mqtt -- --ignored
+```
+
+`MQTT_TEST_BROKER=HOST:PORT` names another broker.
+
+Do these checks by hand before a release:
+
+1. Run `mqtt read -t 'demo/#'`, then publish to `demo/a` from a second terminal. Make sure the
+   line shows the topic, a tab, and the message.
+2. Run `mqtt read -t 'demo/#' | head -1` and publish one message. Make sure the read ends with
+   exit code 0.
+3. Publish with `-q 0`, `-q 1`, and `-q 2`. Make sure each summary shows every message as
+   confirmed.
+4. Publish with `--retain`, start a new read, and make sure the message arrives. Clear it with an
+   empty message and `--retain`.
+5. Stop the broker during a read. Make sure the notices show the lost connection and then the
+   reconnect, and that messages arrive again.
+6. Save a profile with a password, then run `mqtt read --profile NAME` without `MQTT_PASSWORD`.
+7. Connect with `--tls` and with `--ca-file` to a broker that has TLS.
+
+## Security notes
+
+- The stored password is not encrypted. The secrets file is in the data folder of the profile.
+  Protect that folder as you protect a password file.
+- Without `--tls`, the password and every message cross the network as plain text.
+- The stored password belongs to the broker and the user name of its profile. mqtt does not send
+  it to another host, port, or user name.
+- `MQTT_PASSWORD` belongs to no broker. mqtt sends it to the broker that the run or its profile
+  names. Set it only for the run that needs it.
+- A password on the command line is visible in the process list and in the shell history.
+- Topics and payloads come from other clients. mqtt escapes control characters before it prints
+  them to the terminal.
+- A csv export can hold cells that a spreadsheet runs as formulas. Refer to
+  [Exporting](#exporting).

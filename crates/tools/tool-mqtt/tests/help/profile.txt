@@ -1,0 +1,19 @@
+Saved connection profiles in the workspace
+
+Usage: mqtt profile <COMMAND>
+
+Commands:
+  list  List the saved profiles: name, target, and auth method
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+Examples:
+  mqtt profile list
+  mqtt read --profile home --save-config -H broker.example -u ana   (saves it; password in
+  MQTT_PASSWORD)
+  mqtt read --profile home
+
+The workspace is MQTT_WORKSPACE (an absolute folder path), or .rusted-toolbox/mqtt/profiles in your
+home folder.
