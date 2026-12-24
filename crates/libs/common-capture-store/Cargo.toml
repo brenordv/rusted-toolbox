@@ -16,6 +16,7 @@ test-support = []
 # Internal
 common-capture = { workspace = true }
 common-file-utils = { workspace = true }
+common-utils = { workspace = true }
 
 # External
 anyhow = { workspace = true }

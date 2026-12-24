@@ -4,13 +4,13 @@
 use crate::models::CLIENT_SECRET_ENV;
 use crate::progress::{Renderer, display};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::SecretsStore;
 use eh_core::connection::EventHubTarget;
 use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     SensitiveValues, ToolConfig, needs_stored_secret, resolve_target_with, save_config,
     with_typed_names,
 };
-use eh_persistence::secrets::SecretsStore;
 use eh_persistence::workspace::ConfigHome;
 use std::borrow::Cow;
 use std::io::Write;
@@ -49,7 +49,7 @@ pub(crate) fn prepare_target<O: Write, E: Write>(
     } else {
         None
     };
-    let secrets = SecretsStore::open(setup.paths)?;
+    let secrets = SecretsStore::open(setup.paths, &EH_TOOL)?;
     if let Some(to_save) = &to_save {
         save_config(setup.home.dir(), to_save, &secrets, setup.given)?;
         renderer.notice(&saved_notice(setup.given, setup.paths, setup.home));

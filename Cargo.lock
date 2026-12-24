@@ -1427,6 +1427,7 @@ dependencies = [
  "chrono",
  "common-capture",
  "common-file-utils",
+ "common-utils",
  "csv",
  "redb",
  "rstest",

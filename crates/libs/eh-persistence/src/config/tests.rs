@@ -1,4 +1,5 @@
 use super::*;
+use crate::EH_TOOL;
 use common_capture_store::paths::DataPaths;
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0LWtleQ==";
@@ -24,7 +25,7 @@ impl Fixture {
     }
 
     fn secrets(&self) -> SecretsStore {
-        SecretsStore::open(&DataPaths::new(self.dir().join(".eh-data"))).unwrap()
+        SecretsStore::open(&DataPaths::new(self.dir().join(".eh-data")), &EH_TOOL).unwrap()
     }
 }
 
