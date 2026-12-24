@@ -1,0 +1,36 @@
+[package]
+name = "common-capture-cli"
+version = "1.0.0"
+description = "The command-line parts capture tools share: flag groups, the config home, the terminal renderer, the export command, the profile list, body loading, the template dry run, and the waits around a stop."
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[features]
+# Dev-only: adds `Renderer::into_parts`, `Renderer::write_failed`, and
+# `ExportProgressLine::into_inner`, so another crate's tests can read what a renderer wrote.
+# Release builds leave it out.
+test-support = []
+
+[dependencies]
+# Internal
+common-capture = { workspace = true }
+common-capture-store = { workspace = true }
+common-cli = { workspace = true }
+common-mock-data = { workspace = true }
+common-utils = { workspace = true }
+
+# External
+anyhow = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
+serde = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

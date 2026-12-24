@@ -1,8 +1,12 @@
 use super::*;
-use crate::cli_utils::{DataArgs, DiskModeArg, FormatArg};
-use crate::send_cli::ArgText;
+use crate::cli_utils::{DataArgs, ExportArgs};
 use chrono::{DateTime, TimeZone, Utc};
-use common_capture::filters::TimeWindow;
+use common_capture::filters::{TextFilter, TimeFilter};
+use common_capture_cli::args::{
+    BaseDataFolderArg, DiskArgs, DiskModeArg, ExportFlags, TextFilterArgs, TimeFilterArgs,
+};
+use common_capture_cli::export::ExportJob;
+use common_capture_cli::settings::NO_KEYWORD;
 use common_capture_store::export::{DiskWriteMode, ExportFormat};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ProfileName, Workspace};
@@ -38,6 +42,42 @@ fn job(
 
 fn here() -> ConfigHome {
     ConfigHome::CurrentFolder(PathBuf::from("."))
+}
+
+/// The export run eh builds from its `export` arguments and a recalled config.
+fn export_job(
+    args: ExportArgs,
+    recalled: Option<&ToolConfig>,
+    home: ConfigHome,
+    config_source: ConfigSource,
+) -> Result<ExportJob> {
+    common_capture_cli::settings::export_job(
+        args.data.base.base_data_folder,
+        args.flags,
+        &args.text,
+        &args.time,
+        recalled.map(|recalled| &recalled.storage),
+        home,
+        config_source,
+    )
+}
+
+/// `-b folder`.
+fn data_folder(folder: &str) -> DataArgs {
+    DataArgs {
+        base: BaseDataFolderArg {
+            base_data_folder: Some(folder.to_owned()),
+        },
+        ..DataArgs::default()
+    }
+}
+
+/// `--received-msg-path folder`.
+fn received_msg_path(folder: &str) -> DiskArgs {
+    DiskArgs {
+        received_msg_path: Some(folder.to_owned()),
+        ..DiskArgs::default()
+    }
 }
 
 /// A profile home named `name` under the workspace `root`.
@@ -267,10 +307,7 @@ fn flags_beat_the_recalled_config_field_by_field() {
             ..TargetArgs::default()
         },
         consumer_group: Some("flag-group".to_owned()),
-        data: DataArgs {
-            base_data_folder: Some("flag-data".to_owned()),
-            ..DataArgs::default()
-        },
+        data: data_folder("flag-data"),
         partitions: vec!["0".to_owned(), "1".to_owned()],
         feedback_interval: Some(2),
         text: TextFilterArgs {
@@ -281,8 +318,11 @@ fn flags_beat_the_recalled_config_field_by_field() {
             newer_than: Some(at(12)),
             ..TimeFilterArgs::default()
         },
-        disk_mode: Some(DiskModeArg::Immediate),
-        received_msg_path: Some("flag-inbound".to_owned()),
+        disk: DiskArgs {
+            disk_mode: Some(DiskModeArg::Immediate),
+            received_msg_path: Some("flag-inbound".to_owned()),
+            dump_content_only: false,
+        },
         ..ReadArgs::default()
     };
 
@@ -483,85 +523,6 @@ fn debug_of_the_job_never_shows_a_secret() {
     }
 }
 
-#[test]
-fn export_takes_recalled_export_settings_and_its_own_filters_only() {
-    let recalled = recalled_developer_config();
-
-    let job = export_job(
-        ExportArgs::default(),
-        Some(&recalled),
-        here(),
-        ConfigSource::Loaded,
-    )
-    .unwrap();
-
-    assert_eq!(job.export, recalled.storage.export);
-    assert_eq!(job.paths, DataPaths::new("recalled-data"));
-    assert_eq!(job.filters, CaptureFilters::default());
-}
-
-#[test]
-fn export_flags_beat_the_recalled_export_settings() {
-    let recalled = recalled_developer_config();
-    let args = ExportArgs {
-        data: DataArgs {
-            base_data_folder: Some("flag-data".to_owned()),
-            ..DataArgs::default()
-        },
-        format: Some(FormatArg::Json),
-        export_folder: Some("flag-exports".to_owned()),
-        condense_output: true,
-        include_metadata: Some(true),
-        use_local_time: true,
-        ignore_export_log: true,
-        text: TextFilterArgs {
-            dump_filter: None,
-            filter_regex: Some(TextFilter::regex("order-\\d+").unwrap()),
-        },
-        time: TimeFilterArgs {
-            between: Some(TimeWindow {
-                start: at(1),
-                end: at(2),
-            }),
-            ..TimeFilterArgs::default()
-        },
-    };
-
-    let job = export_job(args, Some(&recalled), here(), ConfigSource::Loaded).unwrap();
-
-    assert_eq!(job.paths, DataPaths::new("flag-data"));
-    assert_eq!(
-        job.export,
-        ExportSettings {
-            format: ExportFormat::Json,
-            include_metadata: true,
-            condense_output: true,
-            use_local_time: true,
-            export_folder: "flag-exports".to_owned(),
-            skip_already_exported: false,
-        }
-    );
-    assert_eq!(
-        job.filters.time,
-        Some(TimeFilter::Between {
-            start: at(1),
-            end: at(2)
-        })
-    );
-    assert_eq!(
-        job.filters.text,
-        Some(TextFilter::regex("order-\\d+").unwrap())
-    );
-}
-
-#[test]
-fn export_defaults_apply_without_config() {
-    let job = export_job(ExportArgs::default(), None, here(), ConfigSource::Missing).unwrap();
-
-    assert_eq!(job.export, ExportSettings::default());
-    assert_eq!(job.paths, DataPaths::new(".eh-data"));
-}
-
 #[tokio::test]
 async fn under_a_profile_the_recalled_data_folder_sits_inside_the_profile_folder() {
     let root = tempfile::tempdir().unwrap();
@@ -639,7 +600,6 @@ async fn a_profiles_absolute_folders_are_kept() {
 }
 
 const OUTSIDE_DATA_FOLDER: &str = "config.json names a data folder outside this folder";
-const OUTSIDE_EXPORT_FOLDER: &str = "config.json names an export folder outside this folder";
 const OUTSIDE_RECEIVED_PATH: &str = "config.json names a received message path outside this folder";
 
 /// `recalled_developer_config` named on the command line, so the send guard passes.
@@ -703,17 +663,14 @@ fn a_recalled_network_share_is_refused_as_a_data_folder() {
 #[test]
 fn a_recalled_data_folder_outside_the_current_folder_is_replaced_by_the_typed_one() {
     let recalled = recalled_with_folders("/elsewhere/data");
-    let data = || DataArgs {
-        base_data_folder: Some("typed-data".to_owned()),
-        ..DataArgs::default()
-    };
+    let data = || data_folder("typed-data");
     let mut send_flags = named_send_args();
     send_flags.data = data();
 
     let read = job(
         ReadArgs {
             data: data(),
-            received_msg_path: Some("typed-inbound".to_owned()),
+            disk: received_msg_path("typed-inbound"),
             ..ReadArgs::default()
         },
         Some(&recalled),
@@ -723,7 +680,10 @@ fn a_recalled_data_folder_outside_the_current_folder_is_replaced_by_the_typed_on
     let export = export_job(
         ExportArgs {
             data: data(),
-            export_folder: Some("typed-exports".to_owned()),
+            flags: ExportFlags {
+                export_folder: Some("typed-exports".to_owned()),
+                ..ExportFlags::default()
+            },
             ..ExportArgs::default()
         },
         Some(&recalled),
@@ -741,28 +701,6 @@ fn a_recalled_data_folder_outside_the_current_folder_is_replaced_by_the_typed_on
     assert_eq!(export.paths, DataPaths::new("typed-data"));
     assert_eq!(export.export.export_folder, "typed-exports");
     assert_eq!(send.paths, DataPaths::new("typed-data"));
-}
-
-#[test]
-fn a_recalled_export_folder_outside_the_current_folder_is_refused_for_export() {
-    let mut recalled = recalled_developer_config();
-    recalled.storage.export.export_folder = "/elsewhere/exports".to_owned();
-
-    let error = export_job(
-        ExportArgs::default(),
-        Some(&recalled),
-        here(),
-        ConfigSource::Loaded,
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "{OUTSIDE_EXPORT_FOLDER} ('/elsewhere/exports'). Pass --export-folder FOLDER to \
-             choose one for this run, or keep the setup in a profile (--profile NAME)."
-        )
-    );
 }
 
 #[test]
@@ -793,11 +731,8 @@ fn a_typed_folder_outside_the_current_folder_is_used_as_given() {
 
     let read = job(
         ReadArgs {
-            data: DataArgs {
-                base_data_folder: Some(folder.to_owned()),
-                ..DataArgs::default()
-            },
-            received_msg_path: Some(folder.to_owned()),
+            data: data_folder(folder),
+            disk: received_msg_path(folder),
             ..ReadArgs::default()
         },
         Some(&recalled),
@@ -837,10 +772,7 @@ fn saving(target: TargetArgs) -> TargetArgs {
 
 #[test]
 fn save_config_into_the_current_folder_refuses_a_typed_data_folder_outside_it() {
-    let data = || DataArgs {
-        base_data_folder: Some("/elsewhere/data".to_owned()),
-        ..DataArgs::default()
-    };
+    let data = || data_folder("/elsewhere/data");
     let mut send_flags = send_args(saving(developer()));
     send_flags.data = data();
 
@@ -864,7 +796,7 @@ fn save_config_into_the_current_folder_refuses_a_typed_received_message_path_out
     let error = error_of(
         ReadArgs {
             target: saving(developer()),
-            received_msg_path: Some("../inbound".to_owned()),
+            disk: received_msg_path("../inbound"),
             ..ReadArgs::default()
         },
         None,
@@ -888,7 +820,7 @@ async fn save_config_into_a_profile_keeps_a_typed_received_message_path_outside_
     let job = read_job(
         ReadArgs {
             target: saving(developer()),
-            received_msg_path: Some(folder.to_owned()),
+            disk: received_msg_path(folder),
             ..ReadArgs::default()
         },
         None,
@@ -1144,7 +1076,7 @@ fn send_keeps_the_recalled_settings_except_the_data_folder() {
         event_hub: Some("recalled-hub".to_owned()),
         ..TargetArgs::default()
     });
-    args.data.base_data_folder = Some("flag-data".to_owned());
+    args.data.base.base_data_folder = Some("flag-data".to_owned());
 
     let job = send(args, Some(&recalled), &Environment::default()).unwrap();
 
@@ -1685,11 +1617,4 @@ async fn a_profile_that_names_only_its_hub_sends_once_named_or_confirmed(
     );
 
     assert!(sent.is_ok(), "{sent:?}");
-}
-
-#[test]
-fn parse_regex_rejects_an_invalid_pattern() {
-    let error = parse_regex("(unclosed").unwrap_err();
-
-    assert!(error.contains("Invalid text filter regex"), "{error}");
 }

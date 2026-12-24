@@ -1,0 +1,104 @@
+Capture events from an event hub into the local archive
+
+Usage: eh read [OPTIONS]
+
+Options:
+  -s, --connection-string <STRING>
+          Event hub connection string. Visible in the process list and shell history: prefer the EH_CONNECTION_STRING environment variable, or pass it once with --save-config. E.g. 'Endpoint=sb://my-ns.servicebus.windows.net/;SharedAccessKeyName=my-policy;SharedAccessKey=...;EntityPath=orders'
+
+      --namespace <FQNS>
+          Fully qualified namespace, e.g. my-ns.servicebus.windows.net
+
+  -e, --entity-path <NAME>
+          Event hub name, e.g. orders
+
+      --auth <METHOD>
+          Authentication method; with --keyvault-url it is the credential used for the vault
+
+          Possible values:
+          - connection-string
+          - developer:         The local developer tools (Azure CLI, Azure Developer CLI)
+          - managed-identity:  The system-assigned managed identity
+          - client-secret:     A service principal: --tenant-id, --client-id, and EH_CLIENT_SECRET
+
+      --tenant-id <ID>
+          Directory (tenant) ID of the service principal's app registration (--auth client-secret); the secret comes from EH_CLIENT_SECRET or the saved secrets
+
+      --client-id <ID>
+          Application (client) ID of the service principal's app registration (--auth client-secret)
+
+      --keyvault-url <URL>
+          Key Vault holding the connection string, e.g. https://my-vault.vault.azure.net
+
+      --keyvault-secret <NAME>
+          Name of the Key Vault secret holding the connection string, e.g. eh-orders
+
+      --save-config
+          Save this run's settings to config.json (secrets go to the data folder's secrets file, not encrypted), then continue
+
+  -b, --base-data-folder <PATH>
+          Data folder holding the archive and the secrets file [default: .eh-data]
+
+      --no-config
+          Ignore config.json in the current folder
+
+      --profile <NAME>
+          Use the saved profile NAME (its config.json and data folder) instead of this folder's config.json; with --save-config, save to it, creating it if needed
+
+  -g, --consumer-group <NAME>
+          Consumer group, e.g. eh-local [default: $Default]
+
+  -p, --partition <ID>
+          Partition to read; repeat for several [default: all]
+
+  -i, --ignore-checkpoint
+          Start from the time filter or the earliest event instead of the stored checkpoint, and store every event again
+
+      --feedback-interval <SECONDS>
+          Seconds between progress updates [default: 1]
+
+      --dump-filter <KEYWORDS>
+          Comma-separated keywords; a message matches when its body contains any of them, ignoring case. Spaces around a keyword and empty items are ignored
+
+      --filter-regex <PATTERN>
+          Regular expression matched against the body, ignoring case unless the pattern starts with (?-i)
+
+      --older-than <TIME>
+          Only events enqueued before TIME
+
+      --older-or-equal <TIME>
+          Only events enqueued at or before TIME
+
+      --newer-than <TIME>
+          Only events enqueued after TIME
+
+      --newer-or-equal <TIME>
+          Only events enqueued at or after TIME
+
+      --during <TIME>
+          Only events enqueued during the hour, minute, or second TIME names (12:00:00 is the hour, 12:34:00 the minute, 12:34:56 the second); a full timestamp is required
+
+      --between <START..END>
+          Only events enqueued from START to END, both included
+
+      --disk-mode <MODE>
+          Also write matching messages to files: as they arrive, or when the run ends [default: off]
+          
+          [possible values: off, immediate, at-end]
+
+  -r, --received-msg-path <PATH>
+          Folder for message files, relative to the data folder unless absolute [default: inbound]
+
+      --dump-content-only
+          Write only the message body to message files
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  eh read -e orders                (connection string in EH_CONNECTION_STRING)
+  eh read --auth developer --namespace my-ns.servicebus.windows.net -e orders -g 'my-group'
+  eh read --auth developer --keyvault-url https://my-vault.vault.azure.net --keyvault-secret eh-orders
+  eh --verbose read --newer-than 2026-07-02T12:00:00Z --dump-filter error,timeout
+
+Timestamps are RFC3339 (2026-07-02T12:34:56Z) or a date (2026-07-02, midnight UTC).

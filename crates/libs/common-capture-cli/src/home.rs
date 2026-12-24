@@ -1,21 +1,20 @@
 //! Choosing where a run's `config.json` lives (the current folder, or a
 //! saved profile with `--profile`) and reading it.
 
-use crate::cli_utils::DataArgs;
-use crate::models::ConfigSource;
+use crate::outcome::ConfigSource;
+use crate::tool::ToolWords;
 use anyhow::{Result, bail};
-use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad};
+use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad, ToolConfigFile};
 use common_capture_store::workspace::{ConfigHome, ProfileName, Workspace};
-use eh_persistence::config::{ToolConfig, load_config};
 use std::path::PathBuf;
 
 /// A run's config home, the `config.json` recalled from it, and what
 /// happened to that file.
-pub(crate) type LoadedHome = (ConfigHome, Option<ToolConfig>, ConfigSource);
+pub type LoadedHome<C> = (ConfigHome, Option<C>, ConfigSource);
 
 /// Whether a subcommand offers `--save-config` and whether it was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Saving {
+pub enum Saving {
     /// The subcommand has no `--save-config`.
     NotOffered,
     No,
@@ -24,57 +23,56 @@ pub(crate) enum Saving {
 }
 
 /// The run's config home, the `config.json` recalled from it, and what
-/// happened to that file. Without `--profile`, the home is
-/// `current_folder` and its `config.json` is read only when `read_config`
-/// is set. With `--profile`, the home is the profile `locate` finds, and its
-/// `config.json` is always read: clap refuses `--profile` beside
-/// `--no-config` and `--dry-run`, the two runs that read none.
+/// happened to that file. Without a `profile`, the home is `current_folder`
+/// and its `config.json` is read only when `read_config` is set. With one,
+/// the home is the profile `locate` finds, and its `config.json` is always
+/// read. `load` is the tool's own reader of the `config.json` in a home.
 ///
 /// # Errors
 /// Fails when the profile name breaks the name rules, when the workspace
 /// cannot be found or listed, when the profile does not exist and the run
 /// does not save it, when the profile folder's `config.json` belongs to
-/// another tool, and when a `config.json` cannot be read or is not valid.
-pub(crate) async fn load_home(
-    data: &DataArgs,
+/// another tool, and when `load` fails.
+pub async fn load_home<C: ToolConfigFile>(
+    profile: Option<&str>,
     saving: Saving,
     read_config: bool,
     current_folder: PathBuf,
     locate: impl FnOnce() -> Result<Workspace>,
-) -> Result<LoadedHome> {
-    let Some(name) = &data.profile else {
+    load: impl AsyncFnOnce(&ConfigHome) -> Result<ConfigLoad<C>>,
+    words: &ToolWords,
+) -> Result<LoadedHome<C>> {
+    let Some(name) = profile else {
+        let home = ConfigHome::CurrentFolder(current_folder);
         let (recalled, source) = if read_config {
-            recall(load_config(&current_folder).await?)
+            recall(load(&home).await?)
         } else {
             (None, ConfigSource::Disabled)
         };
-        return Ok((ConfigHome::CurrentFolder(current_folder), recalled, source));
+        return Ok((home, recalled, source));
     };
 
     let name = ProfileName::parse(name)?;
     let workspace = locate()?;
-    let profile = workspace.profile(&name).await?;
-    let loaded = load_config(profile.dir()).await?;
+    let home = ConfigHome::Profile(workspace.profile(&name).await?);
+    let loaded = load(&home).await?;
     match (loaded, saving) {
-        (ConfigLoad::Loaded(config), Saving::NotOffered | Saving::No | Saving::Yes) => Ok((
-            ConfigHome::Profile(profile),
-            Some(*config),
-            ConfigSource::Loaded,
-        )),
-        (ConfigLoad::Missing, Saving::Yes) => {
-            Ok((ConfigHome::Profile(profile), None, ConfigSource::Missing))
+        (ConfigLoad::Loaded(config), Saving::NotOffered | Saving::No | Saving::Yes) => {
+            Ok((home, Some(*config), ConfigSource::Loaded))
         }
+        (ConfigLoad::Missing, Saving::Yes) => Ok((home, None, ConfigSource::Missing)),
         (ConfigLoad::Missing, Saving::No | Saving::NotOffered) => {
-            bail!(no_profile(&name, &workspace, saving))
+            bail!(no_profile(&name, &workspace, saving, words))
         }
         (ConfigLoad::Foreign, Saving::NotOffered | Saving::No | Saving::Yes) => bail!(
-            "'{}' is not an eh config; a profile folder holds eh's config.json",
-            profile.dir().join(CONFIG_FILE_NAME).display()
+            "'{}' is not an {name} config; a profile folder holds {name}'s config.json",
+            home.dir().join(CONFIG_FILE_NAME).display(),
+            name = words.name
         ),
     }
 }
 
-fn recall(loaded: ConfigLoad<ToolConfig>) -> (Option<ToolConfig>, ConfigSource) {
+fn recall<C>(loaded: ConfigLoad<C>) -> (Option<C>, ConfigSource) {
     match loaded {
         ConfigLoad::Missing => (None, ConfigSource::Missing),
         ConfigLoad::Foreign => (None, ConfigSource::Foreign),
@@ -84,11 +82,17 @@ fn recall(loaded: ConfigLoad<ToolConfig>) -> (Option<ToolConfig>, ConfigSource) 
 
 /// The error for a profile that does not exist, telling a run that can save
 /// how to create it.
-fn no_profile(name: &ProfileName, workspace: &Workspace, saving: Saving) -> String {
+fn no_profile(
+    name: &ProfileName,
+    workspace: &Workspace,
+    saving: Saving,
+    words: &ToolWords,
+) -> String {
     let name = name.as_str();
     let missing = format!(
-        "No profile named {name} in '{}'. `eh profile list` shows the saved ones",
-        workspace.root().display()
+        "No profile named {name} in '{}'. `{} profile list` shows the saved ones",
+        workspace.root().display(),
+        words.name
     );
     match saving {
         Saving::NotOffered => missing,

@@ -1420,6 +1420,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "common-capture-cli"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "common-capture",
+ "common-capture-store",
+ "common-cli",
+ "common-mock-data",
+ "common-utils",
+ "crossterm",
+ "rstest",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "common-capture-store"
 version = "1.0.0"
 dependencies = [
@@ -2405,12 +2425,12 @@ dependencies = [
  "clap",
  "common-azure",
  "common-capture",
+ "common-capture-cli",
  "common-capture-store",
  "common-cli",
  "common-mock-data",
  "common-signal-monitor",
  "common-utils",
- "crossterm",
  "eh-core",
  "eh-persistence",
  "inquire",

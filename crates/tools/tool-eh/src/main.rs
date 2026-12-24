@@ -1,8 +1,5 @@
 mod cli_utils;
-mod dry_run;
 mod event_loop;
-mod export_app;
-mod home;
 mod interactive;
 mod models;
 mod profile_app;
@@ -13,14 +10,23 @@ mod send_cli;
 mod settings;
 mod target_setup;
 
-use crate::cli_utils::initialize;
+use crate::cli_utils::{EH_WORDS, initialize};
 use crate::interactive::Start;
-use crate::models::{EhCommand, RunOutcome};
+use crate::models::EhCommand;
+use crate::send_cli::RENDER_CAP;
+use common_capture_cli::export::ExportStore;
+use common_capture_cli::outcome::{RunOutcome, rendered_error};
+use common_capture_cli::{dry_run, export, profiles};
+use common_capture_store::export::{ExportOptions, ExportOutcome};
+use common_capture_store::search::SearchQuery;
 use common_cli::tool_exit_helpers::{exit_error, exit_success, exit_with_code};
 use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
 use common_utils::constants::EXIT_CODE_INTERRUPTED_BY_USER;
-use common_utils::string_utils::escape_for_terminal_display;
 use eh_core::tls::install_crypto_provider;
+use eh_persistence::EH_TOOL;
+use eh_persistence::config::ToolConfig;
+use eh_persistence::store::MessageStore;
+use std::sync::atomic::AtomicBool;
 use tracing::error;
 
 /// Azure Event Hubs CLI.
@@ -49,10 +55,21 @@ async fn main() {
     let shutdown = setup_graceful_shutdown(false);
     let outcome = match command {
         EhCommand::Read(job) => read_app::run(*job, &shutdown).await,
-        EhCommand::Export(job) => export_app::run(*job, &shutdown).await,
+        EhCommand::Export(job) => {
+            export::run(
+                *job,
+                |paths| MessageStore::open(paths).map(EhExport),
+                &EH_TOOL,
+                &EH_WORDS,
+                &shutdown,
+            )
+            .await
+        }
         EhCommand::Send(job) => send_app::run(*job, &shutdown).await,
-        EhCommand::DryRun(job) => dry_run::run(*job, &shutdown),
-        EhCommand::ProfileList(workspace) => profile_app::run(&workspace).await,
+        EhCommand::DryRun(job) => dry_run::run(*job, RENDER_CAP, &EH_WORDS, &shutdown),
+        EhCommand::ProfileList(workspace) => {
+            profiles::run::<ToolConfig>(&workspace, profile_app::describe, &EH_WORDS).await
+        }
     };
 
     match outcome {
@@ -62,32 +79,28 @@ async fn main() {
     }
 }
 
+/// eh's archive as the export command reads it.
+#[derive(Clone)]
+struct EhExport(MessageStore);
+
+impl ExportStore for EhExport {
+    fn export(
+        &self,
+        query: &SearchQuery,
+        options: &ExportOptions,
+        progress: &mut dyn FnMut(&ExportOutcome),
+        cancel: &AtomicBool,
+    ) -> anyhow::Result<ExportOutcome> {
+        self.0.export(query, options, progress, cancel)
+    }
+
+    async fn close(self) -> anyhow::Result<()> {
+        self.0.close().await
+    }
+}
+
 /// Reports `error` once and exits 1.
 fn fail(error: &anyhow::Error) -> ! {
     error!("{}", rendered_error(error));
     exit_error();
-}
-
-/// The full error chain on one line, escaped: its text can carry event data
-/// or `config.json` values.
-fn rendered_error(error: &anyhow::Error) -> String {
-    escape_for_terminal_display(&format!("{error:#}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reported_error_has_its_whole_chain_with_control_bytes_escaped() {
-        let error =
-            anyhow::anyhow!("folder 'data\u{1b}]52;c;x\u{7}\rfake'").context("Failed to open");
-
-        let rendered = rendered_error(&error);
-
-        assert_eq!(
-            rendered,
-            "Failed to open: folder 'data\\u{1b}]52;c;x\\u{7}\\rfake'"
-        );
-    }
 }

@@ -11,6 +11,7 @@ license.workspace = true
 # Internal
 common-azure = { workspace = true }
 common-capture = { workspace = true }
+common-capture-cli = { workspace = true }
 common-capture-store = { workspace = true }
 common-cli = { workspace = true }
 common-mock-data = { workspace = true }
@@ -23,12 +24,12 @@ eh-persistence = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
-crossterm = { workspace = true }
 inquire = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+common-capture-cli = { workspace = true, features = ["test-support"] }
 rstest = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

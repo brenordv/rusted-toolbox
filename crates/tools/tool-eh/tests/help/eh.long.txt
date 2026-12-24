@@ -1,0 +1,48 @@
+Azure Event Hubs CLI: captures events into a local archive, exports them, and sends test events.
+
+`read` captures events from an event hub into the data folder's archive (optionally writing message files as it goes), `export` writes archived events to txt, csv, or json files, and `send` publishes one body a given number of times. The shared flags (`--app-header`, `--verbose`, `--log-level`, ...) go before the subcommand: `eh --verbose read ...`.
+
+Usage: eh [OPTIONS] <COMMAND>
+
+Commands:
+  read     Capture events from an event hub into the local archive
+  export   Export archived events to txt, csv, or json files
+  send     Send test events to an event hub
+  profile  Saved connection profiles in the workspace
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --app-header
+          Shows the header with tool name, version, and runtime options
+
+      --verbose
+          Enables verbose output
+
+      --log-level <DEFAULT_LOGGING_LEVEL>
+          Sets the log level. Output goes to stderr by default with no channel flag needed; `disabled` silences everything and overrides `RUST_LOG`, while every other level yields to `RUST_LOG` when it is set
+
+          Possible values:
+          - trace:    Trace level and above (most verbose)
+          - debug:    Debug level and above
+          - info:     Informational messages and above
+          - warn:     Warnings and above; synonym of `Warning`
+          - warning:  Warnings and above; synonym of `Warn`
+          - error:    Errors only
+          - disabled: No output; overrides `RUST_LOG`
+          
+          [default: Warning]
+
+      --log-to-console
+          Log to stdout instead of the default stderr
+
+      --log-to-file
+          If the tool should log to a file
+
+      --rotate-log-file-by-day
+          Rotate the log file by day
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

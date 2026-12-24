@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_fixtures::EH_WORDS;
 use common_cli::test_writers::{ClosedPipe, FailingDisk};
 
 const CAP: usize = 1 << 20;
@@ -106,7 +107,10 @@ fn each_ending_has_its_summary_and_outcome(
     #[case] summary: &str,
     #[case] outcome: RunOutcome,
 ) {
-    assert_eq!(ending(&printed, 5), (summary.to_owned(), outcome));
+    assert_eq!(
+        ending(&printed, 5, &EH_WORDS),
+        (summary.to_owned(), outcome)
+    );
 }
 
 #[test]

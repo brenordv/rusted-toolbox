@@ -21,6 +21,10 @@
 - `mqtt-core` also holds the message archive of mqtt, the layout of an exported message, the
   search by topic filter, the `config.json` of a profile, and the workspace of profiles. It
   builds on `common-capture-store`.
+- New general lib `common-capture-cli` 1.0.0 holds the command-line code that `eh` had and
+  other capture tools need: the shared flag groups, the config home, the terminal renderer, the
+  export command, the profile list, body loading, the template dry run, and the waits around a
+  stop. `eh` builds on it, and its behavior does not change.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full
