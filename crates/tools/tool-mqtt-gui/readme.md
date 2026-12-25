@@ -131,8 +131,8 @@ hold. The archive stores every message. The rules never change the topic filters
 3. Press **Apply rules**.
 
 The rules apply to the messages that arrive after that. The rows in the list stay. When no session
-runs, the rules apply to the next Connect. **Clear** removes the rules. **Save profile** also saves
-the applied rules.
+runs, the rules apply to the next Connect. **Clear** removes the rules. **Save profile** and **Save
+as profile…** also save the applied rules.
 
 ## Profiles
 
