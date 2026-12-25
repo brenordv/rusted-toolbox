@@ -1,9 +1,15 @@
 use super::*;
 use crate::form::ConnectForm;
+use crate::read::ReadInput;
 use crate::state::{ConnectionState, FailureStage};
 use crate::tasks::new_slot;
+use crate::test_harness::Harness;
+use crate::test_harness::builders::{broker_up, delivery_with, message, received, state};
 use crate::views;
-use common_gui_rune::tokens::WORKSPACE_SIZE;
+use common_gui_capture::list::ROW_CAP;
+use common_gui_capture::runtime::ShellApp;
+use common_gui_rune::test_harness::FRAME;
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::{
     BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkEvents, LinkRequests,
@@ -19,6 +25,9 @@ struct NoServices;
 impl Services for NoServices {
     fn prepare_session(&self, _attempt: u64, _request: ConnectRequest) {}
     fn stop_session(&self, _session: &EngineSession) {}
+    fn update_filters(&self, _session: &EngineSession, _filters: CaptureFilters) {}
+    fn rebuild_search(&self, _request: RebuildRequest) {}
+    fn export_one(&self, _request: ExportOneRequest) {}
     fn save_config(&self, _request: SaveRequest) {}
     fn switch_data_folder(&self, _paths: DataPaths) {}
     fn list_profiles(&self, _request: u64, _workspace: Workspace) {}
@@ -52,7 +61,7 @@ fn every_scenario_name_parses_and_an_unknown_one_lists_them() {
     assert_eq!(
         error,
         "Unknown MQTT_GUI_DEMO scenario 'nope'. Valid scenarios: live, flaky, error-details, \
-         profiles"
+         profiles, burst, seeded-read, seeded-topics"
     );
 }
 
@@ -250,6 +259,40 @@ async fn every_message_is_a_json_object_with_one_value() {
     }));
 }
 
+/// Every message of a burst after the subscription, with the time each one came at.
+async fn burst() -> Vec<(Duration, IncomingPublish)> {
+    let (requests, mut broker) = DemoBroker::new(Outage::Never).at_pace(Pace::Burst).split();
+    broker.next().await.unwrap();
+    requests
+        .subscribe(&[(TopicFilter::parse("#").unwrap(), Qos::AtMostOnce)])
+        .unwrap();
+    broker.next().await.unwrap();
+    let started = Instant::now();
+    let mut sent = Vec::new();
+    while let Ok(event) = tokio::time::timeout(Duration::from_secs(60), broker.next()).await {
+        let LinkEvent::Publish(publish) = event.unwrap() else {
+            panic!("the burst sends only messages");
+        };
+        sent.push((started.elapsed(), publish));
+    }
+    sent
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_burst_sends_two_thousand_readings_a_second_for_five_seconds_and_then_nothing() {
+    let sent = burst().await;
+
+    let by = |seconds: u64| {
+        let end = Duration::from_secs(seconds);
+        sent.iter().filter(|(at, _)| *at <= end).count() - 1
+    };
+    assert!(sent[0].1.retain);
+    assert_eq!(
+        [1, 2, 3, 4, 5, 60].map(by),
+        [2_000, 4_000, 6_000, 8_000, 10_000, 10_000]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_outage_drops_the_connection_once_after_six_seconds_and_ends_two_later() {
     let events = events_for(Outage::Once, Duration::from_secs(30)).await;
@@ -364,4 +407,110 @@ async fn a_session_runs_over_the_broker_and_stops(
 
     assert_eq!(seen, expected);
     assert_eq!(end, SessionEnd::Stopped);
+}
+
+// The burst on screen.
+
+/// The median, 95th percentile, and slowest of `frames`.
+fn spread(frames: &mut [Duration]) -> String {
+    frames.sort();
+    let at = |share: f64| frames[((frames.len() - 1) as f64 * share) as usize];
+    format!(
+        "median {:?}, p95 {:?}, max {:?}",
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    )
+}
+
+/// How long `inputs` and the frame that follows them take.
+fn timed_frame(h: &mut Harness, inputs: Vec<Input>) -> Duration {
+    let started = std::time::Instant::now();
+    for input in inputs {
+        h.rt.update_if(move |s, tx| s.apply_input(tx, input));
+    }
+    h.rt.frame(FRAME);
+    started.elapsed()
+}
+
+/// The burst as the window gets it at 60 frames a second: each frame's messages, a flush of the
+/// list every 15 frames, and a tick every 60. A step is timed with the frame that follows it, in
+/// a window of the default size and in the smallest one with the inspector open. Run in a
+/// release build: `cargo test -p mqtt-gui --release --lib --features demo,test-harness --
+/// --ignored --nocapture burst`.
+#[rstest]
+#[case::list_only(WORKSPACE_SIZE, false)]
+#[case::with_the_inspector(WORKSPACE_MIN, true)]
+#[ignore = "a release-build measurement, recorded in the PR"]
+fn the_burst_measured_frame_by_frame(#[case] size: (f32, f32), #[case] inspecting: bool) {
+    const A_FRAME: usize = 33;
+    let sent = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap()
+        .block_on(burst());
+    let mut h = Harness::new(state(), size);
+    let (id, _commands) = h.start_session();
+    h.session_events(id, vec![broker_up(false, 0)]);
+    h.rows_land(id, vec![message("home/first", 1)]);
+    if inspecting {
+        h.press("s1");
+    }
+    let stats = StatsTracker::new(Utc::now());
+    let (mut quiet, mut landing) = (Vec::new(), Vec::new());
+
+    for (number, frame) in sent.chunks(A_FRAME).enumerate() {
+        let events = frame.iter().enumerate().map(|(at, (_, publish))| {
+            stats.record_received(&publish.topic, Utc::now(), None);
+            received(publish.clone(), (number * A_FRAME + at) as i64 + 2)
+        });
+        let delivered = delivery_with(id, events.collect(), Some(stats.snapshot()));
+        let mut inputs = vec![delivered];
+        if number % 15 == 14 {
+            inputs.push(Input::Read(ReadInput::ListFlush));
+        }
+        if number % 60 == 59 {
+            inputs.push(Input::Tick(Utc::now()));
+        }
+        let frames = if inputs.len() > 1 {
+            &mut landing
+        } else {
+            &mut quiet
+        };
+        frames.push(timed_frame(&mut h, inputs));
+    }
+    h.deliver(Input::Read(ReadInput::ListFlush));
+
+    eprintln!(
+        "burst at {size:?}, inspector {inspecting}: rows landing {}; other frames {}",
+        spread(&mut landing),
+        spread(&mut quiet)
+    );
+    assert_eq!(h.state().read.list.rows().displayed().len(), ROW_CAP);
+}
+
+/// The burst's worst text: every row that lands has a topic of the longest length MQTT allows,
+/// 65,535 bytes. Run as [`the_burst_measured_frame_by_frame`].
+#[test]
+#[ignore = "a release-build measurement, recorded in the PR"]
+fn a_burst_of_the_longest_topics_measured_frame_by_frame() {
+    let topic = "site/".repeat(13_107);
+    let mut h = Harness::new(state(), WORKSPACE_MIN);
+    let (id, _commands) = h.start_session();
+    h.session_events(id, vec![broker_up(false, 0)]);
+
+    let mut landing: Vec<Duration> = (1..=100)
+        .map(|n| {
+            let arrived = delivery_with(id, vec![message(&topic, n)], None);
+            timed_frame(&mut h, vec![arrived, Input::Read(ReadInput::ListFlush)])
+        })
+        .collect();
+
+    eprintln!(
+        "burst of the longest topics at {WORKSPACE_MIN:?}: rows landing {}",
+        spread(&mut landing)
+    );
+    assert_eq!(topic.len(), usize::from(u16::MAX));
+    assert_eq!(h.state().read.list.rows().displayed().len(), 100);
 }

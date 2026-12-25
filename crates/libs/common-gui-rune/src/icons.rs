@@ -25,3 +25,4 @@ pub static FOLDER: Icon = lucide(
     "folder-open",
     include_str!("../assets/icons/folder-open.svg"),
 );
+pub static PIN: Icon = lucide("pin", include_str!("../assets/icons/pin.svg"));

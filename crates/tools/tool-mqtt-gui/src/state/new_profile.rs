@@ -106,7 +106,7 @@ impl AppState {
     /// Starts the save: the form's config with the data folder kept inside the profile folder,
     /// and the current data folder as the source of a stored password.
     fn start_create(&mut self, workspace: Workspace, name: ProfileName, out: &mut Outcome) {
-        let (mut config, given) = self.form.to_config();
+        let (mut config, given) = self.config_with_rules();
         let folder = self.new_profile_data_folder().to_owned();
         if folder != config.storage.base_data_folder {
             debug!(

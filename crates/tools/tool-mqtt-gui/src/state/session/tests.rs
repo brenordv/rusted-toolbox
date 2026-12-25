@@ -470,6 +470,7 @@ fn a_loss_and_a_reconnect_toggle_reconnecting_and_ask_for_the_filters_again(
         lines(&live.s),
         [
             "Connected to localhost:1883",
+            "Subscribed to granted/0 (QoS 0)",
             "Connection lost: reset by peer; retrying in 1s",
             line
         ]
@@ -581,7 +582,6 @@ fn a_folded_queue_of_control_events_ends_on_the_live_state_it_reports(
     reason: mqtt_core::session::SkipReason::Filtered,
     permit: mqtt_core::session::ViewPermit::none(),
 })]
-#[case::unstable(SessionEvent::Unstable { drops: 3, typed_client_id: true })]
 fn events_this_window_does_not_show_change_nothing(#[case] event: SessionEvent) {
     let mut live = Live::connected();
     let before = lines(&live.s).len();
@@ -590,6 +590,136 @@ fn events_this_window_does_not_show_change_nothing(#[case] event: SessionEvent) 
 
     assert!(!out.changed && out.effects.is_empty());
     assert_eq!(lines(&live.s).len(), before);
+}
+
+#[test]
+fn a_connection_that_keeps_ending_says_what_to_look_at_once_and_counts_as_new() {
+    let mut live = Live::connected();
+    live.events(vec![broker_lost("reset"), broker_up(true, 1)]);
+    let before = (lines(&live.s).len(), live.s.session_log.unseen());
+
+    let out = live.events(vec![
+        SessionEvent::Unstable {
+            drops: 3,
+            typed_client_id: false,
+        },
+        broker_lost("reset"),
+        broker_up(true, 1),
+    ]);
+
+    assert!(out.changed);
+    assert_eq!(
+        lines(&live.s)[before.0..],
+        [
+            "The broker keeps closing the connection right after it opens. It may be refusing a \
+             topic filter; check the Subscribed lines.",
+            "Connection lost: reset; retrying in 1s",
+            "Reconnected after 1 attempt"
+        ]
+    );
+    assert_eq!(live.s.session_log.unseen(), before.1 + 2);
+}
+
+#[test]
+fn an_answer_to_the_filters_logs_a_line_for_each_and_counts_the_refused_ones() {
+    let mut live = Live::connected();
+
+    live.events(vec![answered(2, 1)]);
+
+    assert_eq!(
+        lines(&live.s)[1..],
+        [
+            "Subscribed to granted/0 (QoS 0)",
+            "Subscribed to granted/1 (QoS 0)",
+            "The broker refused refused/0"
+        ]
+    );
+    assert_eq!(
+        kinds(&live.s)[1..],
+        [LogKind::Connection, LogKind::Connection, LogKind::Error]
+    );
+    assert_eq!(live.s.session_log.unseen(), 1);
+    assert!(matches!(
+        live.s.connection,
+        ConnectionState::Connected { .. }
+    ));
+}
+
+#[test]
+fn the_same_answer_after_a_reconnect_logs_nothing_and_another_one_does() {
+    let mut live = Live::connected();
+    live.events(vec![answered(1, 1)]);
+    let first = lines(&live.s).len();
+
+    live.events(vec![broker_lost("reset"), broker_up(true, 1)]);
+    live.events(vec![answered(1, 1)]);
+    let repeated = lines(&live.s).len();
+    let shown = link(&live.s).0;
+    live.events(vec![answered(1, 0)]);
+
+    assert_eq!(repeated, first + 2);
+    assert_eq!(
+        shown,
+        Subscription::Answered {
+            granted: 1,
+            refused: 1
+        }
+    );
+    assert_eq!(
+        lines(&live.s).last(),
+        Some(&"Subscribed to granted/0 (QoS 0)")
+    );
+}
+
+#[test]
+fn the_next_sessions_first_answer_is_logged_though_it_is_the_same() {
+    let mut live = Live::connected();
+    live.events(vec![answered(1, 0)]);
+    live.s.apply(stopped(live.id));
+    let mut next = Live::over(live.s);
+
+    next.events(vec![broker_up(false, 0), answered(1, 0)]);
+
+    assert_eq!(
+        lines(&next.s),
+        [
+            "Connected to localhost:1883",
+            "Subscribed to granted/0 (QoS 0)"
+        ]
+    );
+}
+
+#[test]
+fn a_filter_is_logged_on_one_line_without_control_characters() {
+    let mut live = Live::connected();
+    let filter = TopicFilter::parse("home/\u{202e}kitchen\n/#").unwrap();
+
+    live.events(vec![SessionEvent::Subscribed {
+        granted: vec![(filter.clone(), Qos::AtLeastOnce)],
+        refused: vec![filter],
+    }]);
+
+    assert_eq!(
+        lines(&live.s)[1..],
+        [
+            "Subscribed to home/ kitchen /# (QoS 1)",
+            "The broker refused home/ kitchen /#"
+        ]
+    );
+}
+
+#[test]
+fn the_same_loss_reported_five_times_is_one_line() {
+    let mut live = Live::connected();
+
+    for _ in 0..5 {
+        live.events(vec![broker_lost("reset by peer")]);
+    }
+
+    assert_eq!(
+        lines(&live.s)[1..],
+        ["Connection lost: reset by peer; retrying in 1s"]
+    );
 }
 
 #[test]

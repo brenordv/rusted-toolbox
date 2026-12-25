@@ -2,14 +2,16 @@
 //! journeys start from.
 
 use super::builders::{
-    self, HOME_BROKER, answered, broker_lost, broker_up, home_config, listing, profile_home, state,
-    with_profiles,
+    self, HOME_BROKER, answered, at, broker_lost, broker_up, home_config, listing, message,
+    profile_home, publish, received, state, stats_of, with_profiles,
 };
 use super::services::ServiceCall;
 use super::{Harness, shared};
+use crate::read::ReadInput;
 use crate::state::{AppState, Input};
 use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
 use chrono::TimeDelta;
+use common_capture::stats::StatsSnapshot;
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::workspace::ProfileEntry;
@@ -18,7 +20,8 @@ use common_gui_capture::views::profiles::{NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY}
 use common_gui_rune::notices::ToastKind;
 use common_gui_rune::tokens::SIDEBAR_MAX;
 use mqtt_core::config::MqttConfig;
-use mqtt_core::session::{SessionCommand, SessionEnd};
+use mqtt_core::link::IncomingPublish;
+use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent};
 use tokio::sync::mpsc;
 
 /// The profile picker's button.
@@ -66,6 +69,75 @@ pub fn retrying_long(size: (f32, f32)) -> Harness {
 pub fn connected(size: (f32, f32)) -> Harness {
     let (mut h, id, _) = session(size);
     h.session_events(id, vec![broker_up(false, 0), answered(1, 1)]);
+    h
+}
+
+/// The longest topic MQTT allows, in bytes.
+pub const LONGEST_TOPIC: usize = 65_535;
+
+/// A topic of [`LONGEST_TOPIC`] bytes.
+pub fn longest_topic() -> String {
+    "site/hall/line/"
+        .chars()
+        .cycle()
+        .take(LONGEST_TOPIC)
+        .collect()
+}
+
+/// A connected window with `events` on the screen, its topic filter granted.
+pub fn reading(size: (f32, f32), events: Vec<SessionEvent>) -> (Harness, u64) {
+    let (mut h, id, _) = session(size);
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 0)]);
+    h.rows_land(id, events);
+    h.take_calls();
+    (h, id)
+}
+
+/// The live list at its tallest: a broker that refused a topic filter, numbers of many digits, a
+/// window that fell behind, and 40 rows, the last one with the longest topic, a payload that is
+/// not valid UTF-8, and a sequence of 19 digits.
+pub fn live_list(size: (f32, f32)) -> Harness {
+    let (mut h, id, _) = session(size);
+    let stats = StatsSnapshot {
+        ui_dropped: 12_345,
+        filtered_out: 123_456_789,
+        ..stats_of(
+            (0..600)
+                .map(|n| (format!("site/line/{n:03}"), 123_456 + n))
+                .chain([(longest_topic(), 987_654_321)]),
+        )
+    };
+    let rows = (1..40).map(|n| message("site/hall/line", n));
+    let last = received(
+        IncomingPublish {
+            retain: true,
+            ..publish(&longest_topic(), b"\xffopen")
+        },
+        i64::MAX,
+    );
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 1)]);
+    h.deliver(builders::delivery_with(
+        id,
+        rows.chain([last]).collect(),
+        Some(stats),
+    ));
+    h.deliver(Input::Read(ReadInput::ListFlush));
+    h.deliver(Input::Tick(at()));
+    h.take_calls();
+    h
+}
+
+/// [`live_list`] with its last row in the inspector.
+pub fn inspecting(size: (f32, f32)) -> Harness {
+    let mut h = live_list(size);
+    h.press(&format!("s{}", i64::MAX));
+    h
+}
+
+/// [`live_list`] with the popover of the Received tile open.
+pub fn topics_open(size: (f32, f32)) -> Harness {
+    let mut h = live_list(size);
+    h.press("stat-received");
     h
 }
 

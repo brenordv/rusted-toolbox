@@ -15,12 +15,15 @@ mod key_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
+mod read_tests;
+#[cfg(test)]
 mod scenes;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod sweep_tests;
 
+use crate::read::ReadInput;
 use crate::state::{AppState, Input};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -151,6 +154,11 @@ impl Harness {
         shared::press_key(&mut self.rt, key);
     }
 
+    /// Presses `mod+f`.
+    pub fn mod_f(&mut self) {
+        shared::command(&mut self.rt, Key::Command('f'));
+    }
+
     /// Presses `alt+t`.
     pub fn alt_t(&mut self) {
         self.rt.key(KeyEvent {
@@ -214,6 +222,30 @@ impl Harness {
     /// Delivers `events` from `session`.
     pub fn session_events(&mut self, session: u64, events: Vec<SessionEvent>) {
         self.deliver(builders::delivery(session, events));
+    }
+
+    /// Delivers `events` from `session` and moves the rows they hold onto the screen.
+    pub fn rows_land(&mut self, session: u64, events: Vec<SessionEvent>) {
+        self.session_events(session, events);
+        self.deliver(Input::Read(ReadInput::ListFlush));
+    }
+
+    /// Answers the newest recorded quick search as the services do, and forgets every other call
+    /// recorded since they were last taken.
+    ///
+    /// # Panics
+    /// When no search was recorded since the calls were last taken.
+    pub fn answer_search(&mut self) {
+        let calls = self.take_calls();
+        let Some(request) = calls.iter().rev().find_map(|call| match call {
+            ServiceCall::RebuildSearch(request) => Some(request),
+            _ => None,
+        }) else {
+            panic!("no search asked for the rows: {calls:?}");
+        };
+        self.deliver(Input::Read(ReadInput::SearchRebuilt(builders::rebuilt(
+            request,
+        ))));
     }
 
     /// Removes and returns every call recorded so far.

@@ -18,6 +18,7 @@ pub use session::{
 };
 
 use crate::form::{ConnectForm, PendingSave, relative_ca_file};
+use crate::read::{InspectorInput, ReadEffect, ReadInput, ReadState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use chrono::{DateTime, Utc};
 use common_capture_store::config_file::ConfigLoad;
@@ -33,7 +34,7 @@ use common_gui_rune::notices::{Notices, ToastInput, ToastKind, ToastMark};
 use common_gui_rune::panes::{PaneFit, fit, hold_shown};
 use common_gui_rune::tokens::{SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH};
 use common_utils::file_system::get_current_dir;
-use mqtt_core::config::MqttConfig;
+use mqtt_core::config::{MqttConfig, SensitiveValues};
 use rune_kit::PaneState;
 use std::path::PathBuf;
 use tracing::{debug, info};
@@ -156,6 +157,17 @@ pub enum Input {
         request: u64,
         result: Result<Profile, String>,
     },
+    /// Something for the Read section.
+    Read(ReadInput),
+}
+
+impl Input {
+    /// `input` for the inspector of `section`.
+    pub fn inspector(section: Section, input: InspectorInput) -> Self {
+        match section {
+            Section::Read => Self::Read(ReadInput::Inspector(input)),
+        }
+    }
 }
 
 /// Work `apply` asks the runtime glue to do.
@@ -186,6 +198,8 @@ pub enum Effect {
     },
     /// Save the form as a new profile; the result comes back as [`Input::ProfileCreated`].
     CreateProfile(CreateRequest),
+    /// Work the Read section asked for.
+    Read(ReadEffect),
     ReopenWindow,
     /// Close the archive and end the process.
     Quit,
@@ -208,6 +222,17 @@ pub enum Motion {
     Still,
     /// Animate, though no input caused it (the first connect, a toast).
     Animated,
+    /// Land at once, whatever else the commit changes: live rows do not animate in.
+    Instant,
+}
+
+/// The motion of a commit that shows a toast: it moves, though no input may have caused it. One
+/// that asked to land at once still does.
+fn toast_motion(motion: Motion) -> Motion {
+    match motion {
+        Motion::Still | Motion::Animated => Motion::Animated,
+        Motion::Instant => Motion::Instant,
+    }
 }
 
 /// The whole UI state.
@@ -223,6 +248,7 @@ pub struct AppState {
     pub pill_open: bool,
     pub section: Section,
     pub connection: ConnectionState,
+    pub read: ReadState,
     pub form: ConnectForm,
     pub sheet_open: bool,
     /// Whether the sheet's profile picker lists its options.
@@ -244,6 +270,8 @@ pub struct AppState {
     quit: QuitWatch<Job>,
     /// What happened to the connection since the last Connect.
     pub session_log: SessionLog<LogKind>,
+    /// The broker's answer the session log's subscription lines tell, since the last Connect.
+    logged_answer: Option<session::FilterAnswer>,
     next_attempt: u64,
     /// The latest time an input brought, for what `apply` must date itself.
     clock: DateTime<Utc>,
@@ -278,6 +306,7 @@ impl AppState {
             pill_open: false,
             section: Section::Read,
             connection: ConnectionState::Disconnected,
+            read: ReadState::default(),
             form: ConnectForm::default(),
             sheet_open: false,
             profile_picker_open: false,
@@ -290,6 +319,7 @@ impl AppState {
             notices: Notices::default(),
             quit: QuitWatch::default(),
             session_log: SessionLog::default(),
+            logged_answer: None,
             next_attempt: 0,
             clock: Utc::now(),
         }
@@ -348,11 +378,34 @@ impl AppState {
             Input::ProfileCreated { request, result } => {
                 self.profile_created(request, result, &mut out);
             }
+            Input::Read(input) => self.read_input(input, &mut out),
         }
         self.settle_toasts(toasts_before, &mut out);
         self.quit_rule(&mut out);
         self.settle_waited(&mut out);
         out
+    }
+
+    fn read_input(&mut self, input: ReadInput, out: &mut Outcome) {
+        let paths = self.data_paths();
+        let read = self.read.apply(input, &self.connection, paths);
+        for (kind, text) in read.toasts {
+            self.toast(kind, text);
+        }
+        out.effects
+            .extend(read.effects.into_iter().map(Effect::Read));
+        out.changed = read.changed;
+        if read.rows_landed {
+            out.motion = Motion::Instant;
+        }
+    }
+
+    /// The form's config with the read rules in force, so a session's first filters and a saved
+    /// `config.json` match the sidebar, and the typed password.
+    fn config_with_rules(&self) -> (MqttConfig, SensitiveValues) {
+        let (mut config, given) = self.form.to_config();
+        config.read.filters = self.read.rules_applied.clone();
+        (config, given)
     }
 
     /// Opens the sheet; refused while a session prepares, runs, or finishes.
@@ -393,7 +446,7 @@ impl AppState {
             self.show_issues = true;
             return;
         }
-        let (mut config, given) = self.form.to_config();
+        let (mut config, given) = self.config_with_rules();
         relative_ca_file(&mut config, profile.dir());
         self.save_status = SaveStatus::Saving(SaveTo::Home(self.form.pending_save()));
         out.effects.push(Effect::SaveConfig(SaveRequest {
@@ -448,6 +501,9 @@ impl AppState {
         if self.save_status.is_saving() {
             return Some("The data folder can change once the save finishes.");
         }
+        if self.read.export_running() {
+            return Some("The data folder can change once the message export ends.");
+        }
         None
     }
 
@@ -498,6 +554,14 @@ impl AppState {
         self.clock = now;
         out.changed = self.notices.tick_toasts();
         out.changed |= self.notices.tick_details(now);
+        let connected = match self.connection {
+            ConnectionState::Connected { .. } => true,
+            ConnectionState::Disconnected
+            | ConnectionState::Connecting { .. }
+            | ConnectionState::Stopping { .. }
+            | ConnectionState::Failed(_) => false,
+        };
+        out.changed |= self.read.tick(now, connected);
         if out.changed {
             out.motion = Motion::Animated;
         }
@@ -545,13 +609,13 @@ impl AppState {
     fn settle_toasts(&mut self, before: ToastMark, out: &mut Outcome) {
         if self.notices.settle(before) {
             out.changed = true;
-            out.motion = Motion::Animated;
+            out.motion = toast_motion(out.motion);
         }
     }
 
-    /// The width the sidebar shows at in a window `window` points wide.
+    /// The widths the sidebar and the inspector show at in a window `window` points wide.
     pub fn pane_fit(&self, window: f32) -> PaneFit {
-        fit(window, &self.sidebar, None)
+        fit(window, &self.sidebar, Some(&self.read.inspector.pane))
     }
 
     /// The sidebar, its stored width first lowered to the width it shows at `window_width`, so a
@@ -562,6 +626,15 @@ impl AppState {
             .map(|window| self.pane_fit(window).sidebar);
         hold_shown(&mut self.sidebar, shown);
         &mut self.sidebar
+    }
+
+    /// The inspector, held like [`held_pane`](Self::held_pane) holds the sidebar.
+    pub fn held_inspector(&mut self) -> &mut PaneState {
+        let shown = self
+            .window_width
+            .and_then(|window| self.pane_fit(window).inspector);
+        hold_shown(&mut self.read.inspector.pane, shown);
+        &mut self.read.inspector.pane
     }
 }
 

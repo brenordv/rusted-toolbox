@@ -1,11 +1,8 @@
 # mqtt-gui
 
 `mqtt-gui` is a desktop window for MQTT 3.1.1 brokers. It connects to a broker, subscribes to
-topic filters, and stores every message in the same local archive that the
-[mqtt](../tool-mqtt/readme.md) command uses.
-
-This version does not list the messages in the window. To see them, close mqtt-gui and run
-`mqtt export` on the same data folder.
+topic filters, and lists the messages as they arrive. It stores every message in the same local
+archive that the [mqtt](../tool-mqtt/readme.md) command uses.
 
 ```bash
 mqtt-gui                      # opens the window
@@ -47,8 +44,9 @@ The sheet has these groups:
 
 The pill in the toolbar shows the state of the connection. Press it to see the broker, the profile,
 the data folder, the log file, the version, and the session log. The session log lists each
-connect, each loss, and each failure since the last Connect. An error that repeats shows one time.
-The number in the pill counts the losses and the failures since you last opened it.
+connect, each loss, and each failure since the last Connect. It also lists each topic filter that
+the broker granted or refused. An error that repeats shows one time. The number in the pill counts
+the problems since you last opened it.
 
 | Pill | Meaning |
 |---|---|
@@ -59,6 +57,7 @@ The number in the pill counts the losses and the failures since you last opened 
 | Connected · subscribing | The broker did not answer the topic filters yet. |
 | Connected · 2 topic filters | The broker granted this number of topic filters. |
 | Reconnecting | The connection dropped. mqtt-gui tries again. |
+| Not receiving updates | The session sent no statistics for 3 seconds. |
 | Finishing session | The session writes its last message files. |
 | Failed | The session ended with an error. The window shows the error. |
 
@@ -67,6 +66,73 @@ A broker that is not reachable is not a failure. mqtt-gui tries again until you 
 
 The window shows 140 characters of a long error. **View details** opens the full text, and
 **Copy error** copies it.
+
+## Reading
+
+While a session is connected, the Read section shows the statistics, the quick search, and the
+message list. When the session ends, the list empties. The messages stay in the archive.
+
+### Statistics
+
+The statistics change one time each second. The counts start at zero with each Connect.
+
+| Tile | Shows |
+|---|---|
+| Received | The messages that arrived. Press it to see the count for each topic. |
+| Rate, Peak rate | The messages for each second, now and at the highest. |
+| Stored | The messages that the archive holds from this session. |
+| Filtered out | The messages that the read rules hide. The archive still stores them. |
+| Last message | The time since the last message. It has the warning color after 30 seconds. |
+| Elapsed | The time since the session started. |
+| Topics | The number of topics that sent a message. A `+` means that there are more topics. |
+| UI dropped | The rows that the list missed under a high load. The archive holds the messages. |
+
+The Received list names the 20 topics with the most messages. **Other topics** counts the rest.
+
+### Message list
+
+- The list shows the newest 5,000 messages, or fewer when the messages are very large. The archive
+  holds the older ones.
+- The columns are Received, Topic, QoS, Retained, Size, and Preview. A pin marks a retained
+  message. The size is the size of the message as the broker sent it.
+- The times are UTC. The inspector also shows the local time.
+- At the bottom, the list follows the new messages. When you scroll up, the list stays in place,
+  and the **new** button takes you back to the newest message.
+- A long topic loses its middle. Hold the pointer over the topic to see more of it.
+
+**Filter rows** hides the rows that do not contain the text. It searches the topic and the full
+body, and ignores upper and lower case. Press `.*` to use a regular expression. The filter changes
+only the list.
+
+### Inspector
+
+Press a message to open the inspector. It shows the topic, the metadata, and the first 256 KB of
+the body.
+
+- **Copy body** copies the full body. **Copy as JSON** copies the full record.
+- **Export…** writes that one message to a `txt`, `csv`, or `json` file that you select. The
+  suggested file name has the receive time and the sequence number, and never the topic.
+- For a payload that is not valid UTF-8, the inspector shows replacement characters. The original
+  bytes are in **Copy as JSON** and in a `json` export with metadata, as base64.
+
+A spreadsheet program can run a cell that starts with `=`, `+`, `-`, or `@` as a formula. In a
+`csv` file, the message body and the topic column can hold such text. Another machine can choose
+both.
+
+The clipboard gets copied text without encryption. On Windows, the clipboard history can keep it.
+
+### Read rules
+
+The read rules in the sidebar select the messages that the list shows and that the message files
+hold. The archive stores every message. The rules never change the topic filters.
+
+1. Select **Contains** or **Regex**.
+2. Type the keywords, with commas between them, or the pattern.
+3. Press **Apply rules**.
+
+The rules apply to the messages that arrive after that. The rows in the list stay. When no session
+runs, the rules apply to the next Connect. **Clear** removes the rules. **Save profile** also saves
+the applied rules.
 
 ## Profiles
 
@@ -113,10 +179,14 @@ stored messages stay in the archive after a forced quit.
 | Key | Does |
 |---|---|
 | Return in the sheet | Presses Connect. In Topic filters, it adds a line. |
-| Escape | Closes the sheet or the error details, and folds the notifications. |
+| Escape | Closes the sheet, the error details, or the open popover, and folds the notifications. In Filter rows, it clears the text. In the message list, it clears the selection. |
+| Ctrl+F (Cmd+F on macOS) | Moves the focus to Filter rows. |
+| Down in Filter rows | Moves the focus to the message list. |
+| Up, Down, Home, End in the message list | Move the selection. |
+| Ctrl+C (Cmd+C on macOS) in the message list | Copies the body of the selected message. |
 | Alt+T | Spreads the notifications and moves the focus to the first one. |
 
-Alt+T does nothing while the sheet or the error details are open.
+Ctrl+F and Alt+T do nothing while the sheet or the error details are open.
 
 ## Log
 
@@ -142,6 +212,12 @@ MQTT_GUI_DEMO=flaky cargo run -p mqtt-gui --features demo --bin mqtt-gui-demo
 | `flaky` | The same broker, which drops the connection one time after 6 seconds. |
 | `error-details` | A connect that failed with an error of 2,000 characters, with its details open. |
 | `profiles` | The sheet over two profiles that load and one that cannot. |
+| `burst` | A broker that sends 2,000 messages each second for 5 seconds, and then nothing. |
+| `seeded-read` | A connected window with a full list. The inspector shows a message with a topic of 300 characters. The list also holds a retained message and one that is not valid UTF-8. |
+| `seeded-topics` | A connected window with one message from each of 600 topics. The broker refused one topic filter. |
+
+No session runs behind the two `seeded` scenarios. After 3 seconds, the pill shows "Not receiving
+updates".
 
 Debug builds accept the agent flags of Rune, such as `--snap`, `--script`, and `--size`.
 
@@ -153,6 +229,12 @@ The view tests run the real view without a window, a GPU, or a broker.
 cargo test -p mqtt-gui --features demo,test-harness
 ```
 
+The tests with the name `burst` that measure the time of each frame need a release build:
+
+```bash
+cargo test -p mqtt-gui --release --lib --features demo,test-harness -- --ignored --nocapture --test-threads 1 burst
+```
+
 ## Visual checks (per release)
 
 Do each check with the light and with the dark appearance of the system.
@@ -162,8 +244,26 @@ Connected window:
 1. Start the `live` scenario.
 2. Press Connect, and press Connect in the sheet.
 3. Make sure that the pill shows "Connected · 1 topic filter".
-4. Press Disconnect.
-5. Make sure that the pill shows "Not connected".
+4. Make sure that new rows arrive and that the list follows them.
+5. Type `(` in Filter rows, and press `.*`.
+6. Make sure that an error shows below the field, and that the rows stay.
+7. Press Disconnect.
+8. Make sure that the pill shows "Not connected".
+
+List and inspector:
+
+1. Start the `seeded-read` scenario.
+2. Make sure that the title of the inspector shows both ends of the topic and the sequence number.
+3. Make sure that each column of the list is readable at the smallest window size.
+4. Select the message with the topic `home/garage/door`.
+5. Make sure that the inspector shows a warning and says where the original bytes are.
+
+Topics:
+
+1. Start the `seeded-topics` scenario.
+2. Make sure that a caption says that the broker refused 1 topic filter.
+3. Press Received.
+4. Make sure that the popover names 20 topics and then "Other topics".
 
 Reconnect:
 

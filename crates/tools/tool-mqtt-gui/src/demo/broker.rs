@@ -12,8 +12,8 @@ use tokio::time::{Instant, sleep_until};
 
 /// How long the first connect takes.
 const CONNECT_TAKES: Duration = Duration::from_millis(300);
-/// Eight messages a second.
-const MESSAGE_EVERY: Duration = Duration::from_millis(125);
+/// The readings a burst sends: 5 seconds of them.
+const BURST_READINGS: u32 = 10_000;
 /// How long the connection lasts before the outage.
 const OUTAGE_AFTER: Duration = Duration::from_secs(6);
 const OUTAGE_TAKES: Duration = Duration::from_secs(2);
@@ -39,14 +39,51 @@ pub enum Outage {
     Once,
 }
 
+/// How fast the readings come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// Eight a second.
+    Steady,
+    /// 2,000 a second, and none after [`BURST_READINGS`].
+    Burst,
+}
+
+impl Pace {
+    /// The time from one message to the next.
+    fn every(self) -> Duration {
+        match self {
+            Self::Steady => Duration::from_millis(125),
+            Self::Burst => Duration::from_micros(500),
+        }
+    }
+
+    /// Whether another reading follows the first `sent`.
+    fn goes_on(self, sent: u32) -> bool {
+        match self {
+            Self::Steady => true,
+            Self::Burst => sent < BURST_READINGS,
+        }
+    }
+}
+
 /// A broker for one session.
 pub struct DemoBroker {
     outage: Outage,
+    pace: Pace,
 }
 
 impl DemoBroker {
+    /// A broker that sends its readings at [`Pace::Steady`].
     pub fn new(outage: Outage) -> Self {
-        Self { outage }
+        Self {
+            outage,
+            pace: Pace::Steady,
+        }
+    }
+
+    /// The same broker, its readings at `pace`.
+    pub fn at_pace(self, pace: Pace) -> Self {
+        Self { pace, ..self }
     }
 }
 
@@ -59,6 +96,7 @@ impl BrokerLink for DemoBroker {
         let events = DemoEvents {
             requests,
             outage: self.outage,
+            pace: self.pace,
             line: Line::Down {
                 back_at: Instant::now() + CONNECT_TAKES,
             },
@@ -126,7 +164,7 @@ enum Line {
 /// What the broker sends next, and when.
 #[derive(Clone, Copy)]
 enum Sends {
-    /// Nothing: no subscription yet, or the session disconnected.
+    /// Nothing: no subscription yet, the last reading went out, or the session disconnected.
     Nothing,
     /// The retained message, which follows the subscription.
     Status(Instant),
@@ -147,6 +185,7 @@ pub struct DemoEvents {
     requests: mpsc::UnboundedReceiver<Request>,
     /// The outage still to come.
     outage: Outage,
+    pace: Pace,
     line: Line,
     /// How many readings went out.
     readings: u32,
@@ -162,11 +201,13 @@ impl LinkEvents for DemoEvents {
             Line::Up { drops_at, sends } => tokio::select! {
                 biased;
                 request = self.requests.recv() => self.answer(request, drops_at),
-                () = reached(drops_at) => {
+                _ = reached(drops_at) => {
                     self.line = Line::Down { back_at: Instant::now() + OUTAGE_TAKES };
                     Err(LinkError::Transient(OUTAGE_ERROR.to_owned()))
                 }
-                () = reached(sends.at()) => Ok(LinkEvent::Publish(self.message(sends, drops_at))),
+                at = reached(sends.at()) => {
+                    Ok(LinkEvent::Publish(self.message(sends, at, drops_at)))
+                }
             },
         }
     }
@@ -215,20 +256,24 @@ impl DemoEvents {
         }
     }
 
-    /// The message `sends` names; a reading follows every message.
-    fn message(&mut self, sends: Sends, drops_at: Option<Instant>) -> IncomingPublish {
-        self.line = Line::Up {
-            drops_at,
-            sends: Sends::Reading(Instant::now() + MESSAGE_EVERY),
-        };
-        match sends {
+    /// The message `sends` names, due at `at`. The next reading is due one step of the pace
+    /// later, whenever this one went out: the clock is coarser than the burst's steps.
+    fn message(&mut self, sends: Sends, at: Instant, drops_at: Option<Instant>) -> IncomingPublish {
+        let message = match sends {
             Sends::Nothing | Sends::Reading(_) => {
-                let (topic, body) = reading(self.readings);
+                let message = reading(self.readings);
                 self.readings = self.readings.wrapping_add(1);
-                publish(topic, body, false)
+                message
             }
-            Sends::Status(_) => publish(STATUS_TOPIC, r#"{"state":"online"}"#.to_owned(), true),
-        }
+            Sends::Status(_) => status(),
+        };
+        let sends = if self.pace.goes_on(self.readings) {
+            Sends::Reading(at + self.pace.every())
+        } else {
+            Sends::Nothing
+        };
+        self.line = Line::Up { drops_at, sends };
+        message
     }
 }
 
@@ -242,19 +287,27 @@ fn publish(topic: &str, body: String, retain: bool) -> IncomingPublish {
     }
 }
 
-/// The topic and the body of reading `number`: the sensors take turns, and each value moves up
-/// and down by at most 0.6.
-fn reading(number: u32) -> (&'static str, String) {
+/// The one retained message.
+pub(super) fn status() -> IncomingPublish {
+    publish(STATUS_TOPIC, r#"{"state":"online"}"#.to_owned(), true)
+}
+
+/// Reading `number`: the sensors take turns, and each value moves up and down by at most 0.6.
+pub(super) fn reading(number: u32) -> IncomingPublish {
     let sensors = SENSORS.len() as u32;
     let (topic, value, middle) = SENSORS[(number % sensors) as usize];
     let drift = f64::from(number / sensors * 7 % 13) / 10.0 - 0.6;
-    (topic, format!("{{\"{value}\":{:.1}}}", middle + drift))
+    let body = format!("{{\"{value}\":{:.1}}}", middle + drift);
+    publish(topic, body, false)
 }
 
-/// Resolves at `at`; never for `None`.
-async fn reached(at: Option<Instant>) {
+/// Resolves at `at` and returns it; never for `None`.
+async fn reached(at: Option<Instant>) -> Instant {
     match at {
-        Some(at) => sleep_until(at).await,
+        Some(at) => {
+            sleep_until(at).await;
+            at
+        }
         None => std::future::pending().await,
     }
 }

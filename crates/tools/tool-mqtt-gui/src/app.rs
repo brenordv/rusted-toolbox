@@ -1,6 +1,7 @@
 //! Glue between the pure state machine and the running app: the `App` builder both binaries use
 //! and the effect runner.
 
+use crate::read::ReadEffect;
 use crate::services::Services;
 use crate::state::{AppState, Effect, Input, Motion, Outcome};
 use crate::views;
@@ -8,7 +9,7 @@ use common_gui_rune::notices::{NoticeHost, NoticeInput, Notices, ToastKind, retu
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use common_gui_rune::window::WatchHooks;
 use rune::{App, AppHandle, AppSpec, Tx};
-use tracing::error;
+use tracing::{debug, error};
 
 /// Builds the app: closing the window keeps the process for a session's at-end pass, the window
 /// never gets smaller than [`WORKSPACE_MIN`], and `make_state` builds the first state, services
@@ -114,17 +115,24 @@ fn run_effect(services: &dyn Services, state: &AppState, effect: Effect) {
         Effect::ListProfiles { request, workspace } => services.list_profiles(request, workspace),
         Effect::LoadProfile { request, home } => services.load_profile(request, home),
         Effect::CreateProfile(request) => services.create_profile(request),
+        Effect::Read(ReadEffect::UpdateFilters(filters)) => match state.connection.session() {
+            Some(session) => services.update_filters(session, filters),
+            None => debug!("read rules not sent: the session already ended"),
+        },
+        Effect::Read(ReadEffect::RebuildSearch(request)) => services.rebuild_search(request),
+        Effect::Read(ReadEffect::ExportOne(request)) => services.export_one(request),
         Effect::ReopenWindow => services.reopen_window(),
         Effect::Quit => services.quit(),
     }
 }
 
 /// Applies a commit's motion: a first connect and a toast animate even though no input caused
-/// them.
+/// them, and rows land at once.
 pub fn apply_motion(outcome: &Outcome, tx: &mut Tx) {
     match outcome.motion {
         Motion::Still => {}
         Motion::Animated => tx.animated(),
+        Motion::Instant => tx.instant(),
     }
 }
 
@@ -138,6 +146,9 @@ fn services_missing(state: &mut AppState, effect: &Effect) {
         Effect::SwitchDataFolder(_) => "switch the data folder",
         Effect::ListProfiles { .. } => "list the profiles",
         Effect::LoadProfile { .. } => "open the profile",
+        Effect::Read(ReadEffect::UpdateFilters(_)) => "change the read rules",
+        Effect::Read(ReadEffect::RebuildSearch(_)) => "filter the list",
+        Effect::Read(ReadEffect::ExportOne(_)) => "export the message",
         Effect::ReopenWindow => "reopen the window",
         Effect::Quit => "quit",
     };
