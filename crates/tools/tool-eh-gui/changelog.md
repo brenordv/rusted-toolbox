@@ -30,6 +30,21 @@
   window, the bar used to draw over both panes.
 - The archive search, page loading, and bulk export log lines carry `common_gui_capture::archive`
   and `common_gui_capture::runtime` targets. A filter on `eh_gui` no longer matches them.
+- The inspector shows a body that is valid JSON with line breaks and indentation. Control
+  characters show as spaces, and so do the characters that change the direction of text. Copy body
+  copies the body as it came.
+- The Read and Export inspectors no longer share one scroll position.
+- The capture rules scroll when the window is too short for them, and Apply rules and Clear stay in
+  view. With several issues in the rules, the two buttons used to go past the bottom of the window.
+- When you go to a field of the Send sidebar or the connection sheet with Tab, its issue is in view
+  too.
+- The line next to Send shows how a send ended when a field gets an issue during the send. It used
+  to show only "Fix 1 field to send".
+- An export of one message uses the format and the Metadata setting that were set at the press on
+  Export. A change while the file dialog was open gave a file whose name and contents did not match.
+- A screen reader reads when an export of all matches starts, stops, and ends.
+- A second press on Force quit has no effect. The log gives `force_quit` as the reason for the
+  canceled send, where it gave `window_closed`.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

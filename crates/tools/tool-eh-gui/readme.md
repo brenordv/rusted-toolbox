@@ -154,7 +154,10 @@ While a session captures, the Read section shows:
   first 256 KB; Copy body copies all of it), Copy as JSON, and Export, which writes that one
   message as txt, csv, or json to a file you pick (with csv, mind spreadsheet apps that run
   cells starting with `=`, `+`, `-`, or `@` as formulas). Exporting one message does not count
-  in the archive's export log.
+  in the archive's export log. A body that is valid JSON shows with line breaks and indentation.
+  When that form is longer than 256 KB, the body shows as it came. Control characters show as
+  spaces, and so do the characters that change the direction of text. Copy body copies the body
+  as it came, without these changes.
 - **The session log**, in the connection pill's popover: partition errors and ends, with a
   count on the pill until you open it.
 
@@ -169,7 +172,8 @@ timestamp or a date (`2026-07-02` is midnight UTC; During needs a full timestamp
 `eh read --during` does); a text rule takes comma-separated keywords or a regular expression.
 Apply rules sends them to the running session; rows already in the list stay. While no session
 runs, applied rules are kept for the next Connect, and Save config writes them to
-`config.json`. A recalled `config.json` fills them in at launch.
+`config.json`. A recalled `config.json` fills them in at launch. When the window is too short for
+the rules, the rules scroll, and Apply rules and Clear stay in view.
 
 ## Exporting
 

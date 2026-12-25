@@ -16,7 +16,10 @@
 - `list`, `search`, and `live`: `LiveList`, the live rows of a session with their quick search, and
   `LiveStats`. They are generic over the message type (`ListRecord` of `common-capture`).
 - `inspector`: `InspectorState`, the selected message with its copy feedback and its export. The
-  tool names the exported file (`InspectorSpec::file_stem`).
+  tool names the exported file (`InspectorSpec::file_stem`). The format and the metadata choice of
+  an export are the ones at the press on Export (`ExportPicks`).
+- The inspector indents a body that is valid JSON, and shows control and bidirectional characters
+  as spaces. The copy buttons and the export use the body itself.
 - `rules`: `RulesForm`, the draft of a time rule and a text rule. A tool without a time rule sets
   `RulesSpec::time` to `false`.
 - `store_slot`: the `ArchiveAccess` trait, which writes one archived message to a file, reads a page
@@ -36,9 +39,9 @@
 - `views::export`: the results, the search sidebar, and the export bar. The search form scrolls when
   it does not fit, and the Search button stays in view. A field that the user types in shows with its
   issue. The footer after the results, with Retry, scrolls clear of the export bar. The bar stays
-  inside the content area, and its text wraps.
-- A tool can keep the position of a list and of the search form while they are out of the window
-  (`ListHost::list_scroll`, `ArchiveHost::search_scroll`).
+  inside the content area, and its text wraps. A screen reader reads each phase of an export.
+- A tool can keep the position of a list, of the search form, and of an inspector while they are out
+  of the window (`ListHost::list_scroll`, `ArchiveHost::search_scroll`, `InspectorState::scroll`).
 - `compose`: `BodyComposer`, the body, the count, the pacing, and the template of a send form. The
   tool gives the word for the unit that it sends (`ComposeWords`).
 - `views::compose`: the count and pacing fields, the Template switch with its placeholder list, and
