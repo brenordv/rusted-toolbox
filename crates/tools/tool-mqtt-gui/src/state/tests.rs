@@ -418,6 +418,23 @@ fn the_still_finishing_notice_says_what_runs_and_what_force_quit_costs() {
     );
 }
 
+#[rstest]
+#[case::one_from_read(Job::ReadMessageExport, "exporting a message from Read")]
+#[case::one_from_export(Job::ArchiveMessageExport, "exporting a message from Export")]
+#[case::every_match(Job::BulkExport, "writing the export")]
+#[case::publish(Job::Publish, "publishing")]
+fn the_still_finishing_notice_names_the_work_of_each_section(
+    #[case] job: Job,
+    #[case] expected: &str,
+) {
+    let notice = still_finishing_text(&[job]);
+
+    assert!(
+        notice.starts_with(&format!("Still {expected}. ")),
+        "{notice}"
+    );
+}
+
 // The window.
 
 #[test]
@@ -484,6 +501,24 @@ fn the_inspector_yields_in_the_smallest_window_and_a_drag_starts_from_what_shows
 
     assert!((INSPECTOR_MIN..INSPECTOR_MAX).contains(&shown));
     assert_eq!(held, shown);
+}
+
+#[test]
+fn a_drag_of_the_export_inspector_starts_from_what_shows_and_leaves_the_one_of_read() {
+    let mut s = state();
+    s.apply(Input::SectionPicked(Section::Export));
+    for pane in [&mut s.archive.inspector.pane, &mut s.read.inspector.pane] {
+        pane.set_open(true);
+        pane.set_width(INSPECTOR_MAX);
+    }
+    s.window_width = Some(WORKSPACE_MIN.0);
+
+    let shown = s.pane_fit(WORKSPACE_MIN.0).inspector.unwrap();
+    let held = s.held_export_inspector().width();
+
+    assert!((INSPECTOR_MIN..INSPECTOR_MAX).contains(&shown));
+    assert_eq!(held, shown);
+    assert_eq!(s.read.inspector.pane.width(), INSPECTOR_MAX);
 }
 
 #[test]

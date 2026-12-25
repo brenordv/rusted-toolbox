@@ -21,6 +21,8 @@ mod profile_tests;
 #[cfg(test)]
 mod publish_layout_tests;
 #[cfg(test)]
+mod publish_sign_in_tests;
+#[cfg(test)]
 mod publish_tests;
 #[cfg(test)]
 mod read_tests;
@@ -331,6 +333,12 @@ impl Harness {
     pub fn name_of(&self, key: &str) -> Option<String> {
         shared::a11y_node(&self.a11y(), key)
             .and_then(|node| node["name"].as_str().map(str::to_owned))
+    }
+
+    /// The accessible description of the node keyed `key`.
+    pub fn description_of(&self, key: &str) -> Option<String> {
+        shared::a11y_node(&self.a11y(), key)
+            .and_then(|node| node["description"].as_str().map(str::to_owned))
     }
 
     /// Whether an element keyed `key` is mounted.

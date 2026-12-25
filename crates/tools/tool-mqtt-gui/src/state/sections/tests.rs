@@ -110,6 +110,46 @@ fn the_sheet_opens_for_its_purpose_and_lists_the_profiles(#[case] purpose: Sheet
     ));
 }
 
+fn other_host(s: &mut AppState) {
+    s.form.host.replace_text("other.example");
+    s.form.broker_edited();
+}
+
+fn no_host(s: &mut AppState) {
+    s.form.host.replace_text("");
+}
+
+#[rstest]
+#[case::sign_in_issue(other_host, SheetPurpose::PublishTarget, true)]
+#[case::sign_in_issue_to_connect(other_host, SheetPurpose::Connect, false)]
+#[case::no_broker(no_host, SheetPurpose::PublishTarget, false)]
+#[case::usable(|_: &mut AppState| {}, SheetPurpose::PublishTarget, false)]
+fn only_a_sheet_that_publish_opens_over_a_sign_in_issue_shows_the_issues_at_once(
+    #[case] prepare: fn(&mut AppState),
+    #[case] purpose: SheetPurpose,
+    #[case] expected: bool,
+) {
+    let mut s = home_open();
+    prepare(&mut s);
+
+    s.apply(Input::OpenSheet(purpose));
+
+    assert_eq!((s.sheet, s.show_issues), (Some(purpose), expected));
+}
+
+#[test]
+fn a_sheet_that_publish_opens_keeps_the_issues_a_press_showed() {
+    let mut s = home_open();
+    no_host(&mut s);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
+    s.apply(Input::ConnectPressed);
+    s.apply(Input::CloseSheet);
+
+    s.apply(Input::OpenSheet(SheetPurpose::PublishTarget));
+
+    assert!(s.show_issues);
+}
+
 #[test]
 fn the_sheet_opens_again_once_the_publish_ended() {
     let mut s = publishing();

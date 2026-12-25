@@ -536,7 +536,7 @@ fn save_pressed(s: &mut AppState, tx: &mut Tx) {
 
 /// Moves focus to the first field with a shown issue, in the sheet's order, and scrolls the
 /// sheet until the field and its issue show.
-fn show_first_issue(s: &AppState, tx: &mut Tx) {
+pub(super) fn show_first_issue(s: &AppState, tx: &mut Tx) {
     let issues = shown_issues(s);
     let field = |key: &str| (key.to_owned(), block_key(key));
     let storage = |key: &str| (key.to_owned(), STORAGE_BLOCK.to_owned());

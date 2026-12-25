@@ -13,13 +13,13 @@ fn ready() -> Composer {
 /// Why `composer` can't publish to a broker that is ready.
 fn issues(composer: &Composer) -> PublishIssues {
     *composer
-        .compose(Some(()))
+        .compose(Ok(()))
         .expect_err("the composer has issues")
 }
 
 fn count_of(composer: &Composer) -> u64 {
     composer
-        .compose(Some(()))
+        .compose(Ok(()))
         .unwrap_or_else(|issues| panic!("{issues:?}"))
         .1
         .count
@@ -61,7 +61,9 @@ fn a_missing_broker_is_the_first_of_the_issues_and_each_part_counts() {
     composer.common.count.replace_text("0");
     composer.common.interval.replace_text("0");
 
-    let issues = *composer.compose::<()>(None).unwrap_err();
+    let issues = *composer
+        .compose::<()>(Err("Set up the broker first".to_owned()))
+        .unwrap_err();
 
     assert_eq!(issues.broker.as_deref(), Some("Set up the broker first"));
     assert_eq!(issues.first(), Some(PublishField::Broker));
@@ -147,7 +149,7 @@ fn a_template_that_does_not_compile_is_an_issue_of_the_body() {
 /// The plan's body, count, QoS, and retain as its `Debug` shows them.
 fn plan(composer: &Composer) -> String {
     let (_, composed) = composer
-        .compose(Some(()))
+        .compose(Ok(()))
         .unwrap_or_else(|issues| panic!("{issues:?}"));
     format!("{:?}", composed.plan)
 }
@@ -234,7 +236,7 @@ fn debug_shows_no_topic_and_no_body() {
     composer.topic.replace_text("marker/topic");
     composer.common.body.replace_text("marker-body");
 
-    let shown = format!("{composer:?} {:?}", composer.compose(Some(())));
+    let shown = format!("{composer:?} {:?}", composer.compose(Ok(())));
 
     assert!(!shown.contains("marker"), "{shown}");
 }

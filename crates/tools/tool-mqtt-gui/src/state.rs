@@ -285,7 +285,8 @@ pub struct AppState {
     /// Connect attempts abandoned while preparing, until each answers; they hold the data
     /// folder meanwhile.
     abandoned_attempts: Vec<u64>,
-    /// Set by the first Connect or Save with form issues, so an untouched form shows none.
+    /// Set by the first Connect or Save with form issues, and by a sheet that opens to fix them,
+    /// so an untouched form shows none.
     pub show_issues: bool,
     pub save_status: SaveStatus,
     pub file_logging: FileLogging,

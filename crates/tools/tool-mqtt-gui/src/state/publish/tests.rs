@@ -1,6 +1,7 @@
 use super::*;
 use crate::archive::{ArchiveEffect, BulkRequest, PageRequest, Results};
 use crate::publish::PublishRequest;
+use crate::publish::compose::PublishField;
 use crate::publish::run::PublishRun;
 use crate::state::{ConnectionState, Input, Job};
 use crate::test_harness::builders::{
@@ -279,10 +280,11 @@ fn a_failed_bulk_export_is_toasted_where_its_bar_is_not(
     let request = press_bulk(&mut s);
     s.apply(Input::SectionPicked(section));
 
-    s.apply(bulk_done(request.export, Err("disk full".to_owned())));
+    let out = s.apply(bulk_done(request.export, Err("disk full".to_owned())));
 
     assert_eq!(toasts(&s), expected);
     assert!(matches!(s.archive.bulk, BulkExport::Done { .. }));
+    assert!(out.effects.is_empty(), "the window is open");
 }
 
 #[test]
@@ -423,21 +425,69 @@ fn a_session_with_a_stored_password_or_none_publishes() {
 #[rstest]
 #[case::no_host("host")]
 #[case::port("port")]
-#[case::password_without_a_user("password")]
 fn a_form_that_names_no_broker_is_the_first_issue(#[case] wrong: &str) {
     let mut s = composed(state());
     match wrong {
         "host" => s.form.host.replace_text(""),
-        "port" => s.form.port.replace_text("70000"),
-        _ => s.form.password_edit_mut().replace_text("marker-7"),
+        _ => s.form.port.replace_text("70000"),
     }
 
     let out = press_publish(&mut s);
 
     assert!(s.destination().broker().is_none() && out.effects.is_empty());
-    let issues = s.publish.shown_issues(false);
+    let issues = s.publish.shown_issues(s.destination().issue());
     assert_eq!(issues.broker.as_deref(), Some("Set up the broker first"));
     assert_eq!(issues.len(), 1);
+}
+
+fn password_without_a_user(s: &mut AppState) {
+    s.form.username.replace_text("");
+    s.form.password_edit_mut().replace_text("marker-7");
+}
+
+fn another_user(s: &mut AppState) {
+    s.form.username.replace_text("writer");
+    s.form.broker_edited();
+}
+
+fn long_user(s: &mut AppState) {
+    s.form.username.replace_text("u".repeat(65_536));
+}
+
+/// A user name with an issue of its own, whose password is gone too.
+fn long_other_user(s: &mut AppState) {
+    long_user(s);
+    s.form.broker_edited();
+}
+
+const USER_TOO_LONG: &str = "The user name is longer than 65535 bytes";
+
+#[rstest]
+#[case::password_without_a_user(password_without_a_user, "A password needs a user name")]
+#[case::password_gone(another_user, "Type the password again, or press No password")]
+#[case::user_name(long_user, USER_TOO_LONG)]
+#[case::both(long_other_user, USER_TOO_LONG)]
+fn a_sign_in_with_an_issue_keeps_the_broker_and_refuses_with_the_issue_of_the_form(
+    #[case] spoil: fn(&mut AppState),
+    #[case] expected: &str,
+) {
+    let mut s = composed(home_open());
+    spoil(&mut s);
+
+    let refusal = s.publish_target().err();
+    let out = press_publish(&mut s);
+
+    let destination = s.destination();
+    let broker = destination.broker().map(|target| target.host.as_str());
+    assert_eq!(broker, Some("broker.example"));
+    assert_eq!(refusal.as_deref(), Some(expected));
+    assert!(out.effects.is_empty() && !s.publish.run.is_running());
+    let issues = s.publish.shown_issues(destination.issue());
+    assert_eq!(issues.broker.as_deref(), Some(expected));
+    assert_eq!(
+        (issues.len(), s.publish.take_focus()),
+        (1, Some(PublishField::Broker))
+    );
 }
 
 #[test]

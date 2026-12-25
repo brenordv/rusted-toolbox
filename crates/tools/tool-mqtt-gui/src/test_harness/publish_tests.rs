@@ -15,8 +15,10 @@ use crate::views::publish::{
     SIZE_KEY, TEMPLATE_KEYS, TOPIC_KEY,
 };
 use crate::views::{
-    CONNECT_KEY, DISCONNECT_KEY, DONE_KEY, HOST_KEY, PASSWORD_KEY, SAVE_PROFILE_KEY, TOPICS_KEY,
+    CONNECT_KEY, CONNECT_TOOLBAR_KEY, DISCONNECT_KEY, DONE_KEY, HOST_KEY, PASSWORD_KEY,
+    SAVE_PROFILE_KEY, TOPICS_KEY,
 };
+use common_gui_capture::compose::BODY_CAP;
 use common_gui_rune::notices::ToastKind;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use mqtt_core::connection::Qos;
@@ -28,9 +30,14 @@ use std::sync::atomic::Ordering;
 
 const SESSION_CAPTION: &str =
     "Publishing goes to the broker you're reading. Disconnect to change it.";
+const PUBLISH_CAPTION: &str = "Wait for the publish to finish to change the broker.";
 const RETAIN_CAPTION: &str =
     "A retained message replaces the topic's last one; an empty retained message clears it.";
 const INTERVAL_CAPTION: &str = "One message per interval, start to start";
+/// What the form says while the password it had is gone.
+pub(super) const PASSWORD_ISSUE: &str = "Type the password again, or press No password";
+const OVER_THE_LIMIT: &str =
+    "Bodies over 1 MB don't fit this editor; use mqtt publish --message-file";
 const TOPICS_REFUSE: &str =
     "The topic filters need fixing before a save. They are in the sheet that Connect opens.";
 
@@ -42,7 +49,7 @@ pub(super) fn publish_section(s: AppState, size: (f32, f32)) -> Harness {
 }
 
 /// The words of the phase, as a screen reader hears them.
-fn phase(h: &Harness) -> String {
+pub(super) fn phase(h: &Harness) -> String {
     h.label_of(PHASE_KEY).unwrap_or_default()
 }
 
@@ -52,7 +59,7 @@ pub(super) fn detail(h: &Harness) -> Vec<String> {
 }
 
 /// The texts inside the element `key`, without those on their way out.
-fn texts_in(h: &Harness, key: &str) -> Vec<String> {
+pub(super) fn texts_in(h: &Harness, key: &str) -> Vec<String> {
     let Some(block) =
         h.rt.elements()
             .into_iter()
@@ -166,11 +173,14 @@ fn a_failure_is_cut_in_place_and_whole_in_its_details() {
     h.deliver(publish_ended(run, 0, PublishEnd::Failed(long_error())));
     let after = shared::rect(&h.rt, "publish-action-row");
     let said = phase(&h);
+    let described = h.description_of(PHASE_KEY).unwrap();
     h.press(DETAILS_KEY);
 
     let details = h.state().notices().details().unwrap();
     assert!(said.starts_with("The publish failed: the broker sent an answer"));
     assert!(said.chars().count() < long_error().len());
+    assert!(described.contains(long_error().trim_end()), "{described}");
+    assert_eq!(details.title, "The publish failed");
     assert!(details.text.contains(long_error().trim_end()));
     assert_eq!(after, before, "the row keeps its height");
 }
@@ -435,7 +445,55 @@ fn the_caption_row_counts_the_bodys_bytes() {
     assert_eq!((before.as_str(), size(&h).as_str()), ("4 bytes", "8 bytes"));
 }
 
+#[test]
+fn a_body_over_the_limit_colors_its_size_and_a_press_says_what_takes_it() {
+    let mut s = state();
+    compose(&mut s, "home/office", &"x".repeat(BODY_CAP));
+    let mut h = publish_section(s, WORKSPACE_SIZE);
+    let color = |h: &Harness| shared::element(&h.rt, SIZE_KEY).text_color.unwrap();
+    let at_the_limit = color(&h);
+
+    h.rt.state.publish.composer.common.body.text.push('x');
+    h.rt.invalidate();
+    shared::settle(&mut h.rt);
+    h.press(PUBLISH_KEY);
+
+    let colors = &h.state().theme.kit(true).c;
+    assert_eq!(at_the_limit, colors.text_muted);
+    assert_eq!(color(&h), colors.danger.fg);
+    assert!(h.has_text(OVER_THE_LIMIT));
+    assert!(h.take_calls().is_empty());
+}
+
 // Where it goes.
+
+#[rstest]
+#[case::to_connect(
+    Section::Read,
+    CONNECT_TOOLBAR_KEY,
+    "Connect to an MQTT broker",
+    "Connect"
+)]
+#[case::to_publish(Section::Publish, TARGET_KEY, "Choose where to publish", "Done")]
+fn the_sheet_says_what_it_is_open_for_and_what_its_button_does(
+    #[case] section: Section,
+    #[case] opener: &str,
+    #[case] title: &str,
+    #[case] action: &str,
+) {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    h.section_chord(section);
+
+    h.press(opener);
+
+    let button = [CONNECT_KEY, DONE_KEY].map(|key| h.has_key(key).then(|| h.label_of(key)));
+    assert_eq!(h.label_of("connect-dialog").as_deref(), Some(title));
+    assert!(shared::text_visible(&h.rt, title));
+    assert_eq!(
+        button.into_iter().flatten().collect::<Vec<_>>(),
+        [Some(action.to_owned())]
+    );
+}
 
 #[test]
 fn the_broker_sheet_opens_for_publishing_and_done_goes_back_to_its_button() {
@@ -461,20 +519,22 @@ fn the_broker_sheet_opens_for_publishing_and_done_goes_back_to_its_button() {
 }
 
 #[test]
-fn a_host_the_stored_password_does_not_belong_to_leaves_no_broker_until_it_is_typed_again() {
+fn a_host_the_stored_password_does_not_belong_to_shows_with_the_issue_until_it_is_typed_again() {
     let mut h = publish_section(home_open(), WORKSPACE_SIZE);
     let shown = h.has_text("broker.example:1883");
     h.press(TARGET_KEY);
     h.type_into(HOST_KEY, "other.example");
     h.press(DONE_KEY);
-    let gone = h.has_text("No broker yet");
+    let kept = h.has_text("other.example:1883") && !h.has_text("No broker yet");
+    let asked = h.has_text(PASSWORD_ISSUE);
     h.press(TARGET_KEY);
     h.type_into(PASSWORD_KEY, "marker-7");
 
     h.press(DONE_KEY);
 
-    assert!(shown && gone);
+    assert!(shown && kept && asked);
     assert!(h.has_text("other.example:1883"));
+    assert!(!h.has_text(PASSWORD_ISSUE));
 }
 
 #[test]
@@ -529,6 +589,7 @@ fn a_session_keeps_its_broker_and_says_why_it_cannot_change() {
     compose(&mut h.rt.state, "home/office", "21.4");
     let caption = h.has_text(SESSION_CAPTION);
     let locked = shared::is_disabled(&h.rt, TARGET_KEY);
+    let described = h.description_of(TARGET_KEY);
     let named = h.has_text("broker.example:1883");
 
     h.mod_enter();
@@ -538,8 +599,13 @@ fn a_session_keeps_its_broker_and_says_why_it_cannot_change() {
     assert!(caption && locked && named);
     assert_eq!(request.target.config.target.host, HOME_HOST);
     assert!(Arc::ptr_eq(&request.target.config, session));
-    assert!(h.has_text("Wait for the publish to finish to change the broker."));
+    assert!(h.has_text(PUBLISH_CAPTION));
     assert!(!h.has_text(SESSION_CAPTION));
+    assert_eq!(described.as_deref(), Some(SESSION_CAPTION));
+    assert_eq!(
+        h.description_of(TARGET_KEY).as_deref(),
+        Some(PUBLISH_CAPTION)
+    );
 }
 
 /// The Publish section of a session that signed in with a typed password.
@@ -565,6 +631,10 @@ fn a_typed_password_that_is_gone_disables_publish_and_shows_why(#[case] size: (f
     h.mod_enter();
 
     assert!(disabled && h.take_calls().is_empty());
+    assert_eq!(
+        h.description_of(PUBLISH_KEY).as_deref(),
+        Some(PASSWORD_GONE)
+    );
     assert_eq!(
         said,
         (

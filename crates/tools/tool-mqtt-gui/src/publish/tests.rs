@@ -26,7 +26,7 @@ fn free() -> PressContext {
         window_closed: false,
         profile_loading: false,
         blocked: false,
-        target: Some(connection()),
+        target: Ok(connection()),
     }
 }
 
@@ -109,13 +109,13 @@ fn a_press_starts_the_next_run_with_what_was_composed(
 #[test]
 fn a_press_with_issues_shows_them_and_asks_for_the_first_one_once() {
     let mut s = PublishState::default();
-    let before = s.shown_issues(true).len();
+    let before = s.shown_issues(None).len();
 
     let out = s.press(free());
 
     assert_eq!(before, 0, "an untouched composer shows no issue");
     assert!(out.start.is_none() && out.changed);
-    assert_eq!(s.shown_issues(true).len(), 2);
+    assert_eq!(s.shown_issues(None).len(), 2);
     assert_eq!(s.take_focus(), Some(PublishField::Topic));
     assert_eq!(s.take_focus(), None);
     assert!(matches!(s.run, PublishRun::Idle));
@@ -126,7 +126,7 @@ fn a_press_with_no_broker_names_the_broker() {
     let mut s = composed("1");
 
     let out = s.press(PressContext {
-        target: None,
+        target: Err(NO_BROKER.to_owned()),
         ..free()
     });
 
@@ -412,7 +412,7 @@ fn debug_of_a_request_and_of_every_input_shows_no_content() {
     config.target.auth.username = Some("marker-user".to_owned());
     let request = s
         .press(PressContext {
-            target: Some(ConnectRequest {
+            target: Ok(ConnectRequest {
                 config: Arc::new(config),
                 given: SensitiveValues {
                     password: Some(("marker-password".to_owned().into(), PasswordSource::Typed)),
@@ -453,6 +453,10 @@ fn debug_of_a_request_and_of_every_input_shows_no_content() {
 
 #[rstest]
 #[case::missing(Destination::Missing, false)]
+#[case::sign_in_issue(
+    Destination::SignInIssue { target: home_config().target, issue: "why".to_owned() },
+    false
+)]
 #[case::form(Destination::Form(home_config().target), false)]
 #[case::session(
     Destination::Session { config: Arc::new(home_config()), password_gone: false },

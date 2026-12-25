@@ -211,6 +211,11 @@ The Publish section publishes one message to one topic, one or more times.
 mqtt-gui checks the fields when you press Publish, and shows each problem under its field. The focus
 moves to the first field with a problem.
 
+A problem with the user name or the password of the broker shows under **Destination** before you
+press Publish. For example, mqtt-gui removes a typed password when a session starts. To correct the
+problem, press **Edit…**. The sheet opens at the field with the problem. If the broker needs no
+password, press **No password** in the sheet.
+
 | Field | Holds |
 |---|---|
 | Destination | The broker. While a session runs, this is the broker of the session, and you cannot change it. |
@@ -238,6 +243,7 @@ The line next to the **Publish** button shows the status:
 
 | Status | Meaning |
 |---|---|
+| Not ready to publish | A field is empty or has a problem. The line shows what the button publishes when you correct it. |
 | Ready to publish | What the button publishes, and to which topic. |
 | Some fields need fixing | The number of fields with a problem. |
 | Connecting | mqtt-gui connects to the broker. Each publish has its own connection and its own client id. |

@@ -18,11 +18,16 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use tracing::{debug, info};
 
+/// What a refused press says when the form names no broker.
+pub const NO_BROKER: &str = "Set up the broker first";
+
 /// Where a publish pressed now goes.
 #[derive(Clone)]
 pub enum Destination {
-    /// The connection form names no usable broker.
+    /// The connection form names no broker: its host or its port has an issue.
     Missing,
+    /// The broker the connection form names, whose user name or password has `issue`.
+    SignInIssue { target: TargetConfig, issue: String },
     /// The broker the connection form names.
     Form(TargetConfig),
     /// The broker of the session that prepares, runs, or finishes. `password_gone` is true when
@@ -38,8 +43,25 @@ impl Destination {
     pub fn broker(&self) -> Option<&TargetConfig> {
         match self {
             Self::Missing => None,
-            Self::Form(target) => Some(target),
+            Self::SignInIssue { target, .. } | Self::Form(target) => Some(target),
             Self::Session { config, .. } => Some(&config.target),
+        }
+    }
+
+    /// What the form must fix before a publish can go there.
+    pub fn issue(&self) -> Option<&str> {
+        match self {
+            Self::Missing => Some(NO_BROKER),
+            Self::SignInIssue { issue, .. } => Some(issue),
+            Self::Form(_) | Self::Session { .. } => None,
+        }
+    }
+
+    /// What is wrong with the user name or the password of the broker the form names.
+    pub fn sign_in_issue(&self) -> Option<&str> {
+        match self {
+            Self::SignInIssue { issue, .. } => Some(issue),
+            Self::Missing | Self::Form(_) | Self::Session { .. } => None,
         }
     }
 
@@ -47,7 +69,7 @@ impl Destination {
     pub fn is_blocked(&self) -> bool {
         match self {
             Self::Session { password_gone, .. } => *password_gone,
-            Self::Missing | Self::Form(_) => false,
+            Self::Missing | Self::SignInIssue { .. } | Self::Form(_) => false,
         }
     }
 }
@@ -129,8 +151,8 @@ impl PublishOutcome {
     }
 }
 
-/// What a Publish press depends on outside the section. `target` is the connection a run opens,
-/// `None` while there is no usable broker.
+/// What a Publish press depends on outside the section. `target` is the connection a run opens, or
+/// the broker's issue while there is no usable one.
 pub struct PressContext {
     pub sheet_open: bool,
     pub window_closed: bool,
@@ -138,7 +160,7 @@ pub struct PressContext {
     pub profile_loading: bool,
     /// [`Destination::is_blocked`].
     pub blocked: bool,
-    pub target: Option<ConnectRequest>,
+    pub target: Result<ConnectRequest, String>,
 }
 
 /// The Publish section's state.
@@ -154,10 +176,11 @@ pub struct PublishState {
 }
 
 impl PublishState {
-    /// The composer's issues as they show now: none until the first press with issues.
-    pub fn shown_issues(&self, broker_ready: bool) -> PublishIssues {
+    /// The composer's issues as they show now, with `broker` as the broker's: none until the first
+    /// press with issues.
+    pub fn shown_issues(&self, broker: Option<&str>) -> PublishIssues {
         if self.show_issues {
-            self.composer.issues(broker_ready)
+            self.composer.issues(broker)
         } else {
             PublishIssues::default()
         }

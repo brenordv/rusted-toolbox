@@ -13,7 +13,6 @@ pub const COMPOSE_WORDS: ComposeWords = ComposeWords {
     many: "messages",
     body_over_cap: "Bodies over 1 MB don't fit this editor; use mqtt publish --message-file",
 };
-const BROKER_ISSUE: &str = "Set up the broker first";
 const EMPTY_BODY_ISSUE: &str = "An empty message only clears a retained message; turn on Retain";
 
 /// The QoS levels, in the order the section shows them.
@@ -124,11 +123,15 @@ impl Default for Composer {
 }
 
 impl Composer {
-    /// `broker`, and what the composer publishes to it; no broker is an issue too.
+    /// `broker`, and what the composer publishes to it. The error of `broker` is the broker's
+    /// issue.
     ///
     /// # Errors
     /// Returns the issues of every part that is wrong.
-    pub fn compose<B>(&self, broker: Option<B>) -> Result<(B, Composed), Box<PublishIssues>> {
+    pub fn compose<B>(
+        &self,
+        broker: Result<B, String>,
+    ) -> Result<(B, Composed), Box<PublishIssues>> {
         let (broker, topic, common) = self.validate(broker)?;
         let ComposedBody {
             count,
@@ -152,8 +155,12 @@ impl Composer {
     /// body.
     fn validate<B>(
         &self,
-        broker: Option<B>,
+        broker: Result<B, String>,
     ) -> Result<(B, Topic, ComposedBody), Box<PublishIssues>> {
+        let (broker, broker_issue) = match broker {
+            Ok(broker) => (Some(broker), None),
+            Err(issue) => (None, Some(issue)),
+        };
         let (common, common_issues) = match self.common.validate() {
             Ok(common) => (Some(common), BodyIssues::default()),
             Err(issues) => (None, issues),
@@ -166,7 +173,7 @@ impl Composer {
         let topic = Topic::parse(&self.topic.text);
         let clears_nothing = self.common.body.text.is_empty() && !self.retain;
         let issues = PublishIssues {
-            broker: broker.is_none().then(|| BROKER_ISSUE.to_owned()),
+            broker: broker_issue,
             topic: topic.as_ref().err().map(|error| format!("{error:#}")),
             count,
             interval,
@@ -180,10 +187,9 @@ impl Composer {
         }
     }
 
-    /// What is wrong with the composer, or no issues; `broker_ready` says whether there is a
-    /// broker to publish to.
-    pub fn issues(&self, broker_ready: bool) -> PublishIssues {
-        self.validate(broker_ready.then_some(()))
+    /// What is wrong with the composer, or no issues; `broker` is what is wrong with the broker.
+    pub fn issues(&self, broker: Option<&str>) -> PublishIssues {
+        self.validate(broker.map_or(Ok(()), |issue| Err(issue.to_owned())))
             .err()
             .map(|issues| *issues)
             .unwrap_or_default()

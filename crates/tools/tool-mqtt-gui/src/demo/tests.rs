@@ -176,7 +176,7 @@ fn publish_template_shows_a_sample_of_a_valid_template() {
 
     assert_eq!(h.state().section, Section::Publish);
     assert!(!h.state().publish.run.is_running());
-    assert!(h.state().publish.composer.issues(true).is_empty());
+    assert!(h.state().publish.composer.issues(None).is_empty());
     assert!(h.has_text("\"reading\": 0,"));
 }
 

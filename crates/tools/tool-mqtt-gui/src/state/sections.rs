@@ -58,7 +58,8 @@ impl AppState {
     }
 
     /// Opens the sheet for `purpose`; refused while a session prepares, runs, or finishes, and
-    /// while a publish runs: both use the broker the form names.
+    /// while a publish runs: both use the broker the form names. A sheet for the Publish section
+    /// shows the form's issues at once when the sign-in has one.
     pub(super) fn open_sheet(&mut self, purpose: SheetPurpose, out: &mut Outcome) {
         let session = self.connection.is_active();
         let publish = self.publish.run.is_running();
@@ -68,6 +69,10 @@ impl AppState {
             return;
         }
         self.sheet = Some(purpose);
+        self.show_issues |= match purpose {
+            SheetPurpose::Connect => false,
+            SheetPurpose::PublishTarget => self.destination().sign_in_issue().is_some(),
+        };
         self.refresh_profiles(out);
     }
 

@@ -310,6 +310,20 @@ fn a_control_that_is_no_text_field_gets_the_focus_back(#[case] key: &str) {
 }
 
 #[test]
+fn a_button_of_the_export_inspector_gets_the_focus_back() {
+    let mut h = searched(WORKSPACE_SIZE);
+    h.press("s1");
+    h.focus("copy-body");
+
+    h.section_chord(Section::Publish);
+    let shown = h.state().section;
+    h.section_chord(Section::Export);
+
+    assert_eq!(shown, Section::Publish);
+    assert!(focus_in(&h, "copy-body"), "{:?}", h.focused());
+}
+
+#[test]
 fn the_first_field_takes_the_focus_when_the_control_that_had_it_is_gone() {
     let mut h = composed(WORKSPACE_SIZE);
     pick_pacing(&mut h, "Paced");
@@ -439,13 +453,16 @@ fn every_section_says_why_connect_is_disabled_while_a_publish_runs() {
             shared::is_disabled(&h.rt, CONNECT_TOOLBAR_KEY),
         ));
     }
+    let described = h.description_of(CONNECT_TOOLBAR_KEY);
     h.deliver(publish_at(run, publish_progress(1, 1)));
     h.deliver(publish_ended(run, 1, PublishEnd::Completed));
 
     assert!(!before);
     assert_eq!(shown, [(true, true); 3]);
+    assert_eq!(described.as_deref(), Some(PUBLISH_RUNNING));
     assert!(!h.has_text(PUBLISH_RUNNING));
     assert!(!shared::is_disabled(&h.rt, CONNECT_TOOLBAR_KEY));
+    assert_eq!(h.description_of(CONNECT_TOOLBAR_KEY), None);
 }
 
 #[test]

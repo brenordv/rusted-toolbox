@@ -406,6 +406,20 @@ fn the_inspector_copies_the_body_and_closes() {
     assert!(h.state().archive.inspector.selected.is_none());
 }
 
+#[test]
+fn a_copy_from_the_results_is_confirmed_beside_them_and_not_in_read() {
+    let mut h = searched(WORKSPACE_SIZE);
+    h.press("s1");
+    let before = h.label_of("copy-body");
+
+    shared::command(&mut h.rt, Key::Command('c'));
+
+    assert_eq!(h.clipboard_text().as_deref(), Some("21.4"));
+    assert_eq!(before.as_deref(), Some("Copy body"));
+    assert_eq!(h.label_of("copy-body").as_deref(), Some("Copied"));
+    assert!(h.state().read.inspector.feedback.is_none());
+}
+
 // Every match.
 
 #[test]

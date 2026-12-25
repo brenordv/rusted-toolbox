@@ -132,7 +132,7 @@ pub fn content(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     let composer = &s.publish.composer.common;
     let issue = s
         .publish
-        .shown_issues(destination.broker().is_some())
+        .shown_issues(destination.issue())
         .body
         .map(|issue| display_line(issue.chars()));
     let editor = parts::body_editor(
@@ -296,7 +296,9 @@ fn phrase_line(k: &Kit, phase: Phase, phrase: &str) -> El {
             .child(words.truncate().shrink().min_w(0.0)),
         // Two lines of a caption fit the row, so a failure does not make it taller.
         Phase::Failed => line.child(parts::issue(k, phrase).selectable(true).shrink().min_w(0.0)),
-        Phase::Issues | Phase::Blocked | Phase::Ready | Phase::Canceled => line.child(words),
+        Phase::Issues | Phase::Blocked | Phase::NotReady | Phase::Ready | Phase::Canceled => {
+            line.child(words)
+        }
     };
     swapped(line, phase)
 }
@@ -316,7 +318,8 @@ fn detail_block(k: &Kit, phase: Phase, detail: &str) -> El {
         Phase::Waiting => block
             .child(counts())
             .child(parts::warning(k, NO_CONFIRMATION)),
-        Phase::Ready
+        Phase::NotReady
+        | Phase::Ready
         | Phase::Connecting
         | Phase::Publishing
         | Phase::Canceling

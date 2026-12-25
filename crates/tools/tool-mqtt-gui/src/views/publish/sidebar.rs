@@ -7,6 +7,7 @@ use crate::publish::Destination;
 use crate::publish::compose::{COMPOSE_WORDS, PublishIssues, QOS_CHOICES};
 use crate::state::{AppState, Input, SheetPurpose, broker_line};
 use crate::views::areas::named_control;
+use crate::views::connect::show_first_issue;
 use common_gui_capture::compose::BodyIssues;
 use common_gui_capture::views::compose::{PacingKeys, pacing_fields};
 use common_gui_rune::parts::{self, LabelSide, LineFieldSpec};
@@ -41,7 +42,7 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         count,
         interval,
         body,
-    } = s.publish.shown_issues(to.broker().is_some());
+    } = s.publish.shown_issues(to.issue());
     let form = col()
         .key("publish-form")
         .gap(SPACE_MD)
@@ -78,9 +79,21 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     s.scroll.publish_form.watch(viewport).scroll_bar(k)
 }
 
-/// The broker the messages go to, the button that changes it, and why it cannot change now.
+/// Opens the broker's form. A form whose sign-in has an issue opens with the field to fix marked
+/// and focused.
+fn edit_broker(s: &mut AppState, tx: &mut Tx) {
+    let marked = s.destination().sign_in_issue().is_some();
+    dispatch(s, Input::OpenSheet(SheetPurpose::PublishTarget));
+    if marked {
+        show_first_issue(s, tx);
+    }
+}
+
+/// The broker the messages go to, the button that changes it, why it cannot change now, and what
+/// is wrong with it. A sign-in issue always shows; any other broker shows `issue`.
 fn destination(s: &AppState, k: &Kit, to: &Destination, issue: Option<&str>) -> El {
     let broker = to.broker();
+    let issue = to.sign_in_issue().or(issue);
     let shown = broker.map_or_else(|| "No broker yet".to_owned(), broker_line);
     let locked = if s.publish.run.is_running() {
         Some("Wait for the publish to finish to change the broker.")
@@ -89,7 +102,7 @@ fn destination(s: &AppState, k: &Kit, to: &Destination, issue: Option<&str>) -> 
             Destination::Session { .. } => {
                 Some("Publishing goes to the broker you're reading. Disconnect to change it.")
             }
-            Destination::Missing | Destination::Form(_) => None,
+            Destination::Missing | Destination::SignInIssue { .. } | Destination::Form(_) => None,
         }
     };
     let label = if broker.is_some() {
@@ -100,7 +113,7 @@ fn destination(s: &AppState, k: &Kit, to: &Destination, issue: Option<&str>) -> 
     let mut edit = Button::new(label)
         .variant(ButtonVariant::Outline)
         .disabled(locked.is_some())
-        .on_press(|s: &mut AppState| dispatch(s, Input::OpenSheet(SheetPurpose::PublishTarget)))
+        .on_press_tx(edit_broker)
         .build(k)
         .key(TARGET_KEY);
     if let Some(reason) = locked {

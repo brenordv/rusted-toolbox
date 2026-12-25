@@ -13,8 +13,8 @@ use mqtt_core::connection::Qos;
 use mqtt_core::publisher::PublishEnd;
 
 /// Why nothing can be published to the broker of a session that signed in with a typed password.
-pub const PASSWORD_GONE: &str = "The password you typed was cleared when reading started. Save the \
-                                 profile to keep it, or disconnect and type it again.";
+pub const PASSWORD_GONE: &str = "The password you typed was cleared when reading started. \
+                                 Disconnect and type it again to publish.";
 /// What the row adds to the counts while the broker confirms nothing.
 pub const NO_CONFIRMATION: &str = "No confirmation from the broker in over 30s; still waiting";
 
@@ -25,6 +25,9 @@ pub enum Phase {
     Issues,
     /// No publish can start: [`Destination::is_blocked`].
     Blocked,
+    /// A press would find fields with issues.
+    NotReady,
+    /// A press would start a run.
     Ready,
     Connecting,
     Publishing,
@@ -97,8 +100,8 @@ pub fn status(publish: &PublishState, destination: &Destination) -> Status {
             PASSWORD_GONE.to_owned(),
         );
     }
-    let issues = publish.shown_issues(destination.broker().is_some()).len();
-    if issues > 0 {
+    let issues = publish.composer.issues(destination.issue()).len();
+    if publish.show_issues && issues > 0 {
         let fields = if issues == 1 { "field" } else { "fields" };
         return Status::new(
             Phase::Issues,
@@ -118,8 +121,12 @@ pub fn status(publish: &PublishState, destination: &Destination) -> Status {
         },
         None => {
             let composer = &publish.composer;
-            let topic = cut_topic(&composer.topic.text, STATUS_TOPIC_CUT);
-            Status::new(Phase::Ready, "Ready to publish", composer.summary(&topic))
+            let summary = composer.summary(&cut_topic(&composer.topic.text, STATUS_TOPIC_CUT));
+            if issues > 0 {
+                Status::new(Phase::NotReady, "Not ready to publish", summary)
+            } else {
+                Status::new(Phase::Ready, "Ready to publish", summary)
+            }
         }
     }
 }

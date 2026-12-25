@@ -3,7 +3,7 @@
 
 use super::{AppState, Effect, ListSection, Outcome, Section};
 use crate::archive::{ArchiveInput, topic_condition};
-use crate::publish::{Destination, Ended, PressContext, PublishInput};
+use crate::publish::{Destination, Ended, NO_BROKER, PressContext, PublishInput};
 use crate::services::ConnectRequest;
 use common_gui_capture::archive::ArchiveContext;
 use mqtt_core::config::SensitiveValues;
@@ -80,33 +80,30 @@ impl AppState {
             };
         }
         let issues = self.form.issues();
-        let usable = [
-            &issues.host,
-            &issues.port,
-            &issues.username,
-            &issues.password,
-        ]
-        .into_iter()
-        .all(Option::is_none);
-        if usable {
-            Destination::Form(self.form.target())
-        } else {
-            Destination::Missing
+        if issues.host.is_some() || issues.port.is_some() {
+            return Destination::Missing;
+        }
+        let target = self.form.target();
+        match issues.username.or(issues.password) {
+            Some(issue) => Destination::SignInIssue { target, issue },
+            None => Destination::Form(target),
         }
     }
 
-    /// The connection a publish pressed now opens. A running session gives its own config and
-    /// no typed password: the form no longer holds one it signed in with.
-    fn publish_target(&self) -> Option<ConnectRequest> {
+    /// The connection a publish pressed now opens, or what is wrong with the broker the form
+    /// names. A running session gives its own config and no typed password: the form no longer
+    /// holds one it signed in with.
+    fn publish_target(&self) -> Result<ConnectRequest, String> {
         let (config, given) = match self.destination() {
-            Destination::Missing => return None,
+            Destination::Missing => return Err(NO_BROKER.to_owned()),
+            Destination::SignInIssue { issue, .. } => return Err(issue),
             Destination::Form(_) => {
                 let (config, given) = self.config_with_rules();
                 (Arc::new(config), given)
             }
             Destination::Session { config, .. } => (config, SensitiveValues::default()),
         };
-        Some(ConnectRequest {
+        Ok(ConnectRequest {
             config,
             given,
             paths: self.data_paths(),

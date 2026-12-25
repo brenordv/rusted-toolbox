@@ -15,8 +15,9 @@
 - Export section: searches the archive by receive time, text, and topic filter, with a session or
   without one. It writes every match to `txt`, `csv`, or `json` files, with live counts and Cancel.
 - Publish section: publishes one message to a topic, from 1 to 1,000,000 times. It has QoS, Retain,
-  an interval between the messages, and templates with a sample. The status line counts the messages
-  that mqtt-gui sent and the messages that the broker confirmed.
+  an interval between the messages, and templates with a sample. The status line says if the section
+  is ready to publish. It also counts the messages that mqtt-gui sent and the messages that the
+  broker confirmed. A problem with the user name or the password shows under the broker.
 - The switch in the toolbar, or Ctrl+1 to Ctrl+3 (Cmd on macOS), selects the section. A section
   that you leave keeps its fields, its results, and its position.
 - Profiles: open, save, and create the profiles that `mqtt --profile` uses. The window never reads

@@ -3,10 +3,11 @@ use crate::form::{ConnectForm, relative_ca_file};
 use crate::state::Effect;
 use crate::tasks::new_slot;
 use crate::test_harness::builders::{
-    HOME_BROKER, containing, home_config, profile_name, publish, state,
+    HOME_BROKER, compose, containing, home_config, profile_name, publish, start_publish, state,
 };
 use common_capture_store::config_file::CONFIG_FILE_NAME;
 use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_capture_store::search::SearchQuery;
 use common_gui_capture::bridge::test_support::recorded_session;
 use common_gui_capture::store_slot::ArchiveAccess;
 use mqtt_core::config::TlsConfig;
@@ -19,6 +20,8 @@ use std::path::Path;
 use tempfile::TempDir;
 
 const PASSWORD: &str = "marker-7";
+/// How long a test waits for what a service does in the background.
+const ANSWER_BOUND: Duration = Duration::from_secs(20);
 
 fn secret(text: &str) -> SecretString {
     SecretString::from(text.to_owned())
@@ -196,6 +199,22 @@ async fn a_stop_reaches_the_engine_of_the_session() {
     assert!(matches!(command, SessionCommand::Stop), "{command:?}");
 }
 
+#[tokio::test]
+async fn a_publish_opens_a_connection_to_its_broker() {
+    let root = tempfile::tempdir().unwrap();
+    let broker = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut s = state();
+    compose(&mut s, "home/office", "21.4");
+    s.form.host.replace_text("127.0.0.1");
+    let port = broker.local_addr().unwrap().port();
+    s.form.port.replace_text(port.to_string());
+
+    services(&root).publish(start_publish(&mut s));
+
+    let connected = tokio::time::timeout(ANSWER_BOUND, broker.accept()).await;
+    assert!(connected.is_ok_and(|accepted| accepted.is_ok()));
+}
+
 // Exporting one message.
 
 /// Exports the message at `key` as json with metadata, from an archive under `root` whose one
@@ -207,15 +226,47 @@ async fn exported(root: &TempDir, key: (&str, i64), destination: &Path) -> anyho
     let received = ReceivedMessage::from_publish(publish("home/door", b"\xff\xfeopen"), Utc::now());
     sink.store(received).await.unwrap();
     let archive = slot.acquire(&request.paths).await.unwrap();
-    let options = ExportOptions {
+    let options = json_into(root.path());
+    archive.export_one(&(key.0.to_owned(), key.1), &options, destination)
+}
+
+/// Json with metadata, one file for each message, under `folder`.
+fn json_into(folder: &Path) -> ExportOptions {
+    ExportOptions {
         format: ExportFormat::Json,
         include_metadata: true,
         condense_output: false,
         use_local_time: false,
-        export_folder: root.path().to_owned(),
+        export_folder: folder.to_owned(),
         skip_already_exported: false,
+    }
+}
+
+#[tokio::test]
+async fn a_bulk_export_writes_into_its_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let services = services(&root);
+    let connect = connect_request(home_config(), typed(), &root);
+    let (_, sink) = session_parts(&connect, &services.slot).await.unwrap();
+    let received = ReceivedMessage::from_publish(publish("home/door", b"open"), Utc::now());
+    sink.store(received).await.unwrap();
+    let folder = root.path().join("export");
+
+    services.bulk_export(BulkRequest {
+        export: 1,
+        query: SearchQuery::default(),
+        also: None,
+        options: json_into(&folder),
+        cancel: Arc::default(),
+        paths: connect.paths,
+    });
+
+    let written = async {
+        while !std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_some()) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     };
-    archive.export_one(&(key.0.to_owned(), key.1), &options, destination)
+    assert!(tokio::time::timeout(ANSWER_BOUND, written).await.is_ok());
 }
 
 #[tokio::test]

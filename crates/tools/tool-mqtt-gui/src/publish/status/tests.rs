@@ -6,6 +6,7 @@ use crate::test_harness::builders::{
     start_publish, state,
 };
 use chrono::TimeDelta;
+use common_gui_capture::compose::PacingChoice;
 use mqtt_core::publisher::PublishProgress;
 use rstest::rstest;
 
@@ -47,14 +48,14 @@ fn stalled(sent: u64, confirmed: u64) -> PublishProgress {
 }
 
 #[test]
-fn an_untouched_section_is_ready_and_a_filled_one_says_what_goes_where() {
+fn an_untouched_section_is_not_ready_and_a_filled_one_says_what_goes_where() {
     let untouched = said(&state());
 
     let filled = said(&ready("1"));
 
     assert_eq!(
         untouched,
-        expect(Phase::Ready, "Ready to publish", "1 message · QoS 1")
+        expect(Phase::NotReady, "Not ready to publish", "1 message · QoS 1")
     );
     assert_eq!(
         filled,
@@ -64,6 +65,68 @@ fn an_untouched_section_is_ready_and_a_filled_one_says_what_goes_where() {
             "1 message to home/office · QoS 1"
         )
     );
+}
+
+fn no_host(s: &mut AppState) {
+    s.form.host.replace_text("");
+}
+
+fn no_user_for_the_password(s: &mut AppState) {
+    s.form.password_edit_mut().replace_text("marker-7");
+}
+
+fn wildcard_topic(s: &mut AppState) {
+    s.publish.composer.topic.replace_text("home/+");
+}
+
+fn no_count(s: &mut AppState) {
+    s.publish.composer.common.count.replace_text("0");
+}
+
+fn no_interval(s: &mut AppState) {
+    s.publish.composer.common.pacing = PacingChoice::Paced;
+    s.publish.composer.common.interval.replace_text("0");
+}
+
+fn empty_body(s: &mut AppState) {
+    s.publish.composer.common.body.replace_text("");
+}
+
+fn broken_template(s: &mut AppState) {
+    s.publish
+        .composer
+        .common
+        .body
+        .replace_text("{{no-such-thing}}");
+    s.publish.composer.common.set_template(true);
+}
+
+const TO_THE_OFFICE: &str = "1 message to home/office · QoS 1";
+
+#[rstest]
+#[case::no_broker(no_host, TO_THE_OFFICE)]
+#[case::sign_in(no_user_for_the_password, TO_THE_OFFICE)]
+#[case::topic(wildcard_topic, "1 message · QoS 1")]
+#[case::count(no_count, "Messages to home/office · QoS 1")]
+#[case::interval(no_interval, TO_THE_OFFICE)]
+#[case::body(empty_body, TO_THE_OFFICE)]
+#[case::template(broken_template, TO_THE_OFFICE)]
+fn an_issue_no_press_showed_yet_makes_the_section_not_ready(
+    #[case] spoil: fn(&mut AppState),
+    #[case] detail: &str,
+) {
+    let mut s = ready("1");
+    spoil(&mut s);
+
+    let shown = said(&s);
+    let refused = s.apply(Input::Publish(PublishInput::PublishPressed));
+
+    assert_eq!(
+        shown,
+        expect(Phase::NotReady, "Not ready to publish", detail)
+    );
+    assert!(refused.effects.is_empty());
+    assert_eq!(said(&s).0, Phase::Issues);
 }
 
 #[rstest]
@@ -102,8 +165,8 @@ fn a_session_whose_typed_password_is_gone_blocks_whatever_else_there_is_to_say()
         expect(
             Phase::Blocked,
             "Can't publish now",
-            "The password you typed was cleared when reading started. Save the profile to keep \
-             it, or disconnect and type it again."
+            "The password you typed was cleared when reading started. Disconnect and type it \
+             again to publish."
         )
     );
 }
@@ -262,6 +325,16 @@ fn issues_after_a_run_come_before_how_it_ended() {
     s.apply(Input::Publish(PublishInput::PublishPressed));
 
     assert_eq!(said(&s).0, Phase::Issues);
+}
+
+#[test]
+fn a_run_that_ended_still_shows_how_when_a_field_goes_wrong_before_the_next_press() {
+    let mut s = publishing("1", publish_progress(1, 1));
+    s.apply(publish_ended(1, 1, PublishEnd::Completed));
+
+    s.publish.composer.topic.replace_text("");
+
+    assert_eq!(said(&s).1, "Published 1 message to home/office");
 }
 
 #[test]

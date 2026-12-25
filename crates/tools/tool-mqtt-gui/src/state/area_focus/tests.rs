@@ -94,6 +94,46 @@ fn each_text_field_of_each_section_comes_back_as_itself() {
     }
 }
 
+type Field = fn(&mut AppState) -> &mut TextEdit;
+
+#[test]
+fn no_text_field_keeps_the_focus_while_its_section_is_out_of_view() {
+    let fields: [(&str, Section, Field); 10] = [
+        ("search", Section::Read, |s| &mut s.read.list.search_edit),
+        ("rules", Section::Read, |s| &mut s.read.rules.text),
+        ("start", Section::Export, |s| &mut s.archive.form.time_start),
+        ("end", Section::Export, |s| &mut s.archive.form.time_end),
+        ("text", Section::Export, |s| &mut s.archive.form.text),
+        ("filter", Section::Export, |s| &mut s.topic_search),
+        ("topic", Section::Publish, |s| &mut s.publish.composer.topic),
+        ("count", Section::Publish, |s| {
+            &mut s.publish.composer.common.count
+        }),
+        ("interval", Section::Publish, |s| {
+            &mut s.publish.composer.common.interval
+        }),
+        ("body", Section::Publish, |s| {
+            &mut s.publish.composer.common.body
+        }),
+    ];
+
+    for (name, section, field) in fields {
+        let elsewhere = match section {
+            Section::Read => Section::Export,
+            Section::Export | Section::Publish => Section::Read,
+        };
+        let mut s = state();
+        s.apply(Input::SectionPicked(section));
+        field(&mut s).focused = true;
+
+        switch(&mut s, elsewhere, Focused::Field);
+        let away = field(&mut s).focused;
+        switch(&mut s, section, Focused::Outside);
+
+        assert!(!away && field(&mut s).focused, "{name}");
+    }
+}
+
 #[test]
 fn a_switch_with_the_focus_outside_the_section_keeps_what_it_remembered() {
     let mut s = state();

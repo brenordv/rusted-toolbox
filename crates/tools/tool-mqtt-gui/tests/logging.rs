@@ -1,7 +1,7 @@
 //! What mqtt-gui writes to its log: the start line, one session's start and end lines, the lines
-//! of a publish that completes, dies, or is cancelled, the lines of a session's failures, and the
-//! two lines of a close that waits past its bound. This is the only test in its binary, so a
-//! global subscriber sees every event.
+//! of a publish that completes, dies, is cancelled, cannot start, or does not stop, the lines of a
+//! session's failures, and the two lines of a close that waits past its bound. This is the only
+//! test in its binary, so a global subscriber sees every event.
 
 use chrono::{TimeDelta, Utc};
 use common_capture_store::export::ExportOutcome;
@@ -19,7 +19,7 @@ use mqtt_gui::services::publishing::{PublishWork, spawn_run};
 use mqtt_gui::services::{log_done, session_parts, start_session};
 use mqtt_gui::state::{AppState, Effect, EngineDone, Input, UiDelivery};
 use mqtt_gui::tasks::new_slot;
-use mqtt_gui::test_harness::builders::{connect, summary};
+use mqtt_gui::test_harness::builders::{compose, connect, summary};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -195,6 +195,43 @@ fn confirming_link() -> ScriptedLink {
     ])
 }
 
+/// Runs 4 and 5 of `state`, one that cannot start and one that does not stop after its cancel,
+/// and a run that a closing window cancels. Checks their lines and returns all of them.
+fn publishes_that_end_another_way(
+    state: &mut AppState,
+    paused: &tokio::runtime::Runtime,
+    logs: &SharedBuffer,
+) -> String {
+    let request = press_publish(state);
+    let refused = |_| async { Err(anyhow::anyhow!("no such host\nERROR forged")) };
+    paused.block_on(run_a_publish(state, request, refused));
+    let not_started = logs.take();
+    assert_holds(
+        line_with(&not_started, "the publish could not start"),
+        &["WARN", "run=4", r#"error="no such host\nERROR forged""#],
+    );
+
+    let request = press_publish(state);
+    state.apply(Input::Publish(PublishInput::CancelPressed));
+    paused.block_on(run_a_publish(state, request, |_| std::future::pending()));
+    let stuck = logs.take();
+    assert_holds(
+        line_with(&stuck, "the publish did not stop in time after its cancel"),
+        &["WARN", "run=5"],
+    );
+
+    let mut closing = AppState::new(None, FileLogging::Off);
+    compose(&mut closing, TOPIC, BODY);
+    press_publish(&mut closing);
+    closing.apply(Input::WindowClosed(Utc::now()));
+    let closed = logs.take();
+    assert_holds(
+        line_with(&closed, "publish cancel requested"),
+        &["run=1", "reason=\"window_closed\""],
+    );
+    [not_started, stuck, closed].concat()
+}
+
 #[test]
 fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_waits() {
     let logs = SharedBuffer::default();
@@ -301,10 +338,11 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
     assert_eq!(end, PublishEnd::Cancelled);
     assert_holds(
         line_with(&cancelled, "publish cancel requested"),
-        &["run=3", "reason="],
+        &["run=3", "reason=\"button\""],
     );
     line_with(&cancelled, "Publish run ended");
-    for written in [&published, &died, &cancelled] {
+    let rest = publishes_that_end_another_way(&mut state, &paused, &logs);
+    for written in [&published, &died, &cancelled, &rest] {
         for private in [TOPIC, BODY, PASSWORD] {
             assert!(!written.contains(private), "{private} in:\n{written}");
         }
