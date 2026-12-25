@@ -110,7 +110,7 @@ impl<R: ListRecord> ArchiveRows<R> {
     }
 
     /// Whether the row cap is reached.
-    pub fn at_row_cap(&self) -> bool {
+    fn at_row_cap(&self) -> bool {
         self.rows.len() >= self.row_cap
     }
 

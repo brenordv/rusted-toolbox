@@ -3,6 +3,7 @@
 
 use super::{AppState, Effect, Outcome, Section};
 use chrono::{DateTime, Utc};
+use common_gui_capture::archive::CancelReason;
 use common_gui_capture::quit::{self, QuitJob, QuitReopen};
 
 /// Work a closed window waits for before the app quits.
@@ -103,6 +104,7 @@ impl AppState {
             out.changed = false;
             return;
         }
+        self.publish.run.request_cancel(CancelReason::ForceQuit);
         out.effects.push(Effect::Quit);
     }
 

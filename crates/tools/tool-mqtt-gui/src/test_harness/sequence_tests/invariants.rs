@@ -85,6 +85,8 @@ pub(super) fn print(s: &AppState) -> String {
     )
 }
 
+/// Whether an element keyed `key` is mounted and stays. Unlike `has_key`, one that animates out
+/// does not count.
 fn is_mounted(h: &Harness, key: &str) -> bool {
     h.rt.elements()
         .iter()
@@ -231,9 +233,10 @@ impl Sequence {
     pub(super) fn check(&self) {
         let s = self.h.state();
         let at = self.at();
+        let attempts = s.connection.is_active() || !s.abandoned_attempts().is_empty();
         assert!(
-            !job_runs(s) || s.data_folder_lock().is_some(),
-            "{at}: a job runs on a data folder that is free to change"
+            !(job_runs(s) || attempts) || s.data_folder_lock().is_some(),
+            "{at}: a job or a connect attempt runs on a data folder that is free to change"
         );
         if s.window_is_closed() {
             assert!(

@@ -7,6 +7,7 @@
 //! words and spec structs.
 
 pub mod archive;
+mod body;
 pub mod bridge;
 pub mod compose;
 pub mod inspector;

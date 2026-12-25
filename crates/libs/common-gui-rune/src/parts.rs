@@ -1,13 +1,15 @@
 //! Parts every Rune window shares: the styled pieces the kit lacks. Views compose these and
 //! kit components. A tool's own parts live in that tool.
 
+mod form_pane;
 mod workspace;
 
+pub use form_pane::{FORM_ACTIONS_KEY, FORM_EDGE_KEY, FormPaneKeys, form_pane};
 pub use workspace::{
-    LabelSide, Metric, SheetFrame, body_editor, body_text, column_header, column_label,
-    empty_state, empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
-    labeled_switch, list_cell, list_frame, list_icon, list_row, list_text, live_numbers,
-    metadata_card, pill_face, popover_body, sample_block, sheet, small_icon, stat_tile, status_dot,
+    LabelSide, Metric, SheetFrame, body_editor, body_text, column_label, empty_state,
+    empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
+    labeled_switch, list_frame, list_icon, list_row, list_text, live_numbers, metadata_card,
+    pill_face, popover_body, sample_block, sheet, small_icon, stat_tile, status_dot,
     toolbar_reason, warning_badge, warning_count,
 };
 
@@ -265,8 +267,8 @@ pub struct EditorSpec<'a> {
 /// A multi-line editor for short lines such as `key=value`: the look of [`text_editor`], a
 /// fixed `spec.height` that never grows, long lines broken anywhere (values such as ids and
 /// URLs have no spaces), and a viewport that scrolls only once there is text, so an empty box
-/// never takes the wheel from a scrolling pane around it. `on_key` sees every key first, as in
-/// [`text_editor`].
+/// never takes the wheel from a scrolling pane around it; such a pane also needs
+/// [`show_focused_editor`]. `on_key` sees every key first, as in [`text_editor`].
 pub fn lines_editor<S: 'static>(
     k: &Kit,
     spec: EditorSpec<'_>,
@@ -352,6 +354,27 @@ pub fn text_editor<S: 'static>(
         }
     }
     shell
+}
+
+/// Scrolls the pane around the editor keyed `key` until the editor shows, once each time the
+/// keyboard brings the focus to it. Rune scrolls only the nearest viewport around a focused
+/// input, and that one is the editor's own.
+///
+/// `layer` must sit outside the pane: the element this pushes reports its place when it mounts
+/// and each time it moves, and inside the pane it would move with every scroll.
+pub fn show_focused_editor<S: 'static>(key: &'static str, edit: &TextEdit, layer: &mut Vec<El>) {
+    if !edit.focused {
+        return;
+    }
+    layer.push(
+        el().key(format!("{key}-focused"))
+            .absolute(0.0, 0.0)
+            .on_layout_tx(move |_: &mut S, _: [f32; 4], tx: &mut Tx| {
+                if tx.focus_visible() {
+                    tx.scroll_into_view(key);
+                }
+            }),
+    );
 }
 
 /// The height of a list box that shows `rows` rows.
@@ -494,6 +517,8 @@ pub fn badge(k: &Kit, label: &str, tone: BadgeTone, width: f32) -> El {
 
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod pane_tests;
 #[cfg(test)]
 mod row_tests;
 #[cfg(test)]

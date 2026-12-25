@@ -20,6 +20,7 @@ use common_capture_store::search::SearchCursor;
 use common_capture_store::workspace::{ConfigHome, ProfileEntry};
 use common_gui_capture::archive::BulkExport;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::ExportPicks;
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::profiles::{NO_WORKSPACE, home_label};
 use common_gui_rune::notices::MAX_TOASTS;
@@ -517,6 +518,7 @@ impl Sequence {
                         owner,
                         key: key.clone(),
                         key_str: String::new(),
+                        picks: ExportPicks::default(),
                         result: Ok(()),
                         now,
                     },
@@ -649,6 +651,7 @@ impl Sequence {
                         owner,
                         key: key.clone(),
                         key_str: String::new(),
+                        picks: ExportPicks::default(),
                         result: Ok(()),
                         now,
                     },
@@ -959,8 +962,8 @@ fn rows_to_events(rows: Vec<eh_core::models::CapturedMessage>) -> Vec<EngineEven
 }
 
 #[rstest::rstest]
-#[case::seed_62(62)]
-#[case::seed_64(64)]
+#[case::seed_3(3)]
+#[case::seed_61(61)]
 fn a_seeded_sequence_keeps_every_invariant(#[case] seed: u64) {
     let mut sequence = Sequence::new(seed, Mix::Base);
 
@@ -978,8 +981,8 @@ fn a_seeded_sequence_keeps_every_invariant(#[case] seed: u64) {
 }
 
 #[rstest::rstest]
-#[case::seed_1(1)]
 #[case::seed_3(3)]
+#[case::seed_38(38)]
 fn a_seeded_sequence_with_profiles_keeps_every_invariant(#[case] seed: u64) {
     let mut sequence = Sequence::new(seed, Mix::Profiles);
 

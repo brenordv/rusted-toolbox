@@ -6,7 +6,7 @@ use crate::test_harness::builders::{
 };
 use chrono::TimeDelta;
 use common_capture::filters::TimeFilter;
-use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
+use common_gui_capture::inspector::{ExportPhase, ExportPicks, FeedbackKind};
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::rules::TextMode;
 use common_gui_rune::notices::FEEDBACK_FOR;
@@ -116,6 +116,7 @@ impl Reading {
             owner,
             key: ("home/kitchen".to_owned(), 1),
             key_str: "s1".to_owned(),
+            picks: ExportPicks::default(),
             result,
             now: at(),
         }))

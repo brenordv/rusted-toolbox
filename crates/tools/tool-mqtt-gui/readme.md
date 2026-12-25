@@ -104,7 +104,7 @@ The statistics change one time each second. The counts start at zero with each C
 | Last message | The time since the last message. It has the warning color after 30 seconds. |
 | Elapsed | The time since the session started. |
 | Topics | The number of topics that sent a message. Topics with the same first 256 bytes count as one. A `+` means that there are more topics. |
-| UI dropped | The rows that the list missed under a high load. The archive holds the messages. |
+| UI dropped | The messages that the window missed under a high load, with the ones that the read rules hide. The archive holds them. |
 
 The Received list names the 20 topics with the most messages. **Other topics** counts the rest.
 
@@ -128,7 +128,11 @@ only the list.
 Press a message to open the inspector. It shows the topic, the metadata, and the first 256 KB of
 the body.
 
-- **Copy body** copies the full body. **Copy as JSON** copies the full record.
+- A body that is valid JSON shows with line breaks and indentation. When that form is longer than
+  256 KB, the body shows as it came.
+- Control characters show as spaces, and so do the characters that change the direction of text.
+- **Copy body** copies the full body as it came, without these changes. **Copy as JSON** copies the
+  full record.
 - **Export…** writes that one message to a `txt`, `csv`, or `json` file that you select. The
   suggested file name has the receive time and the sequence number, and never the topic.
 - For a payload that is not valid UTF-8, the inspector shows replacement characters. The original
@@ -174,8 +178,8 @@ The Export section reads the archive of the data folder. It works with a session
   message.
 - The line above the results counts the matches that the list loaded. The list loads 250 matches at a
   time, up to 5,000 matches or 256 MB of bodies.
-- mqtt-gui does not find the messages that arrive after the search. Press **Search** again to
-  include them.
+- The results do not change when a new message arrives. Press **Search** again to see it. The next
+  page and **Export all matches** read the archive again, so they can include new messages.
 - **Clear** empties the fields. The results stay.
 - The inspector shows one match. It has the same buttons as the [inspector](#inspector) of the Read
   section.
@@ -269,8 +273,9 @@ password, you cannot publish until you do one of these:
 - Disconnect, type the password again, and publish without a session.
 
 **Cancel** stops the publish. mqtt-gui waits up to 30 seconds for the last message. That message
-can arrive at the broker or not. When you look at another section, a notification tells you how the
-publish ended.
+can arrive at the broker or not. The status line shows how the publish ended. When you look at
+another section, a notification tells you that a publish completed or failed. A canceled publish
+gives no notification.
 
 ## Profiles
 
@@ -399,7 +404,9 @@ popover of the pill shows the exact path. `--log-level` changes the level, and `
 always stops the log. When the `RUST_LOG` environment variable is set, it replaces each other level
 of `--log-level`.
 
-The log lines of mqtt-gui never hold a password, a message body, a topic, or a search text. At the
+The log lines of mqtt-gui never hold a password, a message body, or a search text. They hold a topic
+in one case only: an error about one message of the archive names the topic of that message. A
+failed export, a failed search, or a session with a damaged archive can give such an error. At the
 level `debug`, the MQTT client library (rumqttc) also writes lines. Those lines can hold the topics
 that you publish to and your topic filters. To see the debug lines of the MQTT engine without them,
 use:
@@ -468,9 +475,10 @@ cargo test -p mqtt-gui --features demo,test-harness
 
 - One suite sends random actions to the window, from fixed seeds. When it fails, it prints
   `seed=<s> step=<i>` and the last ten actions. The same seed gives the same actions again.
-- `tests/secret_hygiene.rs` makes sure that a typed password does not reach the log, a notification,
-  or the accessibility tree.
-- `tests/logging.rs` makes sure that no log line at `info` or above holds a topic or a message body.
+- `tests/secret_hygiene.rs` makes sure that a typed or a stored password does not reach the log, a
+  notification, a status line, or the accessibility tree.
+- `tests/logging.rs` runs sessions, publishes messages, and exports from an archive with no damage. It
+  makes sure that no log line at `info` or above holds a topic or a message body.
 
 The tests with the name `burst` that measure the time of each frame need a release build:
 
@@ -489,8 +497,8 @@ Connected window:
 3. Press Connect in the sheet.
 4. Make sure that the pill shows "Connected · 1 topic filter".
 5. Make sure that new rows arrive and that the list follows them.
-6. Type `(` in Filter rows.
-7. Press `.*`.
+6. Press `.*`.
+7. Type `(` in Filter rows.
 8. Make sure that an error shows below the field, and that the rows stay.
 9. Press Disconnect.
 10. Make sure that the pill shows "Not connected".

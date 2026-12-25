@@ -15,7 +15,7 @@ use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEND_BUTTON_KEY, SWITCH_KE
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::archive::BulkExport;
 use common_gui_capture::compose::PacingChoice;
-use common_gui_capture::inspector::export_file_name;
+use common_gui_capture::inspector::{ExportPicks, export_file_name};
 use common_gui_capture::list::RowSource;
 use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
@@ -116,6 +116,7 @@ fn a_chosen_file_exports_the_message_once_and_the_button_confirms() {
             owner,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now,
         },

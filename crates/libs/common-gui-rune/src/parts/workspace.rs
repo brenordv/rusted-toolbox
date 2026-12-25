@@ -471,19 +471,9 @@ pub fn warning_badge(k: &Kit, label: &str) -> El {
         .child(text(label).font(TYPE_CAPTION).color(k.c.warning.fg))
 }
 
-/// A list column header cell, `width` wide or taking the rest.
-pub fn column_header(k: &Kit, label: &str, width: Option<f32>) -> El {
-    list_frame(column_label(k, label), width)
-}
-
 /// A list column's name, for a header cell the caller frames.
 pub fn column_label(k: &Kit, label: &str) -> El {
     text(label).font(TYPE_CAPTION).color(k.c.text_muted)
-}
-
-/// A list cell holding a copyable value cut at its end, `width` wide or taking the rest.
-pub fn list_cell(k: &Kit, value: &str, width: Option<f32>, selected: bool) -> El {
-    list_frame(list_text(k, value, selected).truncate(), width)
 }
 
 /// A copyable value as a list row shows it, in the color the selection fill asks for when its

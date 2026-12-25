@@ -1,12 +1,16 @@
 //! The switch between the window's sections: the toolbar's control, the chords `mod+1` to
 //! `mod+3`, and where the keyboard focus and the scroll offsets go.
 
+use super::inspector::{EXPORT_INSPECTOR, READ_INSPECTOR};
 use super::message_list::{EXPORT_LIST, READ_LIST};
-use super::publish::TOPIC_KEY;
 use super::publish::sidebar::SCROLL_KEY;
+use super::publish::{BODY_KEY, TOPIC_KEY};
+use super::sections;
+use super::shell::TOOLBAR_KEYS;
 use crate::app::dispatch;
 use crate::state::{AppState, Focused, Input, ListSection, Section};
 use common_gui_capture::views::export::FORM_SCROLL_KEY;
+use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::keys::area_chord;
 use common_gui_rune::parts::choice_switch;
 use rune::{El, KeyEvent, Tx};
@@ -21,11 +25,21 @@ pub const EXPORT_FIRST_KEY: &str = "time-mode-trigger";
 /// The element key every text field's input has, whichever field it is.
 const TEXT_INPUT_KEY: &str = "input";
 
-fn first_field(section: Section) -> &'static str {
-    match section {
-        Section::Read => READ_FIRST_KEY,
-        Section::Export => EXPORT_FIRST_KEY,
-        Section::Publish => TOPIC_KEY,
+/// The element keys the kit gives the segments of a segmented control. The section switch is the
+/// first one in the window.
+const SEGMENT_KEYS: [&str; Section::ALL.len()] = ["segment0", "segment1", "segment2"];
+
+/// Where the focus goes in the section in view when nothing of it had the focus: the first field
+/// of its sidebar, or of its content while the sidebar is closed. For a content with no field it
+/// is the section's segment of the section switch.
+fn first_field(s: &AppState) -> &'static str {
+    match (s.section, s.sidebar.is_open()) {
+        (Section::Read, true) => READ_FIRST_KEY,
+        (Section::Export, true) => EXPORT_FIRST_KEY,
+        (Section::Publish, true) => TOPIC_KEY,
+        (Section::Publish, false) => BODY_KEY,
+        (Section::Read, false) if sections::live_list_shows(s) => SEARCH_KEY,
+        (Section::Read | Section::Export, false) => SEGMENT_KEYS[s.section.index()],
     }
 }
 
@@ -56,7 +70,7 @@ fn show_section(s: &mut AppState, index: usize, focused: Focused, tx: &mut Tx) {
     s.leave_area(focused);
     dispatch(s, Input::SectionPicked(section));
     restore_scroll(s, section, tx);
-    // The focus leaves the switch first, so a layout that finds any focus finds it in the
+    // The focus leaves the switch first, so a layout that finds it on a segment finds it in the
     // section.
     tx.blur();
     if let Some(key) = s.enter_area() {
@@ -64,30 +78,41 @@ fn show_section(s: &mut AppState, index: usize, focused: Focused, tx: &mut Tx) {
     }
 }
 
-/// Scrolls the list and the sidebar of `section`, which comes back into the window, to where they
-/// were. A Read list that followed its newest row follows it again.
+/// Scrolls the list, the sidebar, and the inspector of `section`, which comes back into the
+/// window, to where they were. A Read list that followed its newest row follows it again.
 fn restore_scroll(s: &AppState, section: Section, tx: &mut Tx) {
     let scroll = &s.scroll;
     match section {
-        Section::Read => scroll
-            .list(ListSection::Read)
-            .restore(READ_LIST.scroll_key, tx),
+        Section::Read => {
+            scroll
+                .list(ListSection::Read)
+                .restore(READ_LIST.scroll_key, tx);
+            let inspector = &s.read.inspector.scroll;
+            inspector.restore(READ_INSPECTOR.scroll_key, tx);
+        }
         Section::Export => {
             scroll
                 .list(ListSection::Export)
                 .restore(EXPORT_LIST.scroll_key, tx);
             scroll.search_form.restore(FORM_SCROLL_KEY, tx);
+            let inspector = &s.archive.inspector.scroll;
+            inspector.restore(EXPORT_INSPECTOR.scroll_key, tx);
         }
         Section::Publish => scroll.publish_form.restore(SCROLL_KEY, tx),
     }
 }
 
-/// `area`, the content of the section in view, sending the focus to the section's first field
-/// when a switch to the section left it nowhere.
-pub fn entered(area: El, section: Section) -> El {
-    area.on_layout_tx(move |s: &mut AppState, _: [f32; 4], tx: &mut Tx| {
-        if s.area_laid_out(tx.focused().is_some()) {
-            tx.focus(first_field(section), true);
+/// `area`, the content of the section in view, sending the focus to [`first_field`] when a switch
+/// to the section left it nowhere.
+pub fn entered(area: El) -> El {
+    area.on_layout_tx(|s: &mut AppState, _: [f32; 4], tx: &mut Tx| {
+        // When the field that had the focus leaves the window, Rune hands the focus to the nearest
+        // control that is left, which can be one of the toolbar's.
+        let landed = tx
+            .focused()
+            .is_some_and(|control| !TOOLBAR_KEYS.contains(&control));
+        if s.area_laid_out(landed) {
+            tx.focus(first_field(s), true);
         } else {
             tx.live_only();
         }

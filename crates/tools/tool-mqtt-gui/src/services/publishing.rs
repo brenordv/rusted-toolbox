@@ -65,7 +65,11 @@ pub(crate) fn spawn_publish<F>(
 }
 
 /// Publishes to the broker the work names.
-pub(crate) async fn publish_to_broker(work: PublishWork) -> anyhow::Result<PublishSummary> {
+///
+/// # Errors
+/// Fails when a stored password is missing or cannot be read, and when the broker settings do not
+/// resolve.
+pub async fn publish_to_broker(work: PublishWork) -> anyhow::Result<PublishSummary> {
     let PublishWork {
         target,
         plan,

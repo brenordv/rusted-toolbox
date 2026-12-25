@@ -107,8 +107,17 @@ rules. `parts` holds these groups for it:
 | Toolbar | `pill_face`, `status_dot`, `warning_count`, `small_icon`, `toolbar_reason` |
 | Sheets and popovers | `sheet`, `footer_status`, `popover_body`, `form_popover`, `labeled_switch` |
 | Floating overlays | `floating_pill`, `floating_bar` |
-| Dense list | `column_header`, `list_cell`, `list_row`, and the pieces of a cell: `column_label`, `list_text`, `list_icon`, `list_frame` |
+| Side pane | `form_pane`, `show_focused_editor` |
+| Dense list | `list_row`, and the pieces of a cell: `column_label`, `list_text`, `list_icon`, `list_frame` |
 | Inspector and editor | `metadata_card`, `body_text`, `warning_badge`, `body_editor`, `sample_block` |
+
+`form_pane` draws a form over its buttons. A form that does not fit scrolls under a line, and the
+buttons stay in view. When the user types in a field or goes to it with Tab, the pane also shows an
+issue of four lines or less under the field. Any other form that scrolls gets the same space with
+`.scroll_margin(ISSUE_ROOM)`.
+
+Rune scrolls only the nearest scroll area around the focus, and a multi-line editor is its own one.
+Call `show_focused_editor` for each editor in a form that scrolls. Give it a layer outside the pane.
 
 `body_editor` takes its key and its label from the caller. The label is the accessible name of
 the editor, and the text that the empty editor shows.
@@ -149,7 +158,7 @@ The `test-harness` feature adds two modules for tests:
   `press_key`, `command`, `type_into`, `element`, `rect`, `bottom`, `has_key`, `has_text`,
   `text_visible`, `focused_key`, `focus_is_inside`, `label_of`, `is_disabled`, `a11y_nodes`,
   `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`,
-  `tooltip_over`).
+  `tooltip_over`, `inside`, `inside_window`, `past_the_window`).
 - `contrast`: WCAG ratio helpers and the `Contract` collector for a contrast-contract test.
 
 A consumer lists the crate again under `[dev-dependencies]` with the feature on, so a plain

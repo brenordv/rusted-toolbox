@@ -133,6 +133,10 @@ pub const EDGE_FADE: f32 = 16.0;
 pub const SEARCH_WIDTH: f32 = 280.0;
 /// A sidebar's mode pickers.
 pub const SIDEBAR_FIELD_WIDTH: f32 = 220.0;
+/// The room a form's viewport keeps under a field that takes the focus from the keyboard or is
+/// typed in, so the field's issue shows with it. It holds an issue of four lines, the length of
+/// a regular expression's parse error.
+pub const ISSUE_ROOM: f32 = 96.0;
 /// The caption row over a body editor: tall enough for a regular control, so a button appearing
 /// in it moves nothing.
 pub const CAPTION_ROW_HEIGHT: f32 = CONTROL_HEIGHT;

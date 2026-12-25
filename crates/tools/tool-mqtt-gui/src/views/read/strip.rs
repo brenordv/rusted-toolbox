@@ -74,7 +74,8 @@ pub fn strip(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
                 8,
             )
             .help(
-                "Rows not shown because the window fell behind; every message is in the archive.",
+                "Messages the window missed because it fell behind, the ones the read rules hide \
+                 included; every message is in the archive.",
             ),
         );
     }

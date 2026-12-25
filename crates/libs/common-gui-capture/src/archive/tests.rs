@@ -1,6 +1,6 @@
 use super::test_support::{cursor, messages, page};
 use super::*;
-use crate::inspector::{ExportPhase, FeedbackKind};
+use crate::inspector::{ExportPhase, ExportPicks, FeedbackKind};
 use crate::rules::{TextMode, TimeMode};
 use crate::test_records::TestRecord;
 use common_capture_store::export::ExportFormat;
@@ -411,6 +411,7 @@ fn a_running_export_survives_a_new_search_and_a_new_folder() {
         owner,
         key,
         key_str: String::new(),
+        picks: ExportPicks::default(),
         result: Ok(()),
         now: Utc::now(),
     }));
@@ -431,6 +432,7 @@ fn exported_feedback_shows_only_while_its_results_are_shown() {
         owner,
         key: key.clone(),
         key_str: String::new(),
+        picks: ExportPicks::default(),
         result: Ok(()),
         now: Utc::now(),
     }));
@@ -451,6 +453,7 @@ fn exported_feedback_stays_hidden_once_the_data_folder_changed() {
         owner,
         key,
         key_str: String::new(),
+        picks: ExportPicks::default(),
         result: Ok(()),
         now: Utc::now(),
     }));

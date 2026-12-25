@@ -15,8 +15,9 @@ use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::archive::BulkExport;
-use common_gui_capture::inspector::InspectorInput;
+use common_gui_capture::inspector::{ExportPicks, InspectorInput};
 use common_gui_capture::list::RowSource;
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use common_gui_capture::rules::{TextMode, TimeMode, stamp};
 use common_gui_rune::notices::ToastKind;
 use mqtt_core::connection::Qos;
@@ -308,6 +309,7 @@ fn exporting_one_message_from_export_holds_the_folder_and_its_failure_is_toasted
         owner,
         key,
         key_str: "s1".to_owned(),
+        picks: ExportPicks::default(),
         result: Err("disk full".to_owned()),
         now: at(),
     }));
@@ -619,6 +621,36 @@ fn a_publish_that_fails_after_the_window_closed_reopens_it() {
 
     assert!(matches!(out.effects.as_slice(), [Effect::ReopenWindow]));
     assert!(!s.window_is_closed());
+}
+
+#[test]
+fn force_quit_cancels_a_publish_that_started_after_the_window_reopened() {
+    let mut s = composed(home_open());
+    connect(&mut s, &runtime());
+    s.apply(Input::WindowClosed(at()));
+    let refused = s.apply(Input::ForceQuit);
+    s.apply(Input::Tick(
+        at() + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    let request = start_publish(&mut s);
+    let before = request.cancel.load(Ordering::Acquire);
+
+    let out = s.apply(Input::ForceQuit);
+
+    assert!(refused.effects.is_empty() && !before);
+    assert!(matches!(out.effects.as_slice(), [Effect::Quit]));
+    assert!(request.cancel.load(Ordering::Acquire));
+}
+
+#[test]
+fn a_refused_force_quit_leaves_a_publish_running() {
+    let mut s = composed(state());
+    let request = start_publish(&mut s);
+
+    let out = s.apply(Input::ForceQuit);
+
+    assert!(out.effects.is_empty() && !out.changed);
+    assert!(!request.cancel.load(Ordering::Acquire));
 }
 
 // What the end shows.

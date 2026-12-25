@@ -1,6 +1,7 @@
 //! Atomic file replacement: write into a temporary file in the destination's
 //! directory, then rename it over the destination. A failed write never
-//! touches the destination, and no temp file survives either outcome.
+//! touches the destination. It also removes the temp file, or logs a warning
+//! that names it when the system refuses that.
 
 use anyhow::{Context, Result};
 use std::io;
@@ -130,9 +131,9 @@ pub fn write_via_temp(
         );
     }
 
-    // The failed-rename arm removes the temp file itself: callers exit
-    // through process::exit paths that skip Drop, so deletion-on-drop
-    // cannot be relied on, and the staged file may hold plaintext.
+    // The failed-rename arm removes the temp file itself: a caller can exit
+    // through process::exit, which skips Drop, so deletion-on-drop cannot be
+    // relied on, and the staged file may hold plaintext.
     if let Err(persist_error) = replace(temp, output_path) {
         if let Err(close_error) = persist_error.path.close() {
             warn!(

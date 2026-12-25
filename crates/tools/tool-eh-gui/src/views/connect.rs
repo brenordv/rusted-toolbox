@@ -18,7 +18,7 @@ use common_gui_capture::views::connect::{
 use common_gui_capture::views::display_path;
 use common_gui_rune::notices::{ToastKind, details_button};
 use common_gui_rune::parts::{self, SheetFrame};
-use common_gui_rune::tokens::{SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use common_gui_rune::tokens::{ISSUE_ROOM, SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use rune::{El, ScrollSpec, TextEdit, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, SegmentedControl, TextField};
 use std::path::PathBuf;
@@ -163,6 +163,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(ISSUE_ROOM)
         .child(body)
         .scroll_bar(k);
     let title = match purpose {

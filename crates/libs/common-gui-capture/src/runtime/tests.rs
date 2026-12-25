@@ -1,7 +1,7 @@
 use super::*;
 use crate::archive::test_support::{Asked, FakeArchive, cursor, messages, page};
 use crate::archive::{ArchiveContext, ArchiveEffect, ArchiveInput, ArchiveState, PROGRESS_EVERY};
-use crate::inspector::export_options;
+use crate::inspector::{ExportPicks, export_options};
 use crate::rules::RulesSpec;
 use crate::search::Matcher;
 use crate::test_log::LogCapture;
@@ -175,13 +175,17 @@ async fn an_export_the_archive_refuses_posts_why_to_its_section() {
     }
     let paths = DataPaths::new("captures");
     let slot = Arc::new(StoreSlot::<FakeArchive>::new(paths.clone(), "tool-gui"));
-    let destination = PathBuf::from("one.txt");
+    let destination = PathBuf::from("one.csv");
+    let picked = ExportPicks {
+        format: ExportFormat::Csv,
+        metadata: false,
+    };
     let request = ExportOneRequest::<TestRecord, _> {
         section: "read",
         owner: 3,
         key: ("0".to_owned(), 7),
         key_str: "p0-s7".to_owned(),
-        options: export_options(ExportFormat::Txt, true, &destination),
+        options: export_options(picked, &destination),
         destination,
         paths,
     };
@@ -195,8 +199,11 @@ async fn an_export_the_archive_refuses_posts_why_to_its_section() {
     assert!(
         matches!(
             posted.as_slice(),
-            [("read", InspectorInput::ExportDone { owner: 3, key, key_str, result: Err(text), .. })]
-                if key.1 == 7 && key_str == "p0-s7" && text == "No message is stored under 7"
+            [("read", InspectorInput::ExportDone { owner: 3, key, key_str, picks, result: Err(text), .. })]
+                if key.1 == 7
+                    && key_str == "p0-s7"
+                    && *picks == picked
+                    && text == "No message is stored under 7"
         ),
         "{posted:?}"
     );
@@ -318,7 +325,7 @@ fn bulk_request(export: u64, also: Option<RecordPredicate<TestRecord>>) -> BulkR
         export,
         query: SearchQuery::default(),
         also,
-        options: export_options(ExportFormat::Txt, true, Path::new("one.txt")),
+        options: export_options(ExportPicks::default(), Path::new("one.txt")),
         cancel: Arc::default(),
         paths: DataPaths::new("captures"),
     }

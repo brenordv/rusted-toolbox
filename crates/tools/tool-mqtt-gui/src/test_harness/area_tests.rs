@@ -2,8 +2,8 @@
 //! while another one shows, and where the focus goes.
 
 use super::builders::{
-    answered, archived, broker_up, compose, message, publish_at, publish_ended, publish_progress,
-    state,
+    answered, archived, at, broker_up, compose, message, publish, publish_at, publish_ended,
+    publish_progress, received, state,
 };
 use super::scenes::{
     composed, failed, first_sheet, pick_pacing, reading, searched, session, toasts,
@@ -21,6 +21,7 @@ use common_gui_capture::compose::PacingChoice;
 use common_gui_capture::rules::{TextMode, TimeMode};
 use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
+use mqtt_core::models::{MqttMessage, ReceivedMessage};
 use mqtt_core::publisher::PublishEnd;
 use mqtt_core::session::SessionEvent;
 use rstest::rstest;
@@ -160,6 +161,79 @@ fn a_sidebar_that_scrolls_is_where_it_was_after_a_look_elsewhere(
 
     assert!(before > 0.0, "the form fits and does not scroll");
     assert_eq!(offset(&h, viewport, form), before);
+}
+
+const READ_INSPECTOR: &str = "read-inspector-scroll";
+const EXPORT_INSPECTOR: &str = "export-inspector-scroll";
+
+#[test]
+fn each_section_keeps_the_place_its_inspector_was_scrolled_to() {
+    let tall = "line\n".repeat(200);
+    let sent = publish("home/hall", tall.as_bytes());
+    let (mut h, _) = reading(WORKSPACE_MIN, vec![received(sent, 1)]);
+    h.press("s1");
+    wheel(&mut h, READ_INSPECTOR, -60.0);
+    let read = offset(&h, READ_INSPECTOR, "inspector");
+    h.section_chord(Section::Export);
+    search_again(&mut h);
+    h.press("s1");
+    let fresh = offset(&h, EXPORT_INSPECTOR, "inspector");
+    wheel(&mut h, EXPORT_INSPECTOR, -90.0);
+    let export = offset(&h, EXPORT_INSPECTOR, "inspector");
+
+    h.section_chord(Section::Read);
+    let read_again = offset(&h, READ_INSPECTOR, "inspector");
+    h.section_chord(Section::Export);
+
+    assert_eq!([read, fresh, export], [60.0, 0.0, 90.0]);
+    assert_eq!(read_again, read);
+    assert_eq!(offset(&h, EXPORT_INSPECTOR, "inspector"), export);
+}
+
+fn close_the_inspector(h: &mut Harness) {
+    h.press("inspector-close");
+}
+
+fn search_again(h: &mut Harness) {
+    h.press("archive-search-button");
+    h.answer_archive(vec![tall_archived()], None);
+}
+
+fn change_the_folder_from_another_section(h: &mut Harness) {
+    h.section_chord(Section::Read);
+    h.deliver(Input::DataFolderPicked("elsewhere".into()));
+    h.section_chord(Section::Export);
+    search_again(h);
+}
+
+/// An archived message whose body is far taller than the window.
+fn tall_archived() -> MqttMessage {
+    let tall = "line\n".repeat(200);
+    ReceivedMessage::from_publish(publish("home/hall", tall.as_bytes()), at()).with_sequence(1)
+}
+
+#[rstest]
+#[case::closed(close_the_inspector)]
+#[case::replaced_by_a_search(search_again)]
+#[case::gone_while_out_of_view(change_the_folder_from_another_section)]
+fn a_message_shown_after_the_last_one_went_starts_at_its_top(#[case] goes: fn(&mut Harness)) {
+    let mut h = Harness::new(state(), WORKSPACE_MIN);
+    h.section_chord(Section::Export);
+    search_again(&mut h);
+    h.press("s1");
+    wheel(&mut h, EXPORT_INSPECTOR, -90.0);
+    let scrolled = offset(&h, EXPORT_INSPECTOR, "inspector");
+
+    goes(&mut h);
+    let gone = !h.has_key(EXPORT_INSPECTOR);
+    h.press("s1");
+    let shown = offset(&h, EXPORT_INSPECTOR, "inspector");
+    h.section_chord(Section::Read);
+    h.section_chord(Section::Export);
+
+    assert!(gone);
+    assert_eq!([scrolled, shown], [90.0, 0.0]);
+    assert_eq!(offset(&h, EXPORT_INSPECTOR, "inspector"), 0.0);
 }
 
 const READ_VIEWPORT: &str = "read-list";
@@ -390,6 +464,34 @@ fn a_chord_works_from_every_kind_of_place_the_focus_can_be() {
     );
 }
 
+#[rstest]
+#[case::toolbar_connect(None)]
+#[case::toolbar_disconnect(Some(broker_up(false, 0)))]
+fn chords_alone_move_the_focus_from_section_to_section(#[case] connected: Option<SessionEvent>) {
+    let mut h = match connected {
+        None => Harness::new(state(), WORKSPACE_SIZE),
+        Some(event) => {
+            let (mut h, id, _) = session(WORKSPACE_SIZE);
+            h.session_events(id, vec![event]);
+            h
+        }
+    };
+    let mut landed = Vec::new();
+
+    for (section, first) in [
+        (Section::Publish, TOPIC_KEY),
+        (Section::Export, EXPORT_FIRST_KEY),
+        (Section::Publish, TOPIC_KEY),
+        (Section::Read, READ_FIRST_KEY),
+        (Section::Export, EXPORT_FIRST_KEY),
+    ] {
+        h.section_chord(section);
+        landed.push((section, focus_in(&h, first), h.focused()));
+    }
+
+    assert!(landed.iter().all(|(_, first, _)| *first), "{landed:?}");
+}
+
 #[test]
 fn a_chord_from_the_quick_search_of_read_shows_export_and_comes_back_to_it() {
     let (mut h, id, _) = session(WORKSPACE_SIZE);
@@ -407,6 +509,76 @@ fn a_chord_from_the_quick_search_of_read_shows_export_and_comes_back_to_it() {
     assert!(focus_in(&h, SEARCH_KEY), "{:?}", h.focused());
 }
 
+fn set_sidebar_open(h: &mut Harness, open: bool) {
+    shared::deliver(&mut h.rt, move |s, _| {
+        s.sidebar.set_open(open);
+        true
+    });
+}
+
+/// The accessible name of what has the focus.
+fn focused_name(h: &Harness) -> Option<String> {
+    h.rt.elements()
+        .into_iter()
+        .find(|element| element.focused)
+        .and_then(|element| element.label)
+}
+
+#[rstest]
+#[case::publish(Section::Publish, BODY_KEY)]
+#[case::read_with_its_list(Section::Read, SEARCH_KEY)]
+fn with_the_sidebar_closed_a_chord_moves_the_focus_to_the_first_field_of_the_content(
+    #[case] section: Section,
+    #[case] field: &str,
+) {
+    let (mut h, _) = reading(WORKSPACE_SIZE, vec![message("home/hall", 1)]);
+    set_sidebar_open(&mut h, false);
+    h.section_chord(Section::Export);
+
+    h.section_chord(section);
+
+    assert!(focus_in(&h, field), "{:?}", h.focused());
+}
+
+#[rstest]
+#[case::read_without_a_session(Section::Read)]
+#[case::export_before_a_search(Section::Export)]
+fn with_the_sidebar_closed_and_no_field_in_the_content_the_focus_goes_to_the_switch(
+    #[case] section: Section,
+) {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    set_sidebar_open(&mut h, false);
+    h.section_chord(Section::Publish);
+
+    h.section_chord(section);
+
+    assert!(focus_in(&h, SECTIONS_KEY), "{:?}", h.focused());
+    assert_eq!(
+        focused_name(&h).as_deref(),
+        Some(Section::LABELS[section.index()])
+    );
+}
+
+#[test]
+fn a_field_of_the_sidebar_that_had_the_focus_does_not_take_it_back_once_the_sidebar_is_closed() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    h.section_chord(Section::Publish);
+    h.press(COUNT_KEY);
+    let had_it = focus_in(&h, COUNT_KEY);
+    h.section_chord(Section::Read);
+    set_sidebar_open(&mut h, false);
+
+    h.section_chord(Section::Publish);
+    h.key(Key::Text("x".into()));
+
+    assert!(had_it && focus_in(&h, BODY_KEY), "{:?}", h.focused());
+    let composer = &h.state().publish.composer.common;
+    assert_eq!(
+        (composer.body.text.as_str(), composer.count.text.as_str()),
+        ("x", "1")
+    );
+}
+
 #[test]
 fn no_chord_works_while_the_sheet_or_the_details_are_open() {
     let mut sheet = first_sheet(WORKSPACE_SIZE);
@@ -416,10 +588,15 @@ fn no_chord_works_while_the_sheet_or_the_details_are_open() {
     let open = details.state().notices().details().is_some();
 
     for h in [&mut sheet, &mut details] {
+        let focused = h.focused();
         h.section_chord(Section::Export);
         h.section_chord(Section::Publish);
+        h.mod_f();
+        let kept = h.focused();
+        // In the sheet this is its Connect, which closes it.
         h.mod_enter();
 
+        assert_eq!(kept, focused);
         assert_eq!(h.state().section, Section::Read);
         assert!(!h.state().publish.run.is_running());
     }
