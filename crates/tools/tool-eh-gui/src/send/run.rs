@@ -1,9 +1,10 @@
 //! One send's run: preparing, sending, and how it ended, with the words the action row shows.
 
-use super::compose::{events, pacing_words};
-use crate::archive::bulk::CancelReason;
+use super::compose::COMPOSE_WORDS;
 use chrono::{DateTime, Utc};
 use common_capture::pacing::Pacing;
+use common_gui_capture::archive::CancelReason;
+use common_gui_capture::compose::{pacing_words, units};
 use common_utils::string_utils::{display_line, format_thousands};
 use eh_core::producer::{SendEnd, SendSummary};
 use std::sync::Arc;
@@ -172,7 +173,7 @@ impl SendRun {
         let requested = format_thousands(*requested);
         let sent = format_thousands(summary.sent);
         Some(match &summary.end {
-            SendEnd::Completed => format!("Sent {}", events(summary.sent)),
+            SendEnd::Completed => format!("Sent {}", units(summary.sent, &COMPOSE_WORDS)),
             SendEnd::Cancelled if summary.sent == 0 => "Canceled before sending".to_owned(),
             SendEnd::Cancelled => format!("Canceled after {sent} of {requested}"),
             SendEnd::Failed(reason) if summary.sent == 0 => {

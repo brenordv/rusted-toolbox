@@ -71,9 +71,25 @@ impl MessageStore {
         progress: impl FnMut(&ExportOutcome),
         cancel: &AtomicBool,
     ) -> anyhow::Result<ExportOutcome> {
+        self.export_where(query, &|_| true, options, progress, cancel)
+    }
+
+    /// [`export`](Self::export) of the messages that also pass `also`.
+    ///
+    /// # Errors
+    /// Fails when the archive cannot be read or the export log cannot be
+    /// updated.
+    pub fn export_where(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&CapturedMessage) -> bool,
+        options: &ExportOptions,
+        progress: impl FnMut(&ExportOutcome),
+        cancel: &AtomicBool,
+    ) -> anyhow::Result<ExportOutcome> {
         let layout = self.layout()?;
         self.archive()
-            .export(query, &|_| true, options, &layout, progress, cancel)
+            .export(query, also, options, &layout, progress, cancel)
     }
 
     /// Writes the message stored under `key` to `destination` in the options'

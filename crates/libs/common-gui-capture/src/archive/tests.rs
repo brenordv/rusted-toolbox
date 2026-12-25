@@ -1,25 +1,47 @@
 use super::test_support::{cursor, messages, page};
 use super::*;
+use crate::inspector::{ExportPhase, FeedbackKind};
+use crate::rules::{TextMode, TimeMode};
+use crate::test_records::TestRecord;
 use common_capture_store::export::ExportFormat;
-use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
-use common_gui_capture::rules::{TextMode, TimeMode};
-use eh_core::models::MessageKey;
 use rune::TextEdit;
+use std::sync::Arc;
+
+type Key = (String, i64);
+type Input = ArchiveInput<TestRecord>;
+type Outcome = ArchiveOutcome<TestRecord, &'static str>;
+type Condition = RecordPredicate<TestRecord>;
 
 fn paths() -> DataPaths {
-    DataPaths::new(".eh-data")
+    DataPaths::new("captures")
 }
 
-fn page_request(out: &ArchiveOutcome) -> &PageRequest {
+fn new_archive() -> ArchiveState<TestRecord> {
+    ArchiveState::new(RulesSpec { time: true })
+}
+
+fn page_request(out: &Outcome) -> &PageRequest<TestRecord> {
     match out.effects.as_slice() {
         [ArchiveEffect::Search(request)] => request,
         other => panic!("expected one page request, got {other:?}"),
     }
 }
 
-impl ArchiveState {
-    fn act(&mut self, input: ArchiveInput) -> ArchiveOutcome {
-        self.apply(input, &paths())
+impl ArchiveState<TestRecord> {
+    fn act(&mut self, input: Input) -> Outcome {
+        self.act_with(input, None)
+    }
+
+    /// Applies `input` while the app's own condition is `also`.
+    fn act_with(&mut self, input: Input, also: Option<&Condition>) -> Outcome {
+        self.apply(
+            input,
+            ArchiveContext {
+                section: "export",
+                paths: &paths(),
+                also: also.cloned(),
+            },
+        )
     }
 
     fn search(&mut self) -> u64 {
@@ -27,7 +49,7 @@ impl ArchiveState {
         page_request(&out).generation
     }
 
-    fn land_page(&mut self, generation: u64, page: SearchPage<CapturedMessage>) -> ArchiveOutcome {
+    fn land_page(&mut self, generation: u64, page: SearchPage<TestRecord>) -> Outcome {
         self.act(ArchiveInput::PageLoaded {
             generation,
             elapsed_ms: 1,
@@ -58,7 +80,7 @@ impl ArchiveState {
 
 #[test]
 fn search_asks_for_the_first_page_of_the_form_with_the_page_limit() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.form.text_mode = TextMode::Contains;
     archive.form.text = TextEdit::new("order");
 
@@ -76,7 +98,7 @@ fn search_asks_for_the_first_page_of_the_form_with_the_page_limit() {
 
 #[test]
 fn an_invalid_form_starts_no_search() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.form.time_mode = TimeMode::NewerThan;
 
     let out = archive.act(ArchiveInput::SearchPressed);
@@ -88,7 +110,7 @@ fn an_invalid_form_starts_no_search() {
 
 #[test]
 fn search_is_refused_while_the_first_page_is_read() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.search();
 
     let out = archive.act(ArchiveInput::SearchPressed);
@@ -99,7 +121,7 @@ fn search_is_refused_while_the_first_page_is_read() {
 
 #[test]
 fn search_is_refused_while_a_later_page_is_read() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(300, true);
     archive.act(ArchiveInput::VisibleRows { end: 300 });
 
@@ -111,7 +133,7 @@ fn search_is_refused_while_a_later_page_is_read() {
 
 #[test]
 fn the_first_page_shows_its_rows_and_what_comes_next() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
 
     archive.shown(3, false);
 
@@ -121,7 +143,7 @@ fn the_first_page_shows_its_rows_and_what_comes_next() {
 
 #[test]
 fn a_page_of_an_earlier_search_is_dropped() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let first = archive.search();
     archive.land_page(first, page(messages(1), None));
     let second = archive.search();
@@ -134,7 +156,7 @@ fn a_page_of_an_earlier_search_is_dropped() {
 
 #[test]
 fn a_first_page_landing_after_a_folder_change_is_dropped() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.search();
     archive.folder_changed();
 
@@ -147,7 +169,7 @@ fn a_first_page_landing_after_a_folder_change_is_dropped() {
 
 #[test]
 fn a_page_nothing_asked_for_is_dropped() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.shown(300, true);
 
     let out = archive.land_page(generation, page(messages(5), None));
@@ -159,7 +181,7 @@ fn a_page_nothing_asked_for_is_dropped() {
 
 #[test]
 fn near_the_end_the_next_page_is_asked_for_once() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.shown(300, true);
 
     let far = archive.act(ArchiveInput::VisibleRows { end: 20 });
@@ -175,7 +197,7 @@ fn near_the_end_the_next_page_is_asked_for_once() {
 
 #[test]
 fn a_later_page_appends_and_skips_messages_already_loaded() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.shown(2, true);
     archive.act(ArchiveInput::VisibleRows { end: 2 });
     let mut items = messages(4);
@@ -189,7 +211,7 @@ fn a_later_page_appends_and_skips_messages_already_loaded() {
 
 #[test]
 fn a_landing_already_near_the_end_asks_for_the_next_page() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.search();
     archive.act(ArchiveInput::VisibleRows { end: 15 });
 
@@ -201,7 +223,7 @@ fn a_landing_already_near_the_end_asks_for_the_next_page() {
 
 #[test]
 fn a_new_search_forgets_where_the_old_list_was_scrolled() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(5, false);
     archive.act(ArchiveInput::VisibleRows { end: 5 });
     let generation = archive.search();
@@ -214,7 +236,7 @@ fn a_new_search_forgets_where_the_old_list_was_scrolled() {
 
 #[test]
 fn visible_rows_with_nothing_more_to_load_ask_for_nothing() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(5, false);
 
     let out = archive.act(ArchiveInput::VisibleRows { end: 5 });
@@ -225,13 +247,13 @@ fn visible_rows_with_nothing_more_to_load_ask_for_nothing() {
 
 #[test]
 fn a_failed_first_page_leaves_the_archive_unavailable_with_its_error() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.search();
 
     archive.act(ArchiveInput::PageLoaded {
         generation,
         elapsed_ms: 1,
-        result: Err("in use by another eh or eh-gui".to_owned()),
+        result: Err("in use by another t or t-gui".to_owned()),
     });
 
     assert!(matches!(
@@ -243,7 +265,7 @@ fn a_failed_first_page_leaves_the_archive_unavailable_with_its_error() {
 
 #[test]
 fn a_failed_later_page_shows_its_error_and_retry_asks_again() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let generation = archive.shown(300, true);
     let first = archive.act(ArchiveInput::VisibleRows { end: 300 });
     let asked = format!("{:?}", page_request(&first).query.after);
@@ -263,7 +285,7 @@ fn a_failed_later_page_shows_its_error_and_retry_asks_again() {
 
 #[test]
 fn retry_without_a_failed_page_does_nothing() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(300, true);
 
     let out = archive.act(ArchiveInput::RetryPage);
@@ -274,7 +296,7 @@ fn retry_without_a_failed_page_does_nothing() {
 
 #[test]
 fn two_searches_that_land_the_same_count_never_share_a_list_version() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(3, false);
     let first = archive.epoch();
 
@@ -285,7 +307,7 @@ fn two_searches_that_land_the_same_count_never_share_a_list_version() {
 
 #[test]
 fn a_new_data_folder_starts_over() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(3, false);
     archive.options.destination = Some(PathBuf::from("elsewhere"));
 
@@ -299,7 +321,7 @@ fn a_new_data_folder_starts_over() {
 
 #[test]
 fn selecting_a_result_opens_it_and_keys_move_the_selection() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(3, false);
 
     archive.act(ArchiveInput::Select("p0-s1".to_owned()));
@@ -312,7 +334,7 @@ fn selecting_a_result_opens_it_and_keys_move_the_selection() {
 
 #[test]
 fn a_result_that_is_no_longer_shown_cannot_be_selected() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
 
     let out = archive.act(ArchiveInput::Select("p0-s1".to_owned()));
 
@@ -320,21 +342,21 @@ fn a_result_that_is_no_longer_shown_cannot_be_selected() {
     assert!(archive.inspector.selected.is_none());
 }
 
-fn picking(archive: &mut ArchiveState) -> MessageKey {
+fn picking(archive: &mut ArchiveState<TestRecord>) -> Key {
     archive.shown(3, false);
     archive.act(ArchiveInput::Select("p0-s0".to_owned()));
     archive.act(ArchiveInput::Inspector(InspectorInput::ExportPressed));
     archive.inspector.selected.as_ref().unwrap().key.clone()
 }
 
-fn owner_of(archive: &ArchiveState) -> u64 {
+fn owner_of(archive: &ArchiveState<TestRecord>) -> u64 {
     match &archive.inspector.export {
         ExportPhase::Picking { owner, .. } | ExportPhase::Running { owner, .. } => *owner,
         ExportPhase::Idle => panic!("no export"),
     }
 }
 
-fn answered(archive: &mut ArchiveState, owner: u64, key: &MessageKey) -> ArchiveOutcome {
+fn answered(archive: &mut ArchiveState<TestRecord>, owner: u64, key: &Key) -> Outcome {
     archive.act(ArchiveInput::Inspector(InspectorInput::ExportAnswered {
         owner,
         key: key.clone(),
@@ -344,7 +366,7 @@ fn answered(archive: &mut ArchiveState, owner: u64, key: &MessageKey) -> Archive
 
 #[test]
 fn a_picked_file_exports_the_selected_result_back_to_the_export_section() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let key = picking(&mut archive);
     let owner = owner_of(&archive);
 
@@ -353,14 +375,14 @@ fn a_picked_file_exports_the_selected_result_back_to_the_export_section() {
     let [ArchiveEffect::ExportOne(request)] = out.effects.as_slice() else {
         panic!("expected an export, got {:?}", out.effects);
     };
-    assert_eq!(request.section, ListSection::Export);
+    assert_eq!(request.section, "export");
     assert_eq!(request.key, key);
     assert!(archive.inspector.export.is_running());
 }
 
 #[test]
 fn a_file_picked_after_a_new_search_is_not_written_and_says_so() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let key = picking(&mut archive);
     let owner = owner_of(&archive);
     archive.search();
@@ -376,7 +398,7 @@ fn a_file_picked_after_a_new_search_is_not_written_and_says_so() {
 
 #[test]
 fn a_running_export_survives_a_new_search_and_a_new_folder() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.inspector.format = ExportFormat::Json;
     let key = picking(&mut archive);
     let owner = owner_of(&archive);
@@ -400,7 +422,7 @@ fn a_running_export_survives_a_new_search_and_a_new_folder() {
 
 #[test]
 fn exported_feedback_shows_only_while_its_results_are_shown() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let key = picking(&mut archive);
     let owner = owner_of(&archive);
     answered(&mut archive, owner, &key);
@@ -419,7 +441,7 @@ fn exported_feedback_shows_only_while_its_results_are_shown() {
 
 #[test]
 fn exported_feedback_stays_hidden_once_the_data_folder_changed() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let key = picking(&mut archive);
     let owner = owner_of(&archive);
     answered(&mut archive, owner, &key);
@@ -439,7 +461,7 @@ fn exported_feedback_stays_hidden_once_the_data_folder_changed() {
 
 #[test]
 fn the_destination_picker_failing_is_a_danger_toast() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
 
     let out = archive.act(ArchiveInput::DestinationFailed("no portal".to_owned()));
 
@@ -451,7 +473,7 @@ fn the_destination_picker_failing_is_a_danger_toast() {
 
 #[test]
 fn a_picked_destination_replaces_the_data_folders_export_folder() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     let before = archive.options.destination(&paths());
 
     archive.act(ArchiveInput::DestinationPicked(PathBuf::from("picked")));
@@ -465,7 +487,7 @@ fn a_picked_destination_replaces_the_data_folders_export_folder() {
 
 #[test]
 fn clear_empties_the_form_and_keeps_the_results() {
-    let mut archive = ArchiveState::default();
+    let mut archive = new_archive();
     archive.shown(2, false);
     archive.form.text_mode = TextMode::Regex;
 
@@ -473,6 +495,15 @@ fn clear_empties_the_form_and_keeps_the_results() {
 
     assert_eq!(archive.form.text_mode, TextMode::None);
     assert_eq!(archive.count(), 2);
+}
+
+#[test]
+fn clear_keeps_the_parts_the_form_was_made_with() {
+    let mut archive = ArchiveState::<TestRecord>::new(RulesSpec { time: false });
+
+    archive.act(ArchiveInput::ClearForm);
+
+    assert!(!archive.form.spec().time);
 }
 
 #[test]
@@ -484,4 +515,89 @@ fn the_log_names_a_text_condition_by_its_kind() {
 
     assert_eq!(text_mode(&CaptureFilters::default()), "none");
     assert_eq!(text_mode(&regex), "regex");
+}
+
+/// Whether `request`'s condition is the very one `also` holds.
+fn carries(request: Option<&Condition>, also: &Condition) -> bool {
+    request.is_some_and(|carried| Arc::ptr_eq(carried, also))
+}
+
+fn bulk_request(out: &Outcome) -> &BulkRequest<TestRecord> {
+    match out.effects.as_slice() {
+        [ArchiveEffect::BulkExport(request)] => request,
+        other => panic!("expected a bulk export, got {other:?}"),
+    }
+}
+
+/// The one keyword of `query`'s text filter.
+fn keyword(query: &SearchQuery) -> &str {
+    match &query.filters.text {
+        Some(TextFilter::Contains(needles)) => &needles[0],
+        other => panic!("expected keywords, got {other:?}"),
+    }
+}
+
+fn searched_for(archive: &mut ArchiveState<TestRecord>, text: &str, also: &Condition) -> u64 {
+    archive.form.text_mode = TextMode::Contains;
+    archive.form.text = TextEdit::new(text);
+    let out = archive.act_with(ArchiveInput::SearchPressed, Some(also));
+    assert!(carries(page_request(&out).also.as_ref(), also));
+    page_request(&out).generation
+}
+
+#[test]
+fn a_searchs_later_pages_its_retry_and_its_bulk_export_carry_the_condition_it_started_with() {
+    let searched: Condition = Arc::new(|record| record.sequence % 2 == 0);
+    let edited: Condition = Arc::new(|_| false);
+    let mut archive = new_archive();
+    let generation = searched_for(&mut archive, "order", &searched);
+    archive.land_page(generation, page(messages(300), Some(cursor())));
+
+    let next = archive.act_with(ArchiveInput::VisibleRows { end: 300 }, Some(&edited));
+    archive.act(ArchiveInput::PageLoaded {
+        generation,
+        elapsed_ms: 1,
+        result: Err("read failed".to_owned()),
+    });
+    let retry = archive.act_with(ArchiveInput::RetryPage, Some(&edited));
+    let bulk = archive.act_with(ArchiveInput::BulkExportPressed, Some(&edited));
+
+    assert!(carries(page_request(&next).also.as_ref(), &searched));
+    assert!(carries(page_request(&retry).also.as_ref(), &searched));
+    assert!(carries(bulk_request(&bulk).also.as_ref(), &searched));
+}
+
+#[test]
+fn a_second_search_replaces_the_query_and_the_condition_together() {
+    let first: Condition = Arc::new(|_| true);
+    let second: Condition = Arc::new(|record| record.sequence > 9);
+    let mut archive = new_archive();
+    let old = searched_for(&mut archive, "order", &first);
+    archive.land_page(old, page(messages(1), None));
+    let current = searched_for(&mut archive, "invoice", &second);
+
+    let late = archive.land_page(old, page(messages(5), Some(cursor())));
+    let bulk = archive.act(ArchiveInput::BulkExportPressed);
+    archive.land_page(current, page(messages(300), Some(cursor())));
+    let next = archive.act(ArchiveInput::VisibleRows { end: 300 });
+
+    assert!(!late.changed);
+    assert_eq!(keyword(&bulk_request(&bulk).query), "invoice");
+    assert!(carries(bulk_request(&bulk).also.as_ref(), &second));
+    assert_eq!(keyword(&page_request(&next).query), "invoice");
+    assert!(carries(page_request(&next).also.as_ref(), &second));
+}
+
+#[test]
+fn a_search_with_no_condition_drops_the_one_before_it() {
+    let first: Condition = Arc::new(|_| false);
+    let mut archive = new_archive();
+    let old = searched_for(&mut archive, "order", &first);
+    archive.land_page(old, page(messages(1), None));
+
+    let search = archive.act(ArchiveInput::SearchPressed);
+    let bulk = archive.act(ArchiveInput::BulkExportPressed);
+
+    assert!(page_request(&search).also.is_none());
+    assert!(bulk_request(&bulk).also.is_none());
 }

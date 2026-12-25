@@ -10,7 +10,7 @@ use crate::state::{
 };
 use common_gui_rune::notices::details_button;
 use common_gui_rune::{icons, parts};
-use rune::{El, Tx};
+use rune::{Cx, El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 /// Connect, disabled while a send runs (a running send keeps every sheet closed).
@@ -114,10 +114,10 @@ fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
     }
 }
 
-pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
     match s.section {
         Section::Read => read::rules::sidebar(s, k, layer),
-        Section::Export => export::sidebar::sidebar(s, k, layer),
+        Section::Export => export::sidebar(s, cx, k, layer),
         Section::Send => send::sidebar::sidebar(s, k, layer),
     }
 }

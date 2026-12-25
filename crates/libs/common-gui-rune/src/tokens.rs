@@ -75,6 +75,9 @@ pub const RADIUS_SHEET: f32 = 14.0;
 pub const FLOATING_TINT_ALPHA_LIGHT: f32 = 0.78;
 /// The dark tint needs more body: at 0.78 over a white backdrop, light text reads 3.3:1.
 pub const FLOATING_TINT_ALPHA_DARK: f32 = 0.88;
+/// The toolbar band. The smallest window leaves 548 under it. An archive search sidebar with a
+/// time window and a text condition takes 545.5 of that, and 623.5 with an issue line under each
+/// of its three fields, where its form scrolls.
 pub const TOOLBAR_HEIGHT: f32 = 52.0;
 pub const SIDEBAR_WIDTH: f32 = 264.0;
 pub const SIDEBAR_MIN: f32 = 220.0;

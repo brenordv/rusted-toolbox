@@ -1494,6 +1494,7 @@ dependencies = [
  "common-capture-store",
  "common-cli",
  "common-gui-rune",
+ "common-mock-data",
  "common-utils",
  "regex",
  "rstest",

@@ -110,7 +110,8 @@ batch. It turns on the same feature of `common-capture-store`.
 says so. Handles are cheap clones; `close().await` on the last one stops the
 writer, closes redb, and returns any error; dropping the last handle does the
 same and only logs errors. The synchronous methods (`get`, `search`,
-`export`, `export_one`) block; call them from `spawn_blocking` on a runtime.
+`search_where`, `export`, `export_where`, `export_one`) block; call them from
+`spawn_blocking` on a runtime.
 
 The file never shrinks: there is no retention, purge, or compaction yet.
 
@@ -122,6 +123,10 @@ own `matches` decides, so search and capture apply exactly the same rules.
 A message without an enqueue time matches no time filter. Each page reads its
 own snapshot, so a message overwritten between pages can move across the
 cursor.
+
+`search_where` and `export_where` take one more condition on each message. The
+condition runs before the page limit, so a page is full while more messages
+pass.
 
 ## Export
 

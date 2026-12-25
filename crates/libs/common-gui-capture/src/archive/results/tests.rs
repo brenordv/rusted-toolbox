@@ -1,6 +1,6 @@
 use super::*;
 use crate::archive::test_support::{cursor, messages};
-use crate::read::test_support::captured;
+use crate::test_records::captured;
 
 #[test]
 fn append_skips_messages_already_held_without_counting_them() {

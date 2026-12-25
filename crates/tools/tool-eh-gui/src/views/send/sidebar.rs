@@ -1,18 +1,20 @@
 //! The Send sidebar: where the events go, how they are routed, and the message settings.
 
-use super::send_keys;
+use super::{SendComposer, send_keys};
 use crate::app::dispatch;
 use crate::design::PROPERTY_LINES;
 use crate::send::Destination;
-use crate::send::compose::{PacingChoice, RoutingChoice};
+use crate::send::compose::{COMPOSE_WORDS, RoutingChoice};
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, SheetPurpose, error_preview};
 use crate::views::INVALID_CONNECTION_STRING;
+use common_gui_capture::compose::BodyIssues;
+use common_gui_capture::views::compose::{PacingKeys, keyed_field, pacing_fields};
 use common_gui_rune::keys::type_newline;
 use common_gui_rune::parts::{self, EditorHeight, EditorSpec};
 use common_gui_rune::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO};
 use rune::{El, KeyEvent, ScrollSpec, TextEdit, Tx, col, row};
-use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, Select, SelectAppearance, TextInput};
+use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, Select, SelectAppearance};
 
 /// The Edit… (or Set up…) button's key.
 pub const EDIT_TARGET_KEY: &str = "send-edit-target";
@@ -24,10 +26,14 @@ pub const CORRELATION_ID_KEY: &str = "send-correlation-id";
 /// The Properties editor's key.
 pub const PROPERTIES_KEY: &str = "send-properties";
 const PROPERTIES_HINT: &str = "One key=value per line";
+const PACING_KEYS: PacingKeys = PacingKeys {
+    count: COUNT_KEY,
+    pacing: "send-pacing",
+    paced: "send-paced",
+    interval: INTERVAL_KEY,
+};
 
 const STORED_WORDS: &str = "the hub in the saved connection string";
-
-type EditAccess = fn(&mut AppState) -> &mut TextEdit;
 
 /// The words naming the hub the connection form resolves to, when it names one.
 pub fn hub_words(s: &AppState) -> Option<String> {
@@ -55,60 +61,45 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(parts::field_label(k, "Routing"))
         .child(routing_select(s, k, layer));
     if composer.routing == RoutingChoice::PartitionKey {
-        form = form.child(parts::reveal(field(
+        form = form.child(parts::reveal(keyed_field(
             k,
-            PARTITION_KEY_KEY,
-            "Partition key",
+            (PARTITION_KEY_KEY, "Partition key"),
             &composer.partition_key,
             &issues.partition_key,
-            |s| &mut s.send.composer.partition_key,
+            |s: &mut AppState| &mut s.send.composer.partition_key,
+            send_keys,
         )));
     }
     form = form
         .child(parts::section_header(k, "Message"))
-        .child(field(
+        .child(keyed_field(
             k,
-            CONTENT_TYPE_KEY,
-            "Content type",
+            (CONTENT_TYPE_KEY, "Content type"),
             &composer.content_type,
             &None,
-            |s| &mut s.send.composer.content_type,
+            |s: &mut AppState| &mut s.send.composer.content_type,
+            send_keys,
         ))
-        .child(field(
+        .children(pacing_fields::<AppState, SendComposer>(
+            s,
             k,
-            COUNT_KEY,
-            "Count",
-            &composer.count,
-            &issues.count,
-            |s| &mut s.send.composer.count,
+            layer,
+            &BodyIssues {
+                count: issues.count,
+                interval: issues.interval,
+                body: issues.body,
+            },
+            &PACING_KEYS,
+            &COMPOSE_WORDS,
+            send_keys,
         ))
-        .child(parts::field_label(k, "Pacing"))
-        .child(pacing_select(s, k, layer));
-    if composer.pacing == PacingChoice::Paced {
-        form = form.child(parts::reveal(
-            col()
-                .key("send-paced")
-                .gap(SPACE_SM)
-                .w_full()
-                .child(field(
-                    k,
-                    INTERVAL_KEY,
-                    "Interval (ms)",
-                    &composer.interval,
-                    &issues.interval,
-                    |s| &mut s.send.composer.interval,
-                ))
-                .child(parts::caption(k, "One event per interval, start to start")),
-        ));
-    }
-    form = form
-        .child(field(
+        .child(keyed_field(
             k,
-            CORRELATION_ID_KEY,
-            "Correlation id",
+            (CORRELATION_ID_KEY, "Correlation id"),
             &composer.correlation_id,
             &None,
-            |s| &mut s.send.composer.correlation_id,
+            |s: &mut AppState| &mut s.send.composer.correlation_id,
+            send_keys,
         ))
         .child(properties(k, &composer.properties, &issues.properties));
     col()
@@ -211,30 +202,6 @@ fn routing_select(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
 }
 
-fn pacing_select(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
-    let labels = PacingChoice::ALL.map(PacingChoice::label);
-    let composer = &s.send.composer;
-    Select::new("send-pacing", &labels)
-        .label("Pacing")
-        .appearance(SelectAppearance::Field)
-        .width(SIDEBAR_FIELD_WIDTH)
-        .current(Some(composer.pacing.label()))
-        .open(composer.pacing_open)
-        .on_toggle(|s: &mut AppState| {
-            let composer = &mut s.send.composer;
-            composer.pacing_open = !composer.pacing_open;
-        })
-        .on_close(|s: &mut AppState| s.send.composer.pacing_open = false)
-        .on_choose(|s: &mut AppState, label: &str, _| {
-            let composer = &mut s.send.composer;
-            if let Some(choice) = PacingChoice::from_label(label) {
-                composer.pacing = choice;
-            }
-            composer.pacing_open = false;
-        })
-        .build(k, layer)
-}
-
 /// The Properties field: its label, the fixed-height lines editor, its issue cut to a short
 /// line, and the syntax hint.
 fn properties(k: &Kit, edit: &TextEdit, issue: &Option<String>) -> El {
@@ -270,35 +237,4 @@ fn properties(k: &Kit, edit: &TextEdit, issue: &Option<String>) -> El {
 /// The Properties editor's keys: the Send shortcuts, and Return typing a newline.
 fn properties_keys(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
     send_keys(s, key, tx) || type_newline(&mut s.send.composer.properties, key)
-}
-
-/// A labelled single-line field whose key handler takes the Send shortcuts, with its issue
-/// under it.
-fn field(
-    k: &Kit,
-    key: &str,
-    label: &str,
-    edit: &TextEdit,
-    issue: &Option<String>,
-    access: EditAccess,
-) -> El {
-    let mut group = col()
-        .key(format!("{key}-group"))
-        .gap(SPACE_SM)
-        .w_full()
-        .child(parts::field_label(k, label))
-        .child(
-            TextInput::new(edit)
-                .label(label)
-                .width(None)
-                .invalid(issue.is_some())
-                .on_edit(access)
-                .on_key(send_keys)
-                .build(k)
-                .key(key),
-        );
-    if let Some(issue) = issue {
-        group = group.child(parts::issue(k, issue));
-    }
-    group
 }

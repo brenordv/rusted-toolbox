@@ -1,29 +1,28 @@
 //! The composer: the event body, its metadata, how many to send, where they go, and how fast,
 //! checked through core's own constructors.
 
-use super::template::TemplateState;
-use common_capture::pacing::{MAX_SEND_COUNT, MAX_SEND_INTERVAL_MS, Pacing};
+use common_capture::pacing::Pacing;
+use common_gui_capture::compose::{
+    BodyComposer, BodyIssues, ComposeWords, count_issue, pacing_words, units,
+};
 use common_mock_data::template::Template;
-use common_utils::string_utils::{display_line, format_thousands, non_blank};
+use common_utils::string_utils::{display_line, non_blank};
 use eh_core::producer::{OutgoingEvent, Routing, SendPlan, insert_property, parse_property};
 use rune::TextEdit;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
-/// The largest body the editor sends, in bytes.
-pub const BODY_CAP: usize = 1024 * 1024;
+/// The Send section's words for what it sends.
+pub const COMPOSE_WORDS: ComposeWords = ComposeWords {
+    one: "event",
+    many: "events",
+    body_over_cap: "Bodies over 1 MB don't fit this editor; use eh send --body-file",
+};
 /// The most properties text the composer parses, in bytes; it is parsed on every view build.
 pub const PROPERTIES_CAP: usize = 4 * 1024;
 const PROPERTIES_ISSUE: &str = "Properties are over 4 KB; remove some";
-/// The count a new composer starts with.
-const DEFAULT_COUNT: &str = "1";
-/// The interval a new composer starts with, in milliseconds.
-const DEFAULT_INTERVAL_MS: &str = "1000";
 const TARGET_ISSUE: &str = "Set up the connection first";
 const KEY_ISSUE: &str = "Enter a partition key, or pick Automatic";
-const BODY_ISSUE: &str = "Bodies over 1 MB don't fit this editor; use eh send --body-file";
 
 /// Where the events go inside the event hub.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,29 +39,6 @@ impl RoutingChoice {
         match self {
             Self::Automatic => "Automatic",
             Self::PartitionKey => "Partition key",
-        }
-    }
-
-    pub fn from_label(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|choice| choice.label() == label)
-    }
-}
-
-/// How fast the events go.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PacingChoice {
-    #[default]
-    Batched,
-    Paced,
-}
-
-impl PacingChoice {
-    pub const ALL: [PacingChoice; 2] = [Self::Batched, Self::Paced];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Batched => "Batched",
-            Self::Paced => "Paced",
         }
     }
 
@@ -140,29 +116,16 @@ impl SendIssues {
 /// The fields of one send: body, content type, metadata, count, routing, and pacing. `Debug`
 /// prints no field text.
 pub struct Composer {
-    pub body: TextEdit,
+    /// The body, the count, the pacing, and the Template switch.
+    pub common: BodyComposer,
     pub content_type: TextEdit,
     pub correlation_id: TextEdit,
     /// One `key=value` per line; blank lines are skipped.
     pub properties: TextEdit,
-    pub count: TextEdit,
     pub routing: RoutingChoice,
     pub partition_key: TextEdit,
-    pub pacing: PacingChoice,
-    pub interval: TextEdit,
     /// Whether the routing picker's list shows.
     pub routing_open: bool,
-    /// Whether the pacing picker's list shows.
-    pub pacing_open: bool,
-    /// The Template switch and what the body compiled to; written by
-    /// [`Composer::refresh_template`], [`Composer::set_template`], and
-    /// [`Composer::regenerate`] only.
-    template: TemplateState,
-    /// Whether the placeholder list shows.
-    pub placeholders_open: bool,
-    /// The number the next event that shows `{{sequence}}` gets; it counts from 0 for the
-    /// composer's whole life.
-    sequence: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for Composer {
@@ -178,12 +141,12 @@ impl std::fmt::Debug for Composer {
             .filter(|line| !line.trim().is_empty())
             .count();
         f.debug_struct("Composer")
-            .field("body_len", &self.body.text.len())
+            .field("body_len", &self.common.body.text.len())
             .field("correlation_id", &correlation_id)
             .field("property_lines", &property_lines)
             .field("routing", &self.routing)
-            .field("pacing", &self.pacing)
-            .field("template", &self.template)
+            .field("pacing", &self.common.pacing)
+            .field("template", self.common.template())
             .finish_non_exhaustive()
     }
 }
@@ -191,20 +154,13 @@ impl std::fmt::Debug for Composer {
 impl Default for Composer {
     fn default() -> Self {
         Self {
-            body: TextEdit::new(""),
+            common: BodyComposer::new(&COMPOSE_WORDS),
             content_type: TextEdit::new(""),
             correlation_id: TextEdit::new(""),
             properties: TextEdit::new(""),
-            count: TextEdit::new(DEFAULT_COUNT),
             routing: RoutingChoice::Automatic,
             partition_key: TextEdit::new(""),
-            pacing: PacingChoice::Batched,
-            interval: TextEdit::new(DEFAULT_INTERVAL_MS),
             routing_open: false,
-            pacing_open: false,
-            template: TemplateState::Off,
-            placeholders_open: false,
-            sequence: Arc::new(AtomicU64::new(0)),
         }
     }
 }
@@ -253,87 +209,13 @@ fn parse_properties(text: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(properties)
 }
 
-/// A whole number typed as ASCII digits, spaces around it allowed; `None` for anything else,
-/// including a sign and a value past `u64`.
-fn digits(text: &str) -> Option<u64> {
-    let text = text.trim();
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-fn count_issue() -> String {
-    format!(
-        "Enter a number from 1 to {}",
-        format_thousands(MAX_SEND_COUNT)
-    )
-}
-
-fn interval_issue() -> String {
-    format!(
-        "Enter an interval from 1 to {} ms (one hour)",
-        format_thousands(MAX_SEND_INTERVAL_MS)
-    )
-}
-
 impl Composer {
-    /// The Template switch and what the body compiled to.
-    pub fn template(&self) -> &TemplateState {
-        &self.template
-    }
-
-    /// The `{{sequence}}` counter: its value is the number the next event that shows it gets.
-    pub fn sequence(&self) -> &Arc<AtomicU64> {
-        &self.sequence
-    }
-
-    fn next_sequence(&self) -> u64 {
-        self.sequence.load(Ordering::Relaxed)
-    }
-
-    /// Recompiles the body after it changed, keeping the switch where it is.
-    pub fn refresh_template(&mut self) {
-        self.template =
-            TemplateState::for_body(self.template.is_on(), &self.body.text, self.next_sequence());
-    }
-
-    /// Turns the Template switch on or off; turning it off closes the placeholder list.
-    pub fn set_template(&mut self, on: bool) {
-        self.template = TemplateState::for_body(on, &self.body.text, self.next_sequence());
-        if !on {
-            self.placeholders_open = false;
-        }
-    }
-
-    /// Renders a new sample of a compiled template; true when there was one.
-    pub fn regenerate(&mut self) -> bool {
-        self.template.regenerate(self.next_sequence())
-    }
-
-    /// Renders a new sample of a compiled template that uses `{{sequence}}`, so it shows the
-    /// number the next event gets; true when there was one.
-    pub fn resample_sequence(&mut self) -> bool {
-        match self.template.template() {
-            Some(template) if template.uses_sequence() => self.regenerate(),
-            Some(_) | None => false,
-        }
-    }
-
     fn routing(&self) -> Option<Routing> {
         match self.routing {
             RoutingChoice::Automatic => Some(Routing::automatic()),
             RoutingChoice::PartitionKey => {
                 Routing::partition_key(self.partition_key.text.clone()).ok()
             }
-        }
-    }
-
-    fn pacing(&self) -> Option<Pacing> {
-        match self.pacing {
-            PacingChoice::Batched => Some(Pacing::batched()),
-            PacingChoice::Paced => digits(&self.interval.text)
-                .and_then(|ms| Pacing::interval(Duration::from_millis(ms)).ok()),
         }
     }
 
@@ -347,7 +229,7 @@ impl Composer {
         Ok(Composed {
             plan,
             event: self.event(properties),
-            template: self.template.template().cloned(),
+            template: self.common.template().template().cloned(),
         })
     }
 
@@ -358,32 +240,33 @@ impl Composer {
     /// # Errors
     /// Returns the issues of every part that is wrong.
     pub fn validate(&self, target_ready: bool) -> Result<Validated, Box<SendIssues>> {
-        let count = digits(&self.count.text);
+        let (composed, common_issues) = match self.common.validate() {
+            Ok(composed) => (Some(composed), BodyIssues::default()),
+            Err(issues) => (None, issues),
+        };
+        let BodyIssues {
+            count,
+            interval,
+            body,
+        } = common_issues;
         let routing = self.routing();
-        let pacing = self.pacing();
         let properties = parse_properties(&self.properties.text);
-        let plan = match (count, &routing, pacing) {
-            (Some(count), Some(routing), Some(pacing)) => {
-                Some(SendPlan::new(count, routing.clone(), pacing))
-            }
-            (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => None,
+        let plan = match (composed, &routing) {
+            (Some(composed), Some(routing)) => Some(SendPlan::new(
+                composed.count,
+                routing.clone(),
+                composed.pacing,
+            )),
+            (Some(_) | None, Some(_) | None) => None,
         };
-        let count_ok = match (count, &plan) {
-            (Some(_), Some(built)) => built.is_ok(),
-            (Some(count), None) => {
-                SendPlan::new(count, Routing::automatic(), Pacing::batched()).is_ok()
-            }
-            (None, _) => false,
-        };
+        let refused = plan.as_ref().is_some_and(Result::is_err);
         let issues = SendIssues {
             target: (!target_ready).then(|| TARGET_ISSUE.to_owned()),
             partition_key: routing.is_none().then(|| KEY_ISSUE.to_owned()),
-            count: (!count_ok).then(count_issue),
-            interval: pacing.is_none().then(interval_issue),
+            count: count.or_else(|| refused.then(count_issue)),
+            interval,
             properties: properties.as_ref().err().cloned(),
-            body: (self.body.text.len() > BODY_CAP)
-                .then(|| BODY_ISSUE.to_owned())
-                .or_else(|| self.template.issue().map(str::to_owned)),
+            body,
         };
         match (plan, properties) {
             (Some(Ok(plan)), Ok(properties)) if issues.is_empty() => {
@@ -401,7 +284,7 @@ impl Composer {
 
     fn event(&self, properties: BTreeMap<String, String>) -> OutgoingEvent {
         OutgoingEvent {
-            body: self.body.text.as_bytes().to_vec(),
+            body: self.common.body.text.as_bytes().to_vec(),
             content_type: non_blank(&self.content_type.text),
             correlation_id: non_blank(&self.correlation_id.text),
             properties,
@@ -411,33 +294,19 @@ impl Composer {
     /// The idle line: how many events go to `hub`, how they are routed and paced, naming only
     /// what is valid.
     pub fn summary(&self, hub: Option<&str>) -> String {
-        let mut line = digits(&self.count.text)
-            .filter(|count| SendPlan::new(*count, Routing::automatic(), Pacing::batched()).is_ok())
-            .map_or_else(|| "Send".to_owned(), events);
+        let mut line = self
+            .common
+            .count()
+            .map_or_else(|| "Send".to_owned(), |count| units(count, &COMPOSE_WORDS));
         if let Some(hub) = hub {
             line.push_str(&format!(" to {}", display_line(hub.chars())));
         }
         if let Some(key) = self.routing().as_ref().and_then(Routing::key) {
             line.push_str(&format!(", partition key {}", display_line(key.chars())));
         }
-        if let Some(interval) = self.pacing().and_then(Pacing::get) {
+        if let Some(interval) = self.common.pacing().and_then(Pacing::get) {
             line.push_str(&pacing_words(interval));
         }
         line
     }
-}
-
-/// "1 event" or "1,000 events".
-pub fn events(count: u64) -> String {
-    match count {
-        1 => "1 event".to_owned(),
-        count => format!("{} events", format_thousands(count)),
-    }
-}
-
-/// ", one every 1,000 ms" for a paced interval.
-pub fn pacing_words(interval: Duration) -> String {
-    // `Pacing::interval` caps an interval at an hour, so its milliseconds always fit.
-    let ms = u64::try_from(interval.as_millis()).unwrap_or(MAX_SEND_INTERVAL_MS);
-    format!(", one every {} ms", format_thousands(ms))
 }

@@ -1,10 +1,13 @@
 use super::*;
+use crate::archive::test_support::{Asked, FakeArchive, cursor, messages, page};
+use crate::archive::{ArchiveContext, ArchiveEffect, ArchiveInput, ArchiveState};
 use crate::inspector::export_options;
+use crate::rules::RulesSpec;
 use crate::search::Matcher;
-use crate::store_slot::SlotStore;
 use crate::test_log::LogCapture;
 use crate::test_records::{TestRecord, message};
 use common_capture_store::export::ExportFormat;
+use common_capture_store::search::SearchQuery;
 use rune::{App, AppSpec, Cx, El, col};
 use std::path::Path;
 use std::sync::Mutex;
@@ -162,34 +165,6 @@ async fn a_rebuild_whose_search_moved_on_posts_nothing() {
     assert_eq!(POSTS.load(Ordering::Relaxed), 0);
 }
 
-/// An archive that lacks every message.
-#[derive(Clone)]
-struct EmptyArchive;
-
-impl SlotStore for EmptyArchive {
-    fn open(_: &DataPaths) -> anyhow::Result<Self> {
-        Ok(Self)
-    }
-
-    fn write_failure(&self) -> Option<String> {
-        None
-    }
-
-    fn is_last_handle(&self) -> bool {
-        true
-    }
-
-    async fn close(self) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-impl ArchiveAccess<TestRecord> for EmptyArchive {
-    fn export_one(&self, key: &(String, i64), _: &ExportOptions, _: &Path) -> anyhow::Result<()> {
-        anyhow::bail!("No message is stored under {}", key.1)
-    }
-}
-
 #[tokio::test]
 async fn an_export_the_archive_refuses_posts_why_to_its_section() {
     type Posted = (&'static str, InspectorInput<(String, i64)>);
@@ -199,7 +174,7 @@ async fn an_export_the_archive_refuses_posts_why_to_its_section() {
         Utc::now()
     }
     let paths = DataPaths::new("captures");
-    let slot = Arc::new(StoreSlot::<EmptyArchive>::new(paths.clone(), "tool-gui"));
+    let slot = Arc::new(StoreSlot::<FakeArchive>::new(paths.clone(), "tool-gui"));
     let destination = PathBuf::from("one.txt");
     let request = ExportOneRequest::<TestRecord, _> {
         section: "read",
@@ -237,6 +212,261 @@ async fn an_export_task_that_dies_is_reported_as_a_failure() {
     assert!(
         format!("{error:#}").contains("stopped unexpectedly"),
         "{error:#}"
+    );
+}
+
+/// An archive answer posted to [`Ticks`]: a page's sequences, a bulk export's counts so far, or
+/// its end.
+#[derive(Clone, Debug, PartialEq)]
+enum Answer {
+    Page {
+        generation: u64,
+        result: Result<Vec<i64>, String>,
+    },
+    Progress {
+        export: u64,
+        counts: ExportOutcome,
+    },
+    Done {
+        export: u64,
+        result: Result<ExportOutcome, String>,
+    },
+}
+
+/// Every answer posted by any test; each test reads those of its own id.
+static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
+
+fn note(answer: Answer) -> DateTime<Utc> {
+    ANSWERS.lock().unwrap().push(answer);
+    Utc::now()
+}
+
+impl ArchiveApp<TestRecord> for Ticks {
+    fn page_loaded(
+        generation: u64,
+        _elapsed_ms: u128,
+        result: Result<SearchPage<TestRecord>, String>,
+    ) -> Self::Input {
+        let result = result.map(|page| page.items.iter().map(|item| item.sequence).collect());
+        note(Answer::Page { generation, result })
+    }
+
+    fn bulk_progress(export: u64, counts: ExportOutcome) -> Self::Input {
+        note(Answer::Progress { export, counts })
+    }
+
+    fn bulk_done(
+        export: u64,
+        _elapsed_ms: u128,
+        result: Result<ExportOutcome, String>,
+    ) -> Self::Input {
+        note(Answer::Done { export, result })
+    }
+}
+
+/// The answers for id `id`, once `ended` holds for one of them; panics when none arrives.
+async fn answers(id: u64, ended: fn(&Answer) -> bool) -> Vec<Answer> {
+    let arrived = async {
+        loop {
+            let own: Vec<Answer> = ANSWERS
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|answer| match answer {
+                    Answer::Page { generation, .. } => *generation == id,
+                    Answer::Progress { export, .. } | Answer::Done { export, .. } => *export == id,
+                })
+                .cloned()
+                .collect();
+            if own.iter().any(ended) {
+                return own;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), arrived)
+        .await
+        .unwrap_or_else(|_| panic!("no answer for id {id}"))
+}
+
+/// A slot whose open archive holds `count` records, and that archive.
+async fn holding(count: usize) -> (Arc<StoreSlot<FakeArchive>>, FakeArchive) {
+    let archive = FakeArchive::of(messages(count));
+    let slot = Arc::new(StoreSlot::new(DataPaths::new("captures"), "tool-gui"));
+    slot.seat(archive.clone()).await;
+    (slot, archive)
+}
+
+fn even() -> RecordPredicate<TestRecord> {
+    Arc::new(|record| record.sequence % 2 == 0)
+}
+
+fn page_request(
+    generation: u64,
+    also: Option<RecordPredicate<TestRecord>>,
+) -> PageRequest<TestRecord> {
+    PageRequest {
+        generation,
+        query: SearchQuery::default(),
+        also,
+        paths: DataPaths::new("captures"),
+    }
+}
+
+fn bulk_request(export: u64, also: Option<RecordPredicate<TestRecord>>) -> BulkRequest<TestRecord> {
+    BulkRequest {
+        export,
+        query: SearchQuery::default(),
+        also,
+        options: export_options(ExportFormat::Txt, true, Path::new("one.txt")),
+        cancel: Arc::default(),
+        paths: DataPaths::new("captures"),
+    }
+}
+
+#[tokio::test]
+async fn a_searched_page_is_posted_with_its_generation() {
+    let (slot, _) = holding(4).await;
+
+    spawn_search_archive(
+        &Handle::current(),
+        handle(),
+        slot,
+        page_request(101, Some(even())),
+    );
+
+    let posted = answers(101, |_| true).await;
+    assert_eq!(
+        posted,
+        [Answer::Page {
+            generation: 101,
+            result: Ok(vec![0, 2])
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_page_of_a_folder_that_is_no_longer_current_posts_why() {
+    let (slot, archive) = holding(4).await;
+    slot.set_folder(DataPaths::new("elsewhere"));
+
+    spawn_search_archive(&Handle::current(), handle(), slot, page_request(102, None));
+
+    let posted = answers(102, |_| true).await;
+    assert!(
+        matches!(posted.as_slice(), [Answer::Page { result: Err(text), .. }]
+            if text.contains("data folder changed")),
+        "{posted:?}"
+    );
+    assert_eq!(archive.asked(), []);
+}
+
+#[tokio::test]
+async fn a_bulk_export_posts_its_first_counts_and_then_its_end() {
+    let (slot, _) = holding(4).await;
+
+    spawn_bulk_export(
+        &Handle::current(),
+        handle(),
+        slot,
+        bulk_request(103, Some(even())),
+    );
+
+    let exported = |exported| ExportOutcome {
+        exported,
+        ..ExportOutcome::default()
+    };
+    let posted = answers(103, |answer| matches!(answer, Answer::Done { .. })).await;
+    assert_eq!(
+        posted.first(),
+        Some(&Answer::Progress {
+            export: 103,
+            counts: exported(1)
+        })
+    );
+    assert_eq!(
+        posted.last(),
+        Some(&Answer::Done {
+            export: 103,
+            result: Ok(exported(2))
+        })
+    );
+}
+
+#[tokio::test]
+async fn requests_with_no_condition_ask_the_archive_for_every_record() {
+    let (slot, archive) = holding(3).await;
+
+    search_page(&slot, page_request(1, None)).await.unwrap();
+    bulk_export(&slot, bulk_request(1, None), |_| {})
+        .await
+        .unwrap();
+
+    let query = SearchQuery::default();
+    assert_eq!(
+        archive.asked(),
+        [
+            Asked::Search {
+                query: query.clone(),
+                passed: vec![0, 1, 2]
+            },
+            Asked::Export {
+                query,
+                passed: vec![0, 1, 2]
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn every_page_and_the_bulk_export_of_a_search_reach_the_archive_with_its_condition() {
+    let (slot, store) = holding(5).await;
+    let paths = slot.current();
+    let mut model = ArchiveState::<TestRecord>::new(RulesSpec { time: true });
+    let mut apply = |input, also| {
+        let cx = ArchiveContext {
+            section: "export",
+            paths: &paths,
+            also,
+        };
+        model.apply(input, cx).effects.pop()
+    };
+    let more = tokio::task::spawn_blocking(cursor).await.unwrap();
+
+    let Some(ArchiveEffect::Search(first)) = apply(ArchiveInput::SearchPressed, Some(even()))
+    else {
+        panic!("no first page was asked for");
+    };
+    let landed = ArchiveInput::PageLoaded {
+        generation: first.generation,
+        elapsed_ms: 1,
+        result: Ok(page(messages(1), Some(more.clone()))),
+    };
+    let Some(ArchiveEffect::Search(second)) = apply(landed, None) else {
+        panic!("no second page was asked for");
+    };
+    let Some(ArchiveEffect::BulkExport(bulk)) = apply(ArchiveInput::BulkExportPressed, None) else {
+        panic!("no bulk export was asked for");
+    };
+    search_page(&slot, first).await.unwrap();
+    search_page(&slot, second).await.unwrap();
+    bulk_export(&slot, bulk, |_| {}).await.unwrap();
+
+    let asked: Vec<_> = store
+        .asked()
+        .into_iter()
+        .map(|asked| match asked {
+            Asked::Search { query, passed } => ("search", query.after, passed),
+            Asked::Export { query, passed } => ("export", query.after, passed),
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("search", None, vec![0, 2, 4]),
+            ("search", Some(more), vec![0, 2, 4]),
+            ("export", None, vec![0, 2, 4]),
+        ]
     );
 }
 

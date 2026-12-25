@@ -9,13 +9,12 @@ use super::sweep_tests::{
     Row, TOOLBAR, cut_dangers, export_bulk_running, export_selected, failed_with, orders_form,
     read_selected, send_done, send_template_invalid, taken,
 };
-use crate::archive::ArchiveInput;
-use crate::archive::results::Results;
+use crate::archive::{ArchiveInput, Results};
 use crate::bridge::UiDelivery;
-use crate::send::compose::BODY_CAP;
 use crate::state::Input;
 use crate::views::{EXPORT_METADATA_KEY, READ_METADATA_KEY, SEND_BUTTON_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::compose::BODY_CAP;
 use common_gui_capture::views::profiles::NEW_PROFILE_KEY;
 use common_gui_rune::notices::ToastInput;
 use common_gui_rune::tokens::{INSPECTOR_MAX, SIDEBAR_MAX};
@@ -30,7 +29,11 @@ pub(super) fn long_text() -> String {
 
 fn huge_body(size: (f32, f32)) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.body.replace_text("x".repeat(BODY_CAP));
+    s.send
+        .composer
+        .common
+        .body
+        .replace_text("x".repeat(BODY_CAP));
     Harness::new(s, size)
 }
 

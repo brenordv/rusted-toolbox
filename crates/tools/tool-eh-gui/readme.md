@@ -180,7 +180,8 @@ captures into it.
   every archived message that matches, oldest enqueue time first (messages without an enqueue
   time come first, and only in a search without a time condition). It is disabled while a page
   is still being read: a search cannot be stopped halfway, so a slow regex over a large archive
-  has to finish first. Clear empties the form and keeps the results.
+  has to finish first. Clear empties the form and keeps the results. When the window is too
+  short for the form, the form scrolls and the two buttons stay in view.
 - **Results** load 250 at a time as you scroll toward the end, up to 5,000 rows (fewer with very
   large bodies: at most 256 MB of bodies; loading a page briefly holds one more page on top).
   Past that the footer says so; narrow the search, or export them all. A page that fails to load
