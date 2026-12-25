@@ -24,7 +24,7 @@ pub const QOS_LEVELS: [u8; 3] = [0, 1, 2];
 pub const QOS_LABELS: [&str; 3] = ["0", "1", "2"];
 
 /// What the password field says while the form no longer has the password it had.
-const PASSWORD_GONE: &str = "Type the password again, or clear the user name";
+const PASSWORD_GONE: &str = "Type the password again, or press No password";
 
 /// Where the connection's password is.
 enum Held {
@@ -34,8 +34,9 @@ enum Held {
     /// user name. Its bytes never enter the form, so the field stays empty.
     Stored(String),
     /// Not in the form any more: a session or a new profile took the typed text, or the stored
-    /// one belongs to another broker, user name, or data folder. Until the user types it again,
-    /// an empty field does not mean that the connection has no password.
+    /// one belongs to another broker, user name, or data folder. Until the user types it again
+    /// or says that there is none, an empty field does not mean that the connection has no
+    /// password.
     Gone,
 }
 
@@ -184,7 +185,17 @@ impl ConnectForm {
         }
     }
 
-    /// Whether the form had a password, no longer does, and has no new one typed.
+    /// Whether the user name needs an answer about its password: the form had one, no longer
+    /// does, and has no new one typed.
+    pub fn password_is_missing(&self) -> bool {
+        self.given_username().is_some() && self.password_is_gone()
+    }
+
+    /// The user's answer that the connection has a user name and no password.
+    pub fn use_no_password(&mut self) {
+        self.password = Password::held(Held::Field);
+    }
+
     fn password_is_gone(&self) -> bool {
         match self.password.held {
             Held::Gone => self.password.edit.text.is_empty(),
@@ -234,18 +245,14 @@ impl ConnectForm {
     }
 
     /// Follows an edit of the host, the port, the TLS choice, or the user name: a password
-    /// stored for another broker or user name is not this connection's, and with no user name
-    /// there is no password to ask for again.
+    /// stored for another broker or user name is not this connection's.
     pub fn broker_edited(&mut self) {
         match &self.password.held {
-            Held::Field => return,
-            Held::Stored(name) if self.password_name().as_ref() == Some(name) => return,
-            Held::Stored(_) | Held::Gone => {}
+            Held::Stored(name) if self.password_name().as_ref() != Some(name) => {
+                self.password.held = Held::Gone;
+            }
+            Held::Field | Held::Stored(_) | Held::Gone => {}
         }
-        self.password.held = match self.given_username() {
-            Some(_) => Held::Gone,
-            None => Held::Field,
-        };
     }
 
     /// Turns TLS on or off; the CA file stays for the next time it is on.
@@ -368,7 +375,7 @@ impl ConnectForm {
 
     /// A password with no user name, or a user name whose password the form no longer has.
     fn password_issue(&self, username: Option<&str>) -> Option<String> {
-        if username.is_some() && self.password_is_gone() {
+        if self.password_is_missing() {
             return Some(PASSWORD_GONE.to_owned());
         }
         check_password_pairing(username, self.password_is_typed()).err()

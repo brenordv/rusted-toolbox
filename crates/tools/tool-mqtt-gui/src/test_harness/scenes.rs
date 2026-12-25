@@ -8,7 +8,7 @@ use super::builders::{
 use super::services::ServiceCall;
 use super::{Harness, shared};
 use crate::state::{AppState, Input};
-use crate::views::{PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
+use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
 use chrono::TimeDelta;
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::DiskWriteMode;
@@ -205,6 +205,15 @@ pub fn home_sheet(size: (f32, f32)) -> Harness {
         result: Ok(ConfigLoad::Loaded(Box::new(home_config()))),
     });
     h.take_calls();
+    h
+}
+
+/// The sheet of an open profile whose stored password belongs to another user name, after a
+/// Connect that asked for the password again.
+pub fn password_asked_sheet(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.type_into(USERNAME_KEY, "writer");
+    h.press(CONNECT_KEY);
     h
 }
 

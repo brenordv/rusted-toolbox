@@ -1,14 +1,15 @@
 use super::scenes::{
     PICKER, connected, connecting, deep_folder_sheet, details, failed, failed_long, finishing,
     first_sheet, home_sheet, issues_sheet, load_failed, locked_sheet, new_profile_row,
-    not_connected, picker_open, plain_password_sheet, popover, preparing, profiles_sheet, retrying,
-    retrying_long, save_failed, saving, session_stopped, still_finishing, toasts, widest_sidebar,
+    not_connected, password_asked_sheet, picker_open, plain_password_sheet, popover, preparing,
+    profiles_sheet, retrying, retrying_long, save_failed, saving, session_stopped, still_finishing,
+    toasts, widest_sidebar,
 };
 use super::{Harness, lists, shared};
 use crate::state::{AppState, SaveStatus};
 use crate::views::{
-    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, PILL_KEY, SAVE_PROFILE_KEY, SAVE_STATUS_KEY,
-    TLS_KEY,
+    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, NO_PASSWORD_KEY, PILL_KEY, SAVE_PROFILE_KEY,
+    SAVE_STATUS_KEY, TLS_KEY,
 };
 use common_gui_capture::views::profiles::{
     NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY,
@@ -208,6 +209,13 @@ const ROWS: &[Row] = &[
         name: "sheet with a password in the clear",
         build: plain_password_sheet,
         reachable: &[TLS_KEY, CONNECT_KEY, "cancel"],
+        disabled: &[],
+        covered: BEHIND,
+    },
+    Row {
+        name: "sheet that asks for the password again",
+        build: password_asked_sheet,
+        reachable: &[NO_PASSWORD_KEY, SAVE_PROFILE_KEY, CONNECT_KEY, "cancel"],
         disabled: &[],
         covered: BEHIND,
     },

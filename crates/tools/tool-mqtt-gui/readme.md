@@ -39,7 +39,8 @@ The sheet has these groups:
   shows each problem under its field. The focus moves to the first field with a problem.
 - mqtt-gui removes a typed password from the sheet when the session starts, or when a profile
   saves it. To connect or save again without a stored password, type the password again. If the
-  broker needs no password, clear the user name first.
+  broker needs the user name only, press **No password** under the field. If it needs no sign-in,
+  clear the user name.
 - Without TLS, the password crosses the network as plain text. The sheet shows a warning when the
   host is not the local machine.
 - mqtt-gui generates a new client id for each connection.

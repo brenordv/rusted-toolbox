@@ -37,6 +37,7 @@ pub const CHOOSE_CA_KEY: &str = "choose-ca";
 pub const CLEAR_CA_KEY: &str = "clear-ca";
 pub const USERNAME_KEY: &str = "username";
 pub const PASSWORD_KEY: &str = "password";
+pub const NO_PASSWORD_KEY: &str = "no-password";
 /// The warning that the password would cross the network in the clear.
 pub const PASSWORD_NOTICE_KEY: &str = "password-notice";
 pub const TOPICS_KEY: &str = "topics";
@@ -48,6 +49,9 @@ const SAVE_STATUS_LINES: usize = 4;
 pub const SAVE_PROFILE_KEY: &str = "save-profile";
 /// The footer's Connect, the sheet's default button.
 pub const CONNECT_KEY: &str = "sheet-connect";
+
+/// The Storage group with its two issues.
+const STORAGE_BLOCK: &str = "storage-group";
 
 const TOPICS_HINT: &str = "One filter per line. + matches one level, # the rest.";
 
@@ -136,7 +140,12 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         .child(broker_group(s, k, &issues))
         .child(sign_in_group(s, k, &issues))
         .child(read_group(s, k, &issues))
-        .child(storage_group::<AppState, FormStorage>(s, k, &STORAGE_WORDS));
+        .child(
+            col()
+                .key(STORAGE_BLOCK)
+                .w_full()
+                .child(storage_group::<AppState, FormStorage>(s, k, &STORAGE_WORDS)),
+        );
     let scroller = col()
         .key("connect-scroll")
         .w_full()
@@ -310,8 +319,25 @@ pub(super) fn ca_file_answered(s: &mut AppState, picked: Result<Option<PathBuf>,
     }
 }
 
+/// The answer to a password the form no longer has, for a broker that takes the user name alone.
+/// The press removes the button, so focus goes to the field it answered for.
+fn no_password(k: &Kit) -> El {
+    row().child(
+        Button::new("No password")
+            .variant(ButtonVariant::Outline)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.form.use_no_password();
+                let ring = tx.focus_visible();
+                tx.focus(typed_input_key(PASSWORD_KEY), ring);
+            })
+            .build(k)
+            .key(NO_PASSWORD_KEY),
+    )
+}
+
 fn sign_in_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
     let form = &s.form;
+    let ask = issues.password.is_some() && form.password_is_missing();
     let mut sign_in = group(k, "Sign-in")
         .child(broker_field(
             k,
@@ -324,15 +350,20 @@ fn sign_in_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
             &form.username,
             |s| &mut s.form.username,
         ))
-        .child(secret_field(
-            k,
-            &PASSWORD_FIELD,
-            form.password_is_stored(),
-            form.password_edit(),
-            issues.password.as_deref(),
-            |s: &mut AppState| s.form.password_edit_mut(),
-            None,
-        ));
+        .child(
+            col()
+                .key(block_key(PASSWORD_KEY))
+                .w_full()
+                .child(secret_field(
+                    k,
+                    &PASSWORD_FIELD,
+                    form.password_is_stored(),
+                    form.password_edit(),
+                    issues.password.as_deref(),
+                    |s: &mut AppState| s.form.password_edit_mut(),
+                    ask.then(|| no_password(k)),
+                )),
+        );
     if let Some(notice) = form.plain_password_notice() {
         // Not a live region: it changes with each letter of the host.
         sign_in = sign_in.child(parts::warning(k, &notice).key(PASSWORD_NOTICE_KEY));
@@ -474,18 +505,18 @@ fn save_pressed(s: &mut AppState, tx: &mut Tx) {
 fn show_first_issue(s: &AppState, tx: &mut Tx) {
     let issues = shown_issues(s);
     let field = |key: &str| (key.to_owned(), block_key(key));
-    let whole = |key: &str| (key.to_owned(), key.to_owned());
+    let storage = |key: &str| (key.to_owned(), STORAGE_BLOCK.to_owned());
     let first = [
         (&issues.host, field(HOST_KEY)),
         (&issues.port, field(PORT_KEY)),
         (&issues.username, field(USERNAME_KEY)),
         (
             &issues.password,
-            (typed_input_key(PASSWORD_KEY), PASSWORD_KEY.to_owned()),
+            (typed_input_key(PASSWORD_KEY), block_key(PASSWORD_KEY)),
         ),
         (&issues.topics, field(TOPICS_KEY)),
-        (&issues.data_folder, whole(CHANGE_FOLDER_KEY)),
-        (&issues.received_msg_path, whole(RECEIVED_PATH_KEY)),
+        (&issues.data_folder, storage(CHANGE_FOLDER_KEY)),
+        (&issues.received_msg_path, storage(RECEIVED_PATH_KEY)),
     ]
     .into_iter()
     .find_map(|(issue, keys)| issue.is_some().then_some(keys));

@@ -1,5 +1,5 @@
 //! The session log the connection pill's popover shows: a bounded queue of lines and how many of
-//! them were logged since the popover last opened. What a line reports is the app's own kind.
+//! them wait for the user to look. What a line reports is the app's own kind.
 
 use chrono::{DateTime, Utc};
 use std::collections::VecDeque;

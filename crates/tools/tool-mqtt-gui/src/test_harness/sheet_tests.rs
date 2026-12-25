@@ -5,11 +5,11 @@ use super::{Harness, shared};
 use crate::form::FieldIssues;
 use crate::state::AppState;
 use crate::views::{
-    CA_FILE_KEY, CHOOSE_CA_KEY, CLEAR_CA_KEY, CONNECT_KEY, HOST_KEY, PASSWORD_KEY,
+    CA_FILE_KEY, CHOOSE_CA_KEY, CLEAR_CA_KEY, CONNECT_KEY, HOST_KEY, NO_PASSWORD_KEY, PASSWORD_KEY,
     PASSWORD_NOTICE_KEY, PORT_KEY, QOS_KEY, SAVE_PROFILE_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY,
 };
 use common_capture_store::export::DiskWriteMode;
-use common_gui_capture::views::connect::RECEIVED_PATH_KEY;
+use common_gui_capture::views::connect::{CHANGE_FOLDER_KEY, RECEIVED_PATH_KEY};
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use rstest::rstest;
 use rune::FileDialogKind;
@@ -161,6 +161,10 @@ fn bad_topics(s: &mut AppState) {
     s.form.topics.replace_text("home/#/kitchen");
 }
 
+fn no_data_folder(s: &mut AppState) {
+    s.form.data_folder = String::new();
+}
+
 fn no_message_folder(s: &mut AppState) {
     s.form.disk_write = DiskWriteMode::AtEnd;
     s.form.received_msg_path.replace_text("");
@@ -186,6 +190,11 @@ fn shows_whole(h: &Harness, needle: &str) -> bool {
 #[case::username(long_username, USERNAME_KEY, |issues: FieldIssues| issues.username)]
 #[case::password(password_alone, PASSWORD_KEY, |issues: FieldIssues| issues.password)]
 #[case::topics(bad_topics, TOPICS_KEY, |issues: FieldIssues| issues.topics)]
+#[case::data_folder(
+    no_data_folder,
+    CHANGE_FOLDER_KEY,
+    |issues: FieldIssues| issues.data_folder
+)]
 #[case::message_files(
     no_message_folder,
     RECEIVED_PATH_KEY,
@@ -222,6 +231,32 @@ fn save_profile_moves_focus_to_the_first_of_two_issues() {
     assert!(shared::focus_is_inside(&h.rt, PASSWORD_KEY));
     assert!(shows_whole(&h, "Type the password again"));
     assert!(h.take_calls().is_empty());
+}
+
+#[test]
+fn no_password_shows_with_the_question_it_answers_and_lets_the_user_name_go_alone() {
+    let mut h = home_sheet(WORKSPACE_MIN);
+    h.type_into(USERNAME_KEY, "writer");
+    let before = h.has_key(NO_PASSWORD_KEY);
+    h.press(CONNECT_KEY);
+    let (asked, in_view) = (h.has_key(NO_PASSWORD_KEY), shows_whole(&h, "No password"));
+
+    h.press(NO_PASSWORD_KEY);
+    let landed = shared::focus_is_inside(&h.rt, PASSWORD_KEY);
+    let gone = !h.has_key(NO_PASSWORD_KEY);
+    h.press(CONNECT_KEY);
+
+    assert!(!before && asked && in_view);
+    assert!(landed && gone);
+    let calls = h.take_calls();
+    let [ServiceCall::PrepareSession { request, .. }] = calls.as_slice() else {
+        panic!("expected one PrepareSession, got {calls:?}");
+    };
+    assert_eq!(
+        request.config.target.auth.username.as_deref(),
+        Some("writer")
+    );
+    assert!(request.given.password.is_none());
 }
 
 #[test]

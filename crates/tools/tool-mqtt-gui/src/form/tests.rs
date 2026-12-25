@@ -316,7 +316,7 @@ fn a_save_with_no_typed_password_leaves_the_stored_one() {
 
 // A password the form had and no longer has.
 
-const ASKED_AGAIN: &str = "Type the password again, or clear the user name";
+const ASKED_AGAIN: &str = "Type the password again, or press No password";
 
 /// A session took the password typed for [`HOME_BROKER`].
 fn used() -> ConnectForm {
@@ -346,7 +346,17 @@ fn host_edited_and_typed_back() -> ConnectForm {
     form
 }
 
+fn username_cleared_and_typed_back(mut form: ConnectForm) -> ConnectForm {
+    form.username.replace_text("");
+    form.broker_edited();
+    form.username.replace_text(HOME_USER);
+    form.broker_edited();
+    form
+}
+
 #[rstest]
+#[case::used_and_user_name_typed_back(username_cleared_and_typed_back(used()))]
+#[case::stored_and_user_name_typed_back(username_cleared_and_typed_back(home_form()))]
 #[case::used_by_a_session(used())]
 #[case::stored_for_another_host(stored_for_another(edit_host))]
 #[case::stored_for_another_user_name(stored_for_another(edit_username))]
@@ -373,17 +383,31 @@ fn showing_the_empty_field_does_not_answer_for_the_password() {
 }
 
 #[test]
-fn clearing_the_user_name_ends_the_question_for_the_next_one_too() {
+fn no_password_is_asked_for_while_there_is_no_user_name() {
     let mut form = used();
 
     form.username.replace_text("");
     form.broker_edited();
-    let anonymous = form.issues();
-    form.username.replace_text("guest");
+
+    assert!(!form.password_is_missing());
+    assert!(form.issues().is_empty(), "{:?}", form.issues());
+}
+
+#[test]
+fn a_user_name_with_no_password_is_an_answer_that_lasts() {
+    let mut form = used();
+    let missing = form.password_is_missing();
+
+    form.use_no_password();
+    let answered = form.issues();
+    edit_username(&mut form);
     form.broker_edited();
 
-    assert!(anonymous.is_empty(), "{anonymous:?}");
+    assert!(missing && answered.is_empty(), "{answered:?}");
     assert!(form.issues().is_empty(), "{:?}", form.issues());
+    let (config, given) = form.to_config();
+    assert_eq!(config.target.auth.username.as_deref(), Some("writer"));
+    assert!(config.target.auth.stored.is_none() && given.password.is_none());
 }
 
 #[test]
