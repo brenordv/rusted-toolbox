@@ -396,8 +396,8 @@ command needs no GPU.
 
 The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs`, at the level `info`. The
 popover of the pill shows the exact path. `--log-level` changes the level, and `--log-level disabled`
-stops the log. When the `RUST_LOG` environment variable is set, it replaces the level of
-`--log-level`.
+always stops the log. When the `RUST_LOG` environment variable is set, it replaces each other level
+of `--log-level`.
 
 The log lines of mqtt-gui never hold a password, a message body, a topic, or a search text. At the
 level `debug`, the MQTT client library (rumqttc) also writes lines. Those lines can hold the topics
@@ -407,6 +407,10 @@ use:
 ```bash
 RUST_LOG=info,mqtt_core=debug mqtt-gui
 ```
+
+At the default level, rumqttc writes one `error` line that starts with "Invalid incoming packet"
+when a broker sends a packet that a client must never receive. That line shows the packet of the
+broker.
 
 To measure the speed of the window, set `RUNE_PERF_WARN=1` and `RUNE_COMMIT_BUDGET_MS=8`. Then start
 mqtt-gui from a terminal with `--log-level debug`. Rune prints each update of the window that takes
@@ -481,13 +485,15 @@ Do each check with the light and with the dark appearance of the system.
 Connected window:
 
 1. Start the `live` scenario.
-2. Press Connect, and press Connect in the sheet.
-3. Make sure that the pill shows "Connected · 1 topic filter".
-4. Make sure that new rows arrive and that the list follows them.
-5. Type `(` in Filter rows, and press `.*`.
-6. Make sure that an error shows below the field, and that the rows stay.
-7. Press Disconnect.
-8. Make sure that the pill shows "Not connected".
+2. Press Connect.
+3. Press Connect in the sheet.
+4. Make sure that the pill shows "Connected · 1 topic filter".
+5. Make sure that new rows arrive and that the list follows them.
+6. Type `(` in Filter rows.
+7. Press `.*`.
+8. Make sure that an error shows below the field, and that the rows stay.
+9. Press Disconnect.
+10. Make sure that the pill shows "Not connected".
 
 List and inspector:
 

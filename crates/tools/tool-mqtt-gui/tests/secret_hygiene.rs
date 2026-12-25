@@ -271,8 +271,11 @@ fn save_journeys(seen: &mut Seen, rt: &Runtime, root: &Path) {
 
     let config_file = workspace.root().join("second").join("config.json");
     std::fs::write(&config_file, r#"{"tool":"eh"}"#).unwrap();
+    h.press_named(PASSWORD_KEY, "Replace");
+    h.type_into(PASSWORD_KEY, PASSWORD);
     h.press(SAVE_PROFILE_KEY);
     let request = seen.asked(&mut h, save);
+    assert!(is_typed(&request.given));
     seen.deliver(&mut h, rt.block_on(saved_config(request)));
     assert_a_danger_toast(&h, "Could not save the profile: ");
 

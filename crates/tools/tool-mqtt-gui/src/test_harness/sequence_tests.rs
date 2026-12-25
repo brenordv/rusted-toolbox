@@ -26,7 +26,7 @@ use std::thread;
 
 /// Frames after each step: enough for the view to mount what the step changed.
 const STEP_FRAMES: usize = 3;
-const SEEDS: [u64; 6] = [1, 2, 3, 4, 5, 6];
+const SEEDS: [u64; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const STEPS: usize = 300;
 const REPLAY_STEPS: usize = 100;
 

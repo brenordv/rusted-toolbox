@@ -1,9 +1,9 @@
 //! What mqtt-gui writes to its log: the start line, one session's start and end lines, the lines
 //! of a publish that completes, dies, is cancelled, cannot start, or does not stop, the lines of a
 //! session's failures, and the two lines of a close that waits past its bound. No line at `info`
-//! or above, those of a bulk export included, holds a topic, a payload, a searched text, a
-//! password, or a user name. This is the only test in its binary, so a global subscriber sees
-//! every event.
+//! or above, those of a bulk export included, holds a topic, a topic filter, a read rule, a
+//! payload, a searched text, a password, or a user name. This is the only test in its binary, so
+//! a global subscriber sees every event.
 
 mod support;
 
@@ -19,6 +19,7 @@ use mqtt_core::session::{Session, SessionEnd};
 use mqtt_gui::archive::{ArchiveEffect, ArchiveInput};
 use mqtt_gui::log_start;
 use mqtt_gui::publish::{PublishInput, PublishRequest};
+use mqtt_gui::read::{ReadEffect, ReadInput};
 use mqtt_gui::services::publishing::{PublishWork, spawn_run};
 use mqtt_gui::services::{log_done, session_parts, start_session};
 use mqtt_gui::state::{AppState, Effect, EngineDone, Input};
@@ -37,6 +38,8 @@ const PASSWORD: &str = "marker-password";
 const BODY: &str = "marker-body";
 const TOPIC: &str = "marker/topic";
 const RECEIVED_TOPIC: &str = "home/kitchen/temperature";
+const TOPIC_FILTER: &str = "home/+/temperature";
+const RULE: &str = "marker-rule";
 const USERNAME: &str = "reader";
 
 /// The one line of `logs` that holds `message`.
@@ -55,7 +58,7 @@ fn assert_holds(line: &str, fields: &[&str]) {
 }
 
 /// Runs one session of `state` over a scripted broker that sends one message: Connect, the
-/// message, Disconnect, and the end.
+/// message, the read rules applied again, Disconnect, and the end.
 async fn run_a_session(state: &mut AppState) {
     let connecting = state.apply(Input::ConnectPressed);
     let Ok([Effect::PrepareSession { attempt, request }]) =
@@ -92,6 +95,13 @@ async fn run_a_session(state: &mut AppState) {
             break;
         }
         if has_message {
+            let applied = state.apply(Input::Read(ReadInput::ApplyRules));
+            let Ok([Effect::Read(ReadEffect::UpdateFilters(rules))]) =
+                <[Effect; 1]>::try_from(applied.effects)
+            else {
+                panic!("Apply sent no rules to the session");
+            };
+            state.connection.session().unwrap().update_filters(rules);
             let stopping = state.apply(Input::DisconnectPressed);
             assert!(matches!(stopping.effects.as_slice(), [Effect::StopSession]));
             state.connection.session().unwrap().stop();
@@ -247,7 +257,12 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
     state.form.host.replace_text("broker.example");
     state.form.username.replace_text(USERNAME);
     state.form.password_edit_mut().replace_text(PASSWORD);
+    state.form.topics.replace_text(TOPIC_FILTER);
     state.form.data_folder = root.path().join("data").display().to_string();
+    state.read.rules.text_mode = TextMode::Contains;
+    let rule = format!("{RULE}, {BODY}");
+    state.read.rules.text.replace_text(rule);
+    state.apply(Input::Read(ReadInput::ApplyRules));
     let paused = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .start_paused(true)
@@ -388,7 +403,15 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
     let whole_run = whole_run.take();
     let lasting = info_and_above(&whole_run).join("\n");
     assert!(lasting.contains("Session ended") && lasting.contains("force quit"));
-    for private in [RECEIVED_TOPIC, TOPIC, BODY, PASSWORD, USERNAME] {
+    for private in [
+        RECEIVED_TOPIC,
+        TOPIC_FILTER,
+        RULE,
+        TOPIC,
+        BODY,
+        PASSWORD,
+        USERNAME,
+    ] {
         assert!(!lasting.contains(private), "{private} in:\n{lasting}");
     }
 }
