@@ -88,7 +88,8 @@ from the folder that you start it in.
 The stored password goes to a file in the data folder of the profile. That file is not encrypted.
 `config.json` never holds the password. The stored password belongs to one host, port, user name,
 and data folder. When you change one of them, type the password again. To remove the stored
-password, press **Replace**, leave the field empty, and press **Save profile**.
+password, press **Replace**, leave the field empty, and press **Save profile**. **No password**
+followed by **Save profile** also removes it.
 
 ## Data folder
 

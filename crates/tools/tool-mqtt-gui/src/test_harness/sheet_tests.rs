@@ -170,17 +170,20 @@ fn no_message_folder(s: &mut AppState) {
     s.form.received_msg_path.replace_text("");
 }
 
+/// Whether `rect` is inside the sheet's scroller from top to bottom.
+fn in_scroller(h: &Harness, [_, y, _, tall]: [f32; 4]) -> bool {
+    let [_, top, _, height] = shared::rect(&h.rt, "connect-scroll");
+    y >= top && y + tall <= top + height
+}
+
 /// Whether the whole element holding `needle` is inside the sheet's scroller.
 fn shows_whole(h: &Harness, needle: &str) -> bool {
-    let [_, top, _, height] = shared::rect(&h.rt, "connect-scroll");
     h.rt.elements().iter().any(|element| {
-        let [_, y, _, tall] = element.rect;
         element
             .text
             .as_deref()
             .is_some_and(|text| text.contains(needle))
-            && y >= top
-            && y + tall <= top + height
+            && in_scroller(h, element.rect)
     })
 }
 
@@ -239,14 +242,14 @@ fn no_password_shows_with_the_question_it_answers_and_lets_the_user_name_go_alon
     h.type_into(USERNAME_KEY, "writer");
     let before = h.has_key(NO_PASSWORD_KEY);
     h.press(CONNECT_KEY);
-    let (asked, in_view) = (h.has_key(NO_PASSWORD_KEY), shows_whole(&h, "No password"));
+    let in_view = in_scroller(&h, shared::rect(&h.rt, NO_PASSWORD_KEY));
 
     h.press(NO_PASSWORD_KEY);
     let landed = shared::focus_is_inside(&h.rt, PASSWORD_KEY);
     let gone = !h.has_key(NO_PASSWORD_KEY);
     h.press(CONNECT_KEY);
 
-    assert!(!before && asked && in_view);
+    assert!(!before && in_view);
     assert!(landed && gone);
     let calls = h.take_calls();
     let [ServiceCall::PrepareSession { request, .. }] = calls.as_slice() else {
