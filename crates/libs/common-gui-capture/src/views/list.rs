@@ -7,6 +7,7 @@ use crate::inspector::{FeedbackKind, InspectorState};
 use crate::list::{ListRecord, RowSource, RowSummary, Step, TailState};
 use chrono::{DateTime, Utc};
 use common_gui_rune::parts;
+use common_gui_rune::scroll::ScrollMemory;
 use common_gui_rune::tokens::{
     COLUMN_SIZE, COLUMN_TIME, EDGE_FADE, LIST_HEADER_HEIGHT, LIST_ROW_HEIGHT, SELECTION_INSET,
     SPACE_LG,
@@ -165,6 +166,12 @@ pub trait ListHost<R: ListRecord>: Sized + 'static {
 
     fn clear_selection(&mut self, section: Self::Section);
 
+    /// Where `section`'s viewport writes how far it is scrolled, for an app that puts the list
+    /// back there when the section returns.
+    fn list_scroll(&self, _section: Self::Section) -> Option<&ScrollMemory> {
+        None
+    }
+
     /// `end` is one past the last visible row; returns whether anything shown changed.
     fn visible_rows(&mut self, section: Self::Section, end: usize) -> bool;
 
@@ -180,6 +187,20 @@ pub fn message_list<S: ListHost<R>, R: ListRecord>(
     section: S::Section,
     spec: &'static ListSpec<R>,
     footer: Option<El>,
+) -> El {
+    message_list_with_room(s, k, dark, section, spec, footer, 0.0)
+}
+
+/// [`message_list`] with `room` points left empty under `footer`, which can then scroll clear of an
+/// overlay that floats over the list's end. A list with no footer leaves no room.
+pub(super) fn message_list_with_room<S: ListHost<R>, R: ListRecord>(
+    s: &S,
+    k: &Kit,
+    dark: bool,
+    section: S::Section,
+    spec: &'static ListSpec<R>,
+    footer: Option<El>,
+    room: f32,
 ) -> El {
     let header = row()
         .key("list-header")
@@ -221,7 +242,12 @@ pub fn message_list<S: ListHost<R>, R: ListRecord>(
         .scroll_edge_fade(EDGE_FADE)
         .child(rows);
     if let Some(footer) = footer {
-        viewport = viewport.child(footer);
+        // The viewport scrolls to the end of its children's boxes, so the room is padding inside
+        // the last one: the viewport's own padding and a child's margin do not scroll.
+        viewport = viewport.child(col().w_full().pb(room).child(footer));
+    }
+    if let Some(scroll) = s.list_scroll(section) {
+        viewport = scroll.watch(viewport);
     }
     let viewport = viewport.scroll_bar(k);
 

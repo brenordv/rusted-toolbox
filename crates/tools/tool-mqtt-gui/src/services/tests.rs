@@ -2,15 +2,19 @@ use super::*;
 use crate::form::{ConnectForm, relative_ca_file};
 use crate::state::Effect;
 use crate::tasks::new_slot;
-use crate::test_harness::builders::{HOME_BROKER, home_config, profile_name, publish, state};
+use crate::test_harness::builders::{
+    HOME_BROKER, containing, home_config, profile_name, publish, state,
+};
 use common_capture_store::config_file::CONFIG_FILE_NAME;
 use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_gui_capture::bridge::test_support::recorded_session;
 use common_gui_capture::store_slot::ArchiveAccess;
 use mqtt_core::config::TlsConfig;
 use mqtt_core::models::ReceivedMessage;
-use mqtt_core::session::MessageSink;
+use mqtt_core::session::{MessageSink, SessionCommand};
 use mqtt_core::storage::archive::DEFAULT_DATA_FOLDER;
 use rstest::rstest;
+use rune::{App, AppSpec};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -152,6 +156,44 @@ async fn a_ca_file_that_is_gone_stops_the_connect() {
     let error = session_parts(&request, &slot).await.err().unwrap();
 
     assert!(format!("{error:#}").contains("ca.crt"), "{error:#}");
+}
+
+// A running session.
+
+/// The services of an app that never runs, over an archive under `root`.
+fn services(root: &TempDir) -> ProdServices {
+    let spec = AppSpec::new("test", (10.0, 10.0), AppState::detached, crate::views::view);
+    ProdServices {
+        handle: App::new(spec).handle(),
+        rt: Handle::current(),
+        slot: Arc::new(new_slot(DataPaths::new(root.path().join("data")))),
+    }
+}
+
+#[tokio::test]
+async fn new_rules_reach_the_sink_and_the_engine_of_the_session() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, mut commands, sink_got) = recorded_session(1, &Handle::current());
+
+    services(&root).update_filters(&session, containing(&["kitchen"]));
+
+    assert_eq!(*sink_got.lock().unwrap(), [containing(&["kitchen"])]);
+    let command = commands.try_recv().unwrap();
+    assert!(
+        matches!(&command, SessionCommand::UpdateFilters(filters) if *filters == containing(&["kitchen"])),
+        "{command:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_stop_reaches_the_engine_of_the_session() {
+    let root = tempfile::tempdir().unwrap();
+    let (session, mut commands, _) = recorded_session(1, &Handle::current());
+
+    services(&root).stop_session(&session);
+
+    let command = commands.try_recv().unwrap();
+    assert!(matches!(command, SessionCommand::Stop), "{command:?}");
 }
 
 // Exporting one message.

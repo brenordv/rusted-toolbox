@@ -45,7 +45,8 @@
 - New tool `mqtt-gui` 1.0.0: a desktop window for MQTT brokers, built on Rune. It connects with the
   engine of `mqtt`, stores every message in the same archive, and opens, saves, and creates the
   same profiles. A live list shows the messages, with a quick search, an inspector, statistics, and
-  read rules.
+  read rules. It also searches the archive, exports the matches to txt, csv, or json files, and
+  publishes messages.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
   file open for a moment. The tool tries for half a second to replace the file. This applies to
   each tool that saves through `common-file-utils`.

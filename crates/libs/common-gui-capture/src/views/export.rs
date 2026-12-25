@@ -5,18 +5,20 @@ mod bar;
 mod sidebar;
 
 pub use bar::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY, bulk_bar};
-pub use sidebar::export_sidebar;
+pub use sidebar::{FORM_SCROLL_KEY, export_sidebar};
 
+use self::bar::BAR_KEY;
 use super::inspector::InspectorHost;
-use super::list::{ListSpec, message_list};
+use super::list::{ListSpec, message_list_with_room};
 use crate::archive::{ArchiveInput, ArchiveState, More, Results};
 use crate::list::ListRecord;
 use common_capture_store::paths::DataPaths;
 use common_gui_rune::notices::{NoticeHost, NoticeInput, details_button};
+use common_gui_rune::scroll::ScrollMemory;
 use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
 use common_gui_rune::{icons, parts};
 use common_utils::string_utils::{error_preview, format_thousands};
-use rune::{El, Tx, col, row, spacer};
+use rune::{Cx, El, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, Spinner};
 
 /// An app state with an archive search section.
@@ -36,6 +38,12 @@ pub trait ArchiveHost<R: ListRecord>: InspectorHost<R> + NoticeHost {
 
     /// Whether the app writes a log file, which then names every file an export could not write.
     fn logs_to_file(&self) -> bool;
+
+    /// Where the search form's viewport, keyed [`FORM_SCROLL_KEY`], writes how far it is
+    /// scrolled, for an app that puts the form back there when the section returns.
+    fn search_scroll(&self) -> Option<&ScrollMemory> {
+        None
+    }
 }
 
 /// The section's tool-specific sentences.
@@ -51,6 +59,7 @@ pub struct ArchiveWords {
 /// its tail, since a list that did would ask for page after page.
 pub fn export_content<S: ArchiveHost<R>, R: ListRecord>(
     s: &S,
+    cx: &Cx<S>,
     k: &Kit,
     dark: bool,
     layer: &mut Vec<El>,
@@ -99,10 +108,10 @@ pub fn export_content<S: ArchiveHost<R>, R: ListRecord>(
                 None,
             ),
             More::Ready(_) | More::Loading(_) | More::Failed { .. } => {
-                results(s, k, dark, rows.len(), more, list)
+                results(s, cx, k, dark, rows.len(), more, list)
             }
         },
-        Results::Shown { rows, more, .. } => results(s, k, dark, rows.len(), more, list),
+        Results::Shown { rows, more, .. } => results(s, cx, k, dark, rows.len(), more, list),
     };
     let mut content = col()
         .key("export-content")
@@ -114,11 +123,18 @@ pub fn export_content<S: ArchiveHost<R>, R: ListRecord>(
         content = content.child(
             row()
                 .pin(Some(0.0), None, Some(0.0), Some(SPACE_LG))
+                .px(SPACE_LG)
                 .center()
                 .child(bar),
         );
     }
     content
+}
+
+/// The height the bar takes at the area's end, its margin included, as it was last laid out.
+fn bar_room<S>(cx: &Cx<S>) -> f32 {
+    cx.layout_with(BAR_KEY, |rect| rect[3] + SPACE_LG)
+        .unwrap_or(0.0)
 }
 
 const UNAVAILABLE_TITLE: &str = "Couldn't search the archive";
@@ -142,6 +158,7 @@ fn show_details<S: NoticeHost>(s: &mut S, title: &str, text: String) {
 
 fn results<S: ArchiveHost<R>, R: ListRecord>(
     s: &S,
+    cx: &Cx<S>,
     k: &Kit,
     dark: bool,
     rows: usize,
@@ -170,13 +187,14 @@ fn results<S: ArchiveHost<R>, R: ListRecord>(
         .min_h(0.0)
         .child(toolbar)
         .child(parts::hairline(k))
-        .child(message_list(
+        .child(message_list_with_room(
             s,
             k,
             dark,
             s.export_section(),
             list,
             footer::<S, R>(k, rows, more),
+            bar_room(cx),
         ))
 }
 

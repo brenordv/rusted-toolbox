@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::Input;
+use crate::state::{Input, SheetPurpose};
 use crate::test_harness::builders::{
     FACTORY_FLOOR, HOME_BROKER, HOME_HOST, factory_config, home_config, home_open, launch_folder,
     listing, load, prepare, profile_home, state, test_workspace, with_profiles,
@@ -100,7 +100,7 @@ fn a_profile_that_cannot_open_changes_only_the_note(
     #[case] why: &str,
 ) {
     let mut s = with_profiles(state());
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.form.host.replace_text("typed.example");
     let picked = s.apply(Input::ProfilePicked(profile_home(HOME_BROKER)));
 
@@ -138,7 +138,7 @@ fn an_answer_for_no_profile_that_holds_no_config_gives_the_defaults() {
 #[test]
 fn a_switch_that_drops_a_typed_password_says_so() {
     let mut s = with_profiles(state());
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.form.password_edit_mut().replace_text("marker-7");
 
     load(&mut s, profile_home(HOME_BROKER), home_config());
@@ -228,7 +228,7 @@ fn picking_the_open_home_loads_nothing_and_drops_a_pending_load() {
 #[test]
 fn a_stale_listing_is_dropped() {
     let mut s = with_profiles(state());
-    let out = s.apply(Input::OpenSheet);
+    let out = s.apply(Input::OpenSheet(SheetPurpose::Connect));
     let [Effect::ListProfiles { request, .. }] = out.effects.as_slice() else {
         panic!("expected ListProfiles, got {:?}", out.effects);
     };

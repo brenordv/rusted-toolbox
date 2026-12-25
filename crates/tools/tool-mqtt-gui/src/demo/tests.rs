@@ -1,10 +1,15 @@
 use super::*;
 use crate::form::ConnectForm;
+use crate::publish::run::PublishRun;
 use crate::read::ReadInput;
 use crate::state::{ConnectionState, FailureStage};
 use crate::tasks::new_slot;
 use crate::test_harness::Harness;
-use crate::test_harness::builders::{broker_up, delivery_with, message, received, state};
+use crate::test_harness::builders::{
+    broker_up, compose, delivery_with, message, received, start_publish, state,
+};
+use crate::test_harness::scenes::searched;
+use crate::test_harness::services::ServiceCall;
 use crate::views;
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::runtime::ShellApp;
@@ -14,8 +19,10 @@ use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::{
     BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkEvents, LinkRequests,
 };
+use mqtt_core::publisher::{PublishEnd, PublishProgress, PublishSummary};
 use mqtt_core::session::{SessionCommand, SessionEvent};
 use rstest::rstest;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -28,6 +35,9 @@ impl Services for NoServices {
     fn update_filters(&self, _session: &EngineSession, _filters: CaptureFilters) {}
     fn rebuild_search(&self, _request: RebuildRequest) {}
     fn export_one(&self, _request: ExportOneRequest) {}
+    fn search_archive(&self, _request: PageRequest) {}
+    fn bulk_export(&self, _request: BulkRequest) {}
+    fn publish(&self, _request: PublishRequest) {}
     fn save_config(&self, _request: SaveRequest) {}
     fn switch_data_folder(&self, _paths: DataPaths) {}
     fn list_profiles(&self, _request: u64, _workspace: Workspace) {}
@@ -61,7 +71,8 @@ fn every_scenario_name_parses_and_an_unknown_one_lists_them() {
     assert_eq!(
         error,
         "Unknown MQTT_GUI_DEMO scenario 'nope'. Valid scenarios: live, flaky, error-details, \
-         profiles, burst, seeded-read, seeded-topics"
+         profiles, burst, seeded-read, seeded-topics, seeded-export, publish-paced, \
+         publish-template"
     );
 }
 
@@ -87,7 +98,7 @@ fn live_and_flaky_start_disconnected_with_a_form_that_connects() {
         let state = seeded(scenario, root.path());
 
         assert!(matches!(state.connection, ConnectionState::Disconnected));
-        assert!(!state.sheet_open && state.form.issues().is_empty());
+        assert!(state.sheet.is_none() && state.form.issues().is_empty());
     }
 }
 
@@ -125,9 +136,48 @@ fn profiles_opens_the_sheet_over_two_profiles_that_load_and_one_that_cannot() {
         .filter(|entry| entry.state.is_ready())
         .map(|entry| entry.profile.name())
         .collect();
-    assert!(state.sheet_open);
+    assert!(state.sheet.is_some());
     assert_eq!(ready, [profiles::FACTORY_FLOOR, profiles::HOME_LAB]);
     assert_eq!(listing.len(), 3);
+}
+
+#[test]
+fn seeded_export_shows_the_section_searching_for_the_temperatures() {
+    let root = tempfile::tempdir().unwrap();
+
+    let state = seeded(Scenario::SeededExport, root.path());
+
+    assert_eq!(state.section, Section::Export);
+    assert_eq!(state.topic_search.text, SEARCHED_TOPICS);
+    assert!(state.topic_search_issue().is_none());
+    assert!(state.archive.fetch_in_flight());
+}
+
+#[test]
+fn publish_paced_shows_a_running_publish_of_ten_messages() {
+    let root = tempfile::tempdir().unwrap();
+
+    let state = seeded(Scenario::PublishPaced, root.path());
+
+    let PublishRun::Preparing { asked, .. } = &state.publish.run else {
+        panic!("no publish runs: {:?}", state.publish.run);
+    };
+    assert_eq!(state.section, Section::Publish);
+    assert_eq!(asked.count, 10);
+    assert_eq!(state.publish.composer.common.pacing, PacingChoice::Paced);
+}
+
+#[test]
+fn publish_template_shows_a_sample_of_a_valid_template() {
+    let root = tempfile::tempdir().unwrap();
+    let state = seeded(Scenario::PublishTemplate, root.path());
+
+    let h = Harness::new(state, WORKSPACE_SIZE);
+
+    assert_eq!(h.state().section, Section::Publish);
+    assert!(!h.state().publish.run.is_running());
+    assert!(h.state().publish.composer.issues(true).is_empty());
+    assert!(h.has_text("\"reading\": 0,"));
 }
 
 // What the demo writes stays under its root.
@@ -173,6 +223,82 @@ fn a_connect_writes_its_messages_and_files_under_the_root() {
     let files = request.config.disk_write_config(&request.paths);
     assert_eq!(request.paths, data_paths(root.path()));
     assert!(files.inbound_dir.starts_with(root.path()));
+}
+
+#[test]
+fn a_bulk_export_reads_and_writes_under_the_root() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let mut h = searched(WORKSPACE_SIZE);
+    h.press("bulk-export");
+    let Some(mut request) = h.take_calls().into_iter().find_map(|call| match call {
+        ServiceCall::BulkExport(request) => Some(request),
+        _ => None,
+    }) else {
+        panic!("nothing was exported");
+    };
+    request.paths = DataPaths::new(outside.path().join("data"));
+    request.options.export_folder = outside.path().join("picked");
+
+    let confined = confined_bulk(root.path(), request);
+
+    assert_eq!(confined.paths, data_paths(root.path()));
+    assert!(confined.options.export_folder.starts_with(root.path()));
+}
+
+// The broker under a publish.
+
+/// Publishes `count` messages at `qos`, one per `interval` milliseconds when it is given, and
+/// returns every progress and the summary.
+async fn published(
+    outage: Outage,
+    qos: Qos,
+    count: &str,
+    interval: Option<&str>,
+) -> (Vec<PublishProgress>, PublishSummary) {
+    let mut s = state();
+    compose(&mut s, "home/office", "21.4");
+    let composer = &mut s.publish.composer;
+    composer.qos = qos;
+    composer.common.count.replace_text(count);
+    if let Some(interval) = interval {
+        composer.common.pacing = PacingChoice::Paced;
+        composer.common.interval.replace_text(interval);
+    }
+    let request = start_publish(&mut s);
+    let seen = Mutex::new(Vec::new());
+    let summary = publish_with(
+        DemoBroker::new(outage),
+        &request.plan,
+        &request.cancel,
+        |progress| seen.lock().unwrap().push(progress.clone()),
+    )
+    .await;
+    (seen.into_inner().unwrap(), summary)
+}
+
+#[rstest]
+#[case::at_most_once(Qos::AtMostOnce)]
+#[case::at_least_once(Qos::AtLeastOnce)]
+#[case::exactly_once(Qos::ExactlyOnce)]
+#[tokio::test(start_paused = true)]
+async fn the_broker_takes_a_publish_at_each_level(#[case] qos: Qos) {
+    let (_, summary) = published(Outage::Never, qos, "250", None).await;
+
+    assert_eq!(summary.end, PublishEnd::Completed);
+    assert_eq!((summary.sent, summary.confirmed), (250, 250));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paced_publish_waits_its_interval_between_messages_and_never_stalls() {
+    let (progress, summary) = published(Outage::Never, Qos::AtLeastOnce, "3", Some("150000")).await;
+
+    assert_eq!(summary.end, PublishEnd::Completed);
+    assert_eq!((summary.sent, summary.confirmed), (3, 3));
+    let elapsed = summary.elapsed.as_secs();
+    assert!((300..=302).contains(&elapsed), "{elapsed} s");
+    assert!(progress.iter().any(|progress| progress.sent == 3));
+    assert!(progress.iter().all(|progress| !progress.stalled));
 }
 
 // The broker, on its own.

@@ -15,7 +15,9 @@ use common_gui_rune::test_harness::{
     bottom, command, deliver, element, focus_is_inside, has_key, has_text, is_disabled, press,
     press_key, rect, runtime_at, settle, text_visible,
 };
-use common_gui_rune::tokens::{SIDEBAR_WIDTH, SPACE_MD, TOOLBAR_HEIGHT, WORKSPACE_MIN};
+use common_gui_rune::tokens::{
+    INSPECTOR_MIN, SIDEBAR_WIDTH, SPACE_LG, SPACE_MD, TOOLBAR_HEIGHT, WORKSPACE_MIN,
+};
 use rstest::rstest;
 use rune::{Cx, ElementInfo, Key, Runtime, TextEdit, el};
 use rune_kit::TextField;
@@ -62,6 +64,12 @@ struct Host {
     extra: Extra,
     topic: TextEdit,
     effects: Vec<ArchiveEffect<TestRecord, ()>>,
+    /// Whether another section of the app shows instead.
+    away: bool,
+    /// Whether an inspector's pane takes its least width beside the results.
+    inspector: bool,
+    list_scroll: ScrollMemory,
+    search_scroll: ScrollMemory,
 }
 
 impl Host {
@@ -103,6 +111,10 @@ impl ListHost<TestRecord> for Host {
 
     fn clear_selection(&mut self, (): ()) {
         self.archive_input(ArchiveInput::ClearSelection);
+    }
+
+    fn list_scroll(&self, (): ()) -> Option<&ScrollMemory> {
+        Some(&self.list_scroll)
     }
 
     fn visible_rows(&mut self, (): (), end: usize) -> bool {
@@ -166,9 +178,16 @@ impl ArchiveHost<TestRecord> for Host {
     fn logs_to_file(&self) -> bool {
         false
     }
+
+    fn search_scroll(&self) -> Option<&ScrollMemory> {
+        Some(&self.search_scroll)
+    }
 }
 
 fn view(host: &Host, cx: &mut Cx<Host>) -> El {
+    if host.away {
+        return el();
+    }
     let k = host.ds.kit(true);
     let mut layer = Vec::new();
     let field = || el().key(EXTRA_KEY).w_full().h(EXTRA_HEIGHT);
@@ -188,7 +207,7 @@ fn view(host: &Host, cx: &mut Cx<Host>) -> El {
         }
     };
     let sidebar = export_sidebar(host, cx, k, &mut layer, &WORDS, extra, host.extra_ok());
-    let content = export_content(host, k, true, &mut layer, &LIST, &WORDS);
+    let content = export_content(host, cx, k, true, &mut layer, &LIST, &WORDS);
     let panes = row()
         .w_full()
         .h(WORKSPACE_MIN.1 - TOOLBAR_HEIGHT)
@@ -207,7 +226,8 @@ fn view(host: &Host, cx: &mut Cx<Host>) -> El {
                 .h_full()
                 .min_h(0.0)
                 .child(content),
-        );
+        )
+        .children(host.inspector.then(|| el().w(INSPECTOR_MIN).h_full()));
     let window = col()
         .w_full()
         .h_full()
@@ -227,6 +247,10 @@ fn showing(extra: Extra, edit: impl FnOnce(&mut ArchiveState<TestRecord>)) -> Ru
         extra,
         topic: TextEdit::new(""),
         effects: Vec::new(),
+        away: false,
+        inspector: false,
+        list_scroll: ScrollMemory::default(),
+        search_scroll: ScrollMemory::default(),
     };
     let mut rt = runtime_at(host, view, WORKSPACE_MIN);
     settle(&mut rt);
@@ -439,26 +463,73 @@ fn apply_all(
     }
 }
 
-/// A search with every match loaded.
-fn three_matches(archive: &mut ArchiveState<TestRecord>) {
+/// A search with `count` matches, all loaded.
+fn matches_loaded(archive: &mut ArchiveState<TestRecord>, count: usize) {
     let landed = ArchiveInput::PageLoaded {
         generation: 1,
         elapsed_ms: 1,
-        result: Ok(page(messages(3), None)),
+        result: Ok(page(messages(count), None)),
     };
     apply_all(archive, [ArchiveInput::SearchPressed, landed]);
 }
 
+fn three_matches(archive: &mut ArchiveState<TestRecord>) {
+    matches_loaded(archive, 3);
+}
+
 /// A search whose second page could not be read.
 fn a_failed_second_page(archive: &mut ArchiveState<TestRecord>) {
+    a_failed_page_after(archive, 3);
+}
+
+/// A search with `count` matches loaded and a next page that could not be read.
+fn a_failed_page_after(archive: &mut ArchiveState<TestRecord>, count: usize) {
     let loaded = |result| ArchiveInput::PageLoaded {
         generation: 1,
         elapsed_ms: 1,
         result,
     };
-    let first = loaded(Ok(page(messages(3), Some(cursor()))));
+    let first = loaded(Ok(page(messages(count), Some(cursor()))));
     let second = loaded(Err("read failed".to_owned()));
     apply_all(archive, [ArchiveInput::SearchPressed, first, second]);
+}
+
+/// How far down the viewport keyed `viewport` shows `content`, which it holds.
+fn offset(rt: &Runtime<Host>, viewport: &str, content: &str) -> f32 {
+    rect(rt, viewport)[1] - rect(rt, content)[1]
+}
+
+#[test]
+fn the_results_and_the_form_come_back_where_their_scroll_memories_say() {
+    let mut rt = showing(Extra::Valid, |archive| {
+        widest_rules(archive);
+        matches_loaded(archive, 100);
+    });
+    let viewports = [
+        (LIST.scroll_key, LIST.rows_key),
+        (FORM_SCROLL_KEY, FORM_KEY),
+    ];
+    for (viewport, _) in viewports {
+        let [x, y, width, height] = rect(&rt, viewport);
+        rt.wheel(x + width / 2.0, y + height / 2.0, -40.0);
+        settle(&mut rt);
+    }
+    let before = viewports.map(|(viewport, content)| offset(&rt, viewport, content));
+
+    deliver(&mut rt, |host, _| {
+        host.away = true;
+        true
+    });
+    deliver(&mut rt, |host, tx| {
+        host.away = false;
+        host.list_scroll.restore(LIST.scroll_key, tx);
+        host.search_scroll.restore(FORM_SCROLL_KEY, tx);
+        true
+    });
+
+    assert_eq!(before, [40.0; 2]);
+    let after = viewports.map(|(viewport, content)| offset(&rt, viewport, content));
+    assert_eq!(after, before);
 }
 
 #[test]
@@ -495,6 +566,163 @@ fn retry_reads_the_failed_page_again_in_place_of_its_error() {
         "{:?}",
         rt.state.effects
     );
+}
+
+fn no_export(_: &mut ArchiveState<TestRecord>) {}
+
+/// Counts as wide as an export gives them.
+fn wide_counts() -> ExportOutcome {
+    ExportOutcome {
+        exported: 1_234_567,
+        skipped: 1_234_567,
+        failed: 1_234_567,
+        ..ExportOutcome::default()
+    }
+}
+
+fn export_running(archive: &mut ArchiveState<TestRecord>) {
+    let progress = ArchiveInput::BulkProgress {
+        export: 1,
+        counts: wide_counts(),
+    };
+    apply_all(archive, [ArchiveInput::BulkExportPressed, progress]);
+}
+
+fn export_ended(archive: &mut ArchiveState<TestRecord>, result: Result<ExportOutcome, String>) {
+    let done = ArchiveInput::BulkDone {
+        export: 1,
+        elapsed_ms: 1,
+        result,
+    };
+    apply_all(archive, [ArchiveInput::BulkExportPressed, done]);
+}
+
+fn export_with_failures(archive: &mut ArchiveState<TestRecord>) {
+    let outcome = ExportOutcome {
+        first_error: Some("the file could not be written; ".repeat(20)),
+        ..wide_counts()
+    };
+    export_ended(archive, Ok(outcome));
+}
+
+/// An export stopped by an error that has no space to break a line at.
+fn export_stopped(archive: &mut ArchiveState<TestRecord>) {
+    export_ended(archive, Err("exports".repeat(60)));
+}
+
+fn open_the_inspector(rt: &mut Runtime<Host>) {
+    deliver(rt, |host, _| {
+        host.inspector = true;
+        true
+    });
+}
+
+fn scroll_the_results_to_their_end(rt: &mut Runtime<Host>) {
+    let [x, y, width, height] = rect(rt, LIST.scroll_key);
+    rt.wheel(x + width / 2.0, y + height / 2.0, -20_000.0);
+    settle(rt);
+}
+
+#[rstest]
+fn retry_at_the_end_of_the_results_takes_the_press_and_no_export_starts(
+    #[values(no_export, export_running, export_with_failures)] bulk: fn(
+        &mut ArchiveState<TestRecord>,
+    ),
+    #[values(false, true)] inspector: bool,
+) {
+    let mut rt = showing(Extra::Absent, |archive| {
+        a_failed_page_after(archive, 100);
+        bulk(archive);
+    });
+    if inspector {
+        open_the_inspector(&mut rt);
+    }
+    scroll_the_results_to_their_end(&mut rt);
+    let bar = rect(&rt, BAR_KEY)[1];
+    let ends = [LIST.rows_key, "results-footer"].map(|key| bottom(&rt, key));
+
+    press(&mut rt, "retry-page");
+
+    assert!(ends.iter().all(|end| *end <= bar), "{ends:?} {bar}");
+    assert!(
+        matches!(
+            rt.state.effects.as_slice(),
+            [ArchiveEffect::Search(request)] if request.query.after.is_some()
+        ),
+        "{:?}",
+        rt.state.effects
+    );
+}
+
+#[rstest]
+#[case::at_rest(no_export)]
+#[case::running(export_running)]
+#[case::with_failures(export_with_failures)]
+#[case::stopped(export_stopped)]
+fn the_bar_keeps_its_margins_and_its_parts_inside_beside_the_inspector(
+    #[case] bulk: fn(&mut ArchiveState<TestRecord>),
+) {
+    let mut rt = showing(Extra::Absent, |archive| {
+        three_matches(archive);
+        bulk(archive);
+    });
+
+    open_the_inspector(&mut rt);
+
+    let area = rect(&rt, "export-content");
+    let bar = element(&rt, BAR_KEY);
+    let end = |rect: [f32; 4]| rect[0] + rect[2];
+    assert!(bar.rect[0] >= area[0] + SPACE_LG - CLOSE, "{:?}", bar.rect);
+    assert!(end(bar.rect) <= end(area) - SPACE_LG + CLOSE, "{area:?}");
+    let inside = format!("{}/", bar.path);
+    for part in rt.elements() {
+        if part.path.starts_with(&inside) {
+            let fits = part.rect[0] >= bar.rect[0]
+                && end(part.rect) <= end(bar.rect)
+                && part.rect[1] >= bar.rect[1]
+                && part.rect[1] + part.rect[3] <= bar.rect[1] + bar.rect[3];
+            assert!(fits, "{part:?} leaves {:?}", bar.rect);
+        }
+    }
+}
+
+/// The rect of the bar's text that holds `needle`.
+fn bar_text(rt: &Runtime<Host>, needle: &str) -> [f32; 4] {
+    rt.elements()
+        .into_iter()
+        .find(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains(needle))
+        })
+        .map(|element| element.rect)
+        .unwrap()
+}
+
+#[rstest]
+#[case::running(export_running, "bulk-cancel", &["Exported 1,234,567"])]
+#[case::with_failures(export_with_failures, "bulk-details", &["Exported 1,234,567", "could not"])]
+#[case::stopped(export_stopped, "bulk-details", &["exportsexports"])]
+fn the_bars_text_takes_more_lines_beside_the_inspector_and_ends_before_the_buttons(
+    #[case] bulk: fn(&mut ArchiveState<TestRecord>),
+    #[case] first_button: &str,
+    #[case] texts: &[&str],
+) {
+    let mut rt = showing(Extra::Absent, |archive| {
+        three_matches(archive);
+        bulk(archive);
+    });
+    let before: Vec<f32> = texts.iter().map(|text| bar_text(&rt, text)[3]).collect();
+
+    open_the_inspector(&mut rt);
+
+    let buttons = rect(&rt, first_button)[0];
+    for (text, before) in texts.iter().zip(before) {
+        let [x, _, width, height] = bar_text(&rt, text);
+        assert!(height > before + CLOSE, "{text}: {height} from {before}");
+        assert!(x + width <= buttons, "{text}: {x} {width} {buttons}");
+    }
 }
 
 /// A press outside the options closes them before it reaches a button, so only the keyboard

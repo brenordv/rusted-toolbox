@@ -2,13 +2,16 @@
 //! view event is built with a permit that holds nothing, since no session runs.
 
 use super::services::{CallLog, RecordingServices};
+use crate::archive::ArchiveInput;
+use crate::publish::{PublishInput, PublishRequest};
 use crate::read::RebuildRequest;
 use crate::state::{AppState, ConnectionState, Effect, EngineDone, Input, UiDelivery};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::stats::{SourceStats, StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::export::ExportOutcome;
+use common_capture_store::search::{SearchCursor, SearchPage};
 use common_capture_store::workspace::{
     ConfigHome, Profile, ProfileEntry, ProfileName, ProfileState, Workspace,
 };
@@ -18,7 +21,8 @@ use common_gui_capture::search::Rebuilt;
 use mqtt_core::config::{AuthConfig, MqttConfig, TargetConfig, TlsConfig};
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::IncomingPublish;
-use mqtt_core::models::ReceivedMessage;
+use mqtt_core::models::{MqttMessage, ReceivedMessage};
+use mqtt_core::publisher::{PublishEnd, PublishProgress, PublishSummary};
 use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SessionSummary, ViewPermit};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -231,6 +235,81 @@ pub fn connect(
         result: Ok(session),
     });
     (attempt, commands)
+}
+
+/// Writes `topic` and `body` into the Publish section's fields.
+pub fn compose(s: &mut AppState, topic: &str, body: &str) {
+    s.publish.composer.topic.replace_text(topic);
+    s.publish.composer.common.body.replace_text(body);
+}
+
+/// `s` after Publish was pressed: a run prepares. Returns what the services were asked for.
+///
+/// # Panics
+/// When the press starts no run.
+pub fn start_publish(s: &mut AppState) -> PublishRequest {
+    let mut out = s.apply(Input::Publish(PublishInput::PublishPressed));
+    match out.effects.pop() {
+        Some(Effect::Publish(request)) => request,
+        other => panic!("Publish started no run: {other:?}"),
+    }
+}
+
+/// A publish run that has `sent` messages with the broker and `confirmed` of them confirmed.
+pub fn publish_progress(sent: u64, confirmed: u64) -> PublishProgress {
+    PublishProgress {
+        queued: sent,
+        sent,
+        confirmed,
+        elapsed: Duration::ZERO,
+        stalled: false,
+    }
+}
+
+/// How a run ended that sent `sent` messages, `confirmed` of them confirmed.
+pub fn publish_summary(sent: u64, confirmed: u64, end: PublishEnd) -> PublishSummary {
+    PublishSummary {
+        sent,
+        confirmed,
+        elapsed: Duration::from_secs(1),
+        end,
+    }
+}
+
+/// Run `run` stands at `progress` at [`at`].
+pub fn publish_at(run: u64, progress: PublishProgress) -> Input {
+    Input::Publish(PublishInput::Progress {
+        run,
+        progress,
+        at: at(),
+    })
+}
+
+/// Run `run` ended with `end` after `sent` messages, all confirmed.
+pub fn publish_ended(run: u64, sent: u64, end: PublishEnd) -> Input {
+    Input::Publish(PublishInput::Finished {
+        run,
+        summary: publish_summary(sent, sent, end),
+    })
+}
+
+/// An archived message on `topic`, received `sequence` seconds after [`at`].
+pub fn archived(topic: &str, sequence: i64) -> MqttMessage {
+    let received_at = at() + TimeDelta::seconds(sequence);
+    ReceivedMessage::from_publish(publish(topic, b"21.4"), received_at).with_sequence(sequence)
+}
+
+/// The answer to search `generation`: `items`, then `next`.
+pub fn page_loaded(generation: u64, items: Vec<MqttMessage>, next: Option<SearchCursor>) -> Input {
+    Input::Archive(ArchiveInput::PageLoaded {
+        generation,
+        elapsed_ms: 1,
+        result: Ok(SearchPage {
+            items,
+            next,
+            scanned: 0,
+        }),
+    })
 }
 
 /// The name of a profile.

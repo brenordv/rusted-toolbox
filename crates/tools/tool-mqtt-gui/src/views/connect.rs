@@ -7,7 +7,7 @@ use super::shell::DISCONNECT_KEY;
 use crate::app::dispatch;
 use crate::design::{PORT_FIELD_WIDTH, TOPIC_FILTER_LINES};
 use crate::form::{FieldIssues, QOS_LABELS, QOS_LEVELS};
-use crate::state::{AppState, Input, SaveStatus, SaveTo};
+use crate::state::{AppState, Input, SaveStatus, SaveTo, SheetPurpose};
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::views::connect::{
@@ -47,8 +47,10 @@ pub const SAVE_STATUS_KEY: &str = "save-status";
 /// The most lines the footer's save status caption shows.
 const SAVE_STATUS_LINES: usize = 4;
 pub const SAVE_PROFILE_KEY: &str = "save-profile";
-/// The footer's Connect, the sheet's default button.
+/// The footer's Connect, the default button of a sheet opened to connect.
 pub const CONNECT_KEY: &str = "sheet-connect";
+/// The footer's Done, the default button of a sheet opened to choose where to publish.
+pub const DONE_KEY: &str = "sheet-done";
 
 /// The Storage group with its two issues.
 const STORAGE_BLOCK: &str = "storage-group";
@@ -122,14 +124,14 @@ fn shown_issues(s: &AppState) -> FieldIssues {
 /// The connection sheet while it is open. A closed sheet builds nothing, so its password field
 /// is never mounted, focusable, or exposed to assistive technology.
 pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
-    if !s.sheet_open {
+    let Some(purpose) = s.sheet else {
         return;
-    }
+    };
     let issues = shown_issues(s);
     // The kit paints overlays in the order they are pushed, and the sheet pushes its scrim
     // after the body is built, so the picker's list goes on after the sheet.
     let mut overlays = Vec::new();
-    let body = col()
+    let mut body = col()
         .key("connect-form")
         .w_full()
         .gap(SPACE_MD)
@@ -138,14 +140,25 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         .pb(SPACE_XL)
         .child(profile::group(s, k, &mut overlays))
         .child(broker_group(s, k, &issues))
-        .child(sign_in_group(s, k, &issues))
-        .child(read_group(s, k, &issues))
-        .child(
-            col()
-                .key(STORAGE_BLOCK)
-                .w_full()
-                .child(storage_group::<AppState, FormStorage>(s, k, &STORAGE_WORDS)),
-        );
+        .child(sign_in_group(s, k, &issues));
+    let title = match purpose {
+        SheetPurpose::Connect => {
+            body = body.child(read_group(s, k, &issues));
+            "Connect to an MQTT broker"
+        }
+        SheetPurpose::PublishTarget => {
+            if issues.topics.is_some() {
+                body = body.child(hidden_topics_issue(k));
+            }
+            "Choose where to publish"
+        }
+    };
+    let body = body.child(
+        col()
+            .key(STORAGE_BLOCK)
+            .w_full()
+            .child(storage_group::<AppState, FormStorage>(s, k, &STORAGE_WORDS)),
+    );
     let scroller = col()
         .key("connect-scroll")
         .w_full()
@@ -160,12 +173,12 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         k,
         SheetFrame {
             key: "connect",
-            title: "Connect to an MQTT broker",
+            title,
             width: SHEET_WIDTH,
         },
         |s: &mut AppState, _: &mut Tx| dispatch(s, Input::CloseSheet),
         scroller,
-        footer(s, k),
+        footer(s, k, purpose),
         layer,
     );
     layer.extend(overlays);
@@ -430,7 +443,18 @@ fn read_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
         .child(qos)
 }
 
-fn footer(s: &AppState, k: &Kit) -> El {
+/// What refuses a save while the sheet does not show the topic filters that need fixing.
+fn hidden_topics_issue(k: &Kit) -> El {
+    parts::status_line(
+        k,
+        &block_key(TOPICS_KEY),
+        Tone::Danger,
+        StatusLines::Wrap,
+        "The topic filters need fixing before a save. They are in the sheet that Connect opens.",
+    )
+}
+
+fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
     let caption = match &s.save_status {
         SaveStatus::Idle => None,
         SaveStatus::Saving(SaveTo::Home(_)) => {
@@ -450,15 +474,19 @@ fn footer(s: &AppState, k: &Kit) -> El {
         .key("connect-footer")
         .gap(SPACE_SM)
         .w_full()
-        .center_y()
-        .child(
+        .center_y();
+    footer = match purpose {
+        SheetPurpose::Connect => footer.child(
             Button::new("Cancel")
                 .variant(ButtonVariant::Ghost)
                 .on_press(|s: &mut AppState| dispatch(s, Input::CloseSheet))
                 .build(k)
                 .key("cancel"),
-        )
-        .child(status);
+        ),
+        // The form keeps what was typed however the sheet closes, so there is nothing to cancel.
+        SheetPurpose::PublishTarget => footer,
+    };
+    footer = footer.child(status);
     let profile_open = match s.home() {
         ConfigHome::Profile(_) => true,
         ConfigHome::CurrentFolder(_) => false,
@@ -473,14 +501,20 @@ fn footer(s: &AppState, k: &Kit) -> El {
                 .key(SAVE_PROFILE_KEY),
         );
     }
-    footer.child(
-        Button::new("Connect")
+    footer.child(match purpose {
+        SheetPurpose::Connect => Button::new("Connect")
             .variant(ButtonVariant::Submit)
             .on_press_tx(connect_pressed)
             .build(k)
             .key(CONNECT_KEY)
             .default_button(),
-    )
+        SheetPurpose::PublishTarget => Button::new("Done")
+            .variant(ButtonVariant::Submit)
+            .on_press(|s: &mut AppState| dispatch(s, Input::CloseSheet))
+            .build(k)
+            .key(DONE_KEY)
+            .default_button(),
+    })
 }
 
 /// Connect. Starting a session closes the sheet and replaces the toolbar's Connect, which opened
@@ -521,7 +555,10 @@ fn show_first_issue(s: &AppState, tx: &mut Tx) {
     .into_iter()
     .find_map(|(issue, keys)| issue.is_some().then_some(keys));
     if let Some((control, block)) = first {
-        tx.focus(control, true);
+        let hidden = control == TOPICS_KEY && s.sheet == Some(SheetPurpose::PublishTarget);
+        if !hidden {
+            tx.focus(control, true);
+        }
         tx.scroll_into_view(block);
     }
 }

@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 /// The form's column; its laid-out height is what the whole form needs.
 pub(super) const FORM_KEY: &str = "archive-search";
 /// The viewport the form scrolls in.
-pub(super) const FORM_SCROLL_KEY: &str = "archive-search-scroll";
+pub const FORM_SCROLL_KEY: &str = "archive-search-scroll";
 /// The block under the form, with Search and Clear.
 pub(super) const ACTIONS_KEY: &str = "archive-search-actions";
 /// The hairline between a form that does not fit and the block under it.
@@ -102,16 +102,17 @@ pub fn export_sidebar<S: ArchiveHost<R>, R: ListRecord>(
             None,
         ));
     }
+    let mut viewport = popover::fit_scroll(form)
+        .key(FORM_SCROLL_KEY)
+        .scroll_margin(ISSUE_ROOM);
+    if let Some(scroll) = s.search_scroll() {
+        viewport = scroll.watch(viewport);
+    }
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(
-            popover::fit_scroll(form)
-                .key(FORM_SCROLL_KEY)
-                .scroll_margin(ISSUE_ROOM)
-                .scroll_bar(k),
-        )
+        .child(viewport.scroll_bar(k))
         .child(actions)
 }
 

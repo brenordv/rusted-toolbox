@@ -18,6 +18,8 @@
   differences of `eh-gui`.
 - New module `text` with `breakable`, moved from seal-gui with its test. It lets a long path or
   topic wrap in a tooltip.
+- New module `scroll` with `ScrollMemory`. It keeps the offset of a scroll viewport while the
+  viewport is out of the window, and puts it back.
 - `tokens`: `COLUMN_TIME` and `COLUMN_ICON` for the columns of a message list, and
   `TOOLTIP_MAX_CHARS` for the tooltip of a cut value.
 - `parts`: `column_label`, `list_text`, `list_icon`, and `list_frame`, the pieces of a list cell

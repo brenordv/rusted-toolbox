@@ -2,7 +2,8 @@
 
 `mqtt-gui` is a desktop window for MQTT 3.1.1 brokers. It connects to a broker, subscribes to
 topic filters, and lists the messages as they arrive. It stores every message in the same local
-archive that the [mqtt](../tool-mqtt/readme.md) command uses.
+archive that the [mqtt](../tool-mqtt/readme.md) command uses. It also searches and exports that
+archive, and publishes messages.
 
 ```bash
 mqtt-gui                      # opens the window
@@ -11,6 +12,17 @@ mqtt-gui --log-level debug    # writes more detail to the log file
 
 The only flags are the shared logging flags: `--log-level`, `--log-to-console`, `--log-to-file`,
 `--rotate-log-file-by-day`, and `--app-header`. You set everything else in the window.
+
+The window has three sections, and the switch in the toolbar selects one:
+
+| Section | Does |
+|---|---|
+| [Read](#reading) | Shows the messages of the connected session as they arrive. |
+| [Export](#exporting) | Searches the archive, and writes the matches to files. |
+| [Publish](#publishing) | Publishes a message to a broker, one or more times. |
+
+A section that you leave keeps its fields, its results, and its position. A session, an export, and
+a publish continue while you look at another section.
 
 ## Connecting
 
@@ -63,6 +75,8 @@ the problems since you last opened it.
 
 A broker that is not reachable is not a failure. mqtt-gui tries again until you press
 **Disconnect**. A broker that refuses the user name or the password ends the session.
+
+You cannot connect while a publish runs. **Connect** is available again when the publish ends.
 
 The window shows 140 characters of a long error. **View details** opens the full text, and
 **Copy error** copies it.
@@ -134,6 +148,119 @@ The rules apply to the messages that arrive after that. The rows in the list sta
 runs, the rules apply to the next Connect. **Clear** removes the rules. **Save profile** and **Save
 as profile…** also save the applied rules.
 
+## Exporting
+
+The Export section reads the archive of the data folder. It works with a session and without one.
+
+### Search the archive
+
+1. Fill in one or more of the fields in the sidebar.
+2. Press **Search**.
+
+| Field | Selects |
+|---|---|
+| Time | The messages that mqtt-gui received in this time, in UTC. |
+| Text | The messages whose body has one of the keywords, or matches the pattern. |
+| Topic filter | The messages whose topic matches the filter, for example `home/+/temperature`. |
+
+- The time is the time that mqtt-gui or `mqtt` received the message. It is not the time that the
+  sender published it.
+- A message must match every field that you fill in. With all fields empty, the search finds every
+  message.
+- The line above the results counts the matches that the list loaded. The list loads 250 matches at a
+  time, up to 5,000 matches or 256 MB of bodies.
+- mqtt-gui does not find the messages that arrive after the search. Press **Search** again to
+  include them.
+- **Clear** empties the fields. The results stay.
+- The inspector shows one match. It has the same buttons as the [inspector](#inspector) of the Read
+  section.
+
+### Export the matches
+
+**Export all matches** writes every match of the last search to files. This includes the matches that
+the list did not load. The export does not use a field that you changed after the search.
+
+**Options** has these settings:
+
+| Setting | Does |
+|---|---|
+| Format | Writes `txt`, `csv`, or `json` files. |
+| Include metadata | Writes the topic, the receive time, and the other details with the body. |
+| One file per month | Writes one file for each month, not one file for each message. |
+| Local time | Uses the local time, not UTC, in the names of the folders and the files. |
+| Skip already exported | Skips a message that was exported before, in any format or folder, unless its file is gone. |
+| Destination | The folder for the files. The default is `exports` in the data folder. |
+
+mqtt-gui does not save these settings in a profile. The bar at the bottom counts the exported, the
+skipped, and the failed messages. **Cancel** stops the export between two messages, so each file is
+complete. When an export fails, the bar shows the first error.
+
+A spreadsheet program can run a cell that starts with `=`, `+`, `-`, or `@` as a formula. In a
+`csv` file, the topic column and the message body can hold such text. The sender of a message
+selects both.
+
+## Publishing
+
+The Publish section publishes one message to one topic, one or more times.
+
+1. Make sure that **Destination** shows the correct broker. To change it, press **Edit…** or
+   **Set up…**, fill in the sheet, and press **Done**.
+2. Type the topic and the message body.
+3. Press **Publish**.
+
+mqtt-gui checks the fields when you press Publish, and shows each problem under its field. The focus
+moves to the first field with a problem.
+
+| Field | Holds |
+|---|---|
+| Destination | The broker. While a session runs, this is the broker of the session, and you cannot change it. |
+| Topic | The topic name. The wildcards `+` and `#` are not permitted. |
+| QoS | 0, 1, or 2. The default is 1. |
+| Retain | On: the broker keeps the message, and sends it to each new subscriber of the topic. |
+| Count | The number of times to publish the message, from 1 to 1,000,000. |
+| Pacing | Batched publishes as fast as the broker confirms. Paced publishes one message for each interval. |
+| Interval | The time from the start of one message to the start of the next, from 1 to 3,600,000 ms. |
+| Message body | The message, at most 1 MB. For a larger message, use `mqtt publish --message-file`. |
+
+- To clear the retained message of a topic, set **Retain** to on, and leave the message body empty.
+  Without Retain, mqtt-gui refuses an empty message.
+- With **Template** on, each `{{type option=value}}` placeholder gets a new value in each message.
+  **Show placeholders** lists the placeholders. The Sample shows one message, and **Regenerate**
+  makes a new sample.
+- `{{sequence}}` gives the number of the message in the publish, from 0.
+- mqtt-gui does not save the fields of the Publish section in a profile.
+- A published message does not go to the archive by itself. A session that subscribes to its topic
+  stores it.
+
+### Status of a publish
+
+The line next to the **Publish** button shows the status:
+
+| Status | Meaning |
+|---|---|
+| Ready to publish | What the button publishes, and to which topic. |
+| Some fields need fixing | The number of fields with a problem. |
+| Connecting | mqtt-gui connects to the broker. Each publish has its own connection and its own client id. |
+| Publishing | The number of messages that mqtt-gui sent, the number that the broker confirmed, and the time. |
+| Waiting for the broker | The broker confirmed nothing for 30 seconds. After 2 minutes, the publish fails. |
+| Canceling | mqtt-gui stops the publish. |
+| Published | The publish is complete. |
+| Canceled | You stopped the publish. The line shows how many messages mqtt-gui sent. |
+| The publish failed | The error. **View details** shows the full text of a long error. |
+| Can't publish now | The password of the session is gone. Refer to the next paragraph. |
+
+At QoS 0, the broker does not confirm messages, so the line shows no confirmed number.
+
+mqtt-gui removes a typed password when a session starts. If the broker of the session needs that
+password, you cannot publish until you do one of these:
+
+- Save the password to a profile before you connect.
+- Disconnect, type the password again, and publish without a session.
+
+**Cancel** stops the publish. mqtt-gui waits up to 30 seconds for the last message. That message
+can arrive at the broker or not. When you look at another section, a notification tells you how the
+publish ended.
+
 ## Profiles
 
 A profile is a saved set of settings with a name. mqtt-gui and `mqtt` use the same profiles, in
@@ -163,37 +290,45 @@ Without a profile, the data folder is `.mqtt-data` in the folder that you start 
 data folder of a profile is inside its profile folder. **Change** in the sheet selects another
 folder.
 
-mqtt-gui keeps the archive open from the first connect until it quits or uses another data folder.
+mqtt-gui opens the archive at the first connect or search. It keeps the archive open until it quits
+or uses another data folder.
 While the archive is open, `mqtt read` and `mqtt export` cannot use that data folder.
 
-The data folder cannot change while a session, a save, or an export of a message runs. The sheet
-shows the reason.
+The data folder cannot change while a session, a save, an export, or a publish runs. The sheet
+shows the reason. A change of the data folder removes the results of the Export section.
 
 ## Closing the window
 
-mqtt-gui stops the session when you close the window, and quits when the message files are
-written. When that takes more than 30 seconds, the window opens again with **Force quit**. The
-stored messages stay in the archive after a forced quit.
+When you close the window, mqtt-gui stops the session, the bulk export, and the publish. It quits
+when the message files are written, the export files are complete, and the publish ended. When that
+takes more than 30 seconds, the window opens again with **Force quit**. The stored messages stay in
+the archive after a forced quit.
+
+If the export or the publish failed, the window opens again and shows the error.
 
 ## Keys
 
 | Key | Does |
 |---|---|
-| Return in the sheet | Presses Connect. In Topic filters, it adds a line. |
-| Escape | Closes the sheet, the error details, or the open popover, and folds the notifications. In Filter rows, it clears the text. In the message list, it clears the selection. |
-| Ctrl+F (Cmd+F on macOS) | Moves the focus to Filter rows. |
+| Ctrl+1, Ctrl+2, Ctrl+3 (Cmd on macOS) | Show the Read, the Export, or the Publish section. |
+| Ctrl+Enter (Cmd+Enter on macOS) in the Publish section | Presses Publish. |
+| Return in the sheet | Presses Connect, or Done when the sheet sets the broker of a publish. In Topic filters, it adds a line. |
+| Return in the message body | Adds a line. |
+| Escape | Closes the sheet, the error details, or the open popover, and folds the notifications. In Filter rows, it clears the text. In a message list, it clears the selection. |
+| Ctrl+F (Cmd+F on macOS) | Moves the focus to Filter rows, in the Read section. |
 | Down in Filter rows | Moves the focus to the message list. |
-| Up, Down, Home, End in the message list | Move the selection. |
-| Ctrl+C (Cmd+C on macOS) in the message list | Copies the body of the selected message. |
+| Up, Down, Home, End in a message list | Move the selection. |
+| Ctrl+C (Cmd+C on macOS) in a message list | Copies the body of the selected message. |
 | Alt+T | Spreads the notifications and moves the focus to the first one. |
 
-Ctrl+F and Alt+T do nothing while the sheet or the error details are open.
+The shortcuts with Ctrl and Alt+T do nothing while the sheet or the error details are open.
 
 ## Log
 
 The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs`, at the level `info`.
 `--log-level` changes the level, and `--log-level disabled` stops the log. The log lines of
-mqtt-gui never hold a password or a message body.
+mqtt-gui never hold a password, a message body, a topic, or a search text. At the level `debug`, the
+MQTT client library also writes lines, and those lines can hold topics and topic filters.
 
 ## Demo mode (development)
 
@@ -216,9 +351,13 @@ MQTT_GUI_DEMO=flaky cargo run -p mqtt-gui --features demo --bin mqtt-gui-demo
 | `burst` | A broker that sends 10,000 messages, at most 2,000 each second, and then nothing. The window can show them at a lower rate. |
 | `seeded-read` | A connected window with a full list. The inspector shows a message with a topic of 300 characters. The list also holds a retained message and one that is not valid UTF-8. |
 | `seeded-topics` | A connected window with one message from each of 600 topics. The broker refused one topic filter. |
+| `seeded-export` | The Export section over an archive of 6,000 messages from 40 topics, after a search for `home/+/temperature`. |
+| `publish-paced` | The Publish section while it publishes 10 messages, one each second. |
+| `publish-template` | The Publish section with Template on, a sensor template, and its sample. |
 
-No session runs behind the two `seeded` scenarios. After 3 seconds, the pill shows "Not receiving
-updates".
+No session runs behind `seeded-read` and `seeded-topics`. After 3 seconds, the pill shows "Not
+receiving updates". In each scenario, a bulk export writes to `data/exports` in the temporary
+folder. The made-up broker confirms each message that you publish.
 
 Debug builds accept the agent flags of Rune, such as `--snap`, `--script`, and `--size`.
 
@@ -289,6 +428,33 @@ Profiles:
 4. Pick `home-lab`.
 5. Make sure that the password shows "Saved in local store".
 6. Make sure that a caption says that one profile cannot load.
+
+Export:
+
+1. Start the `seeded-export` scenario.
+2. Make sure that the list shows only topics that end with `temperature`.
+3. Press a message, and make sure that the inspector shows its topic.
+4. Type `home/#/x` in Topic filter.
+5. Make sure that an error shows below the field, and that you cannot press Search.
+6. Press Options, and select csv.
+7. Make sure that a caption gives a warning about formulas.
+8. Press Export all matches.
+9. Make sure that the bar shows the number of exported messages.
+
+Publish:
+
+1. Start the `publish-paced` scenario.
+2. Make sure that the count in the status line increases by 1 each second.
+3. Press Cancel.
+4. Make sure that the status line shows "Canceled" with the count.
+5. Remove the topic, and press Publish.
+6. Make sure that an error shows below Topic, and that the field has the focus.
+
+Template:
+
+1. Start the `publish-template` scenario.
+2. Press Regenerate, and make sure that the sample changes.
+3. Press Edit…, and make sure that the sheet shows Done and not Connect.
 
 ## Security notes
 

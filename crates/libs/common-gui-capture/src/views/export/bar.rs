@@ -13,7 +13,10 @@ use common_utils::string_utils::error_preview;
 use rune::{El, FileDialogOptions, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, SegmentedControl, Spinner, popover};
 
+pub(super) const BAR_KEY: &str = "bulk-bar";
+
 /// The bar, when it shows: while an export runs or after it ended, and with results to export.
+/// Its text wraps in a parent too narrow for one line.
 pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
     s: &S,
     k: &Kit,
@@ -39,7 +42,10 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
             ..
         } => vec![
             Spinner::new().build(k),
-            parts::live_numbers(k, &counts_line(counts)),
+            parts::live_numbers(k, &counts_line(counts))
+                .wrap()
+                .shrink()
+                .min_w(0.0),
             Button::new(if *cancel_requested {
                 "Canceling"
             } else {
@@ -60,13 +66,13 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
                     if outcome.cancelled {
                         line = format!("Canceled · {line}");
                     }
-                    summary = summary.child(parts::live_numbers(k, &line));
+                    summary = summary.child(parts::live_numbers(k, &line).wrap());
                     if run_failed(result)
                         && let Some(error) = &outcome.first_error
                     {
                         let preview = error_preview(error);
                         cut = preview.cut;
-                        summary = summary.child(parts::caption(k, &preview.shown));
+                        summary = summary.child(error_line(k, &preview.shown));
                         if s.logs_to_file() {
                             summary = summary
                                 .child(parts::caption(k, "Every failure is in the log file."));
@@ -76,7 +82,7 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
                 Err(error) => {
                     let preview = error_preview(&stopped_text(error));
                     cut = preview.cut;
-                    summary = summary.child(parts::caption(k, &preview.shown));
+                    summary = summary.child(error_line(k, &preview.shown));
                 }
             }
             let mut children = vec![summary];
@@ -93,7 +99,16 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
             children
         }
     };
-    Some(parts::floating_bar(k, "bulk-bar", children).max_w(720.0))
+    let bar = parts::floating_bar(k, BAR_KEY, children)
+        .max_w(720.0)
+        .shrink()
+        .min_w(0.0);
+    Some(bar)
+}
+
+/// An error as a caption that breaks inside a word too, since a file path has no spaces.
+fn error_line(k: &Kit, error: &str) -> El {
+    parts::caption(k, error).wrap_anywhere()
 }
 
 /// Opens the whole first failure of the ended export; nothing once its result is gone.

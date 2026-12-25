@@ -35,7 +35,10 @@
 - `runtime`: the `ArchiveApp` trait, `spawn_search_archive`, and `spawn_bulk_export`.
 - `views::export`: the results, the search sidebar, and the export bar. The search form scrolls when
   it does not fit, and the Search button stays in view. A field that the user types in shows with its
-  issue.
+  issue. The footer after the results, with Retry, scrolls clear of the export bar. The bar stays
+  inside the content area, and its text wraps.
+- A tool can keep the position of a list and of the search form while they are out of the window
+  (`ListHost::list_scroll`, `ArchiveHost::search_scroll`).
 - `compose`: `BodyComposer`, the body, the count, the pacing, and the template of a send form. The
   tool gives the word for the unit that it sends (`ComposeWords`).
 - `views::compose`: the count and pacing fields, the Template switch with its placeholder list, and

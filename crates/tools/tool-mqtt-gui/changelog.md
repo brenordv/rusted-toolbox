@@ -12,6 +12,13 @@
   it to a `txt`, `csv`, or `json` file.
 - The read rules select the messages that the list and the message files get. The archive stores
   every message.
+- Export section: searches the archive by receive time, text, and topic filter, with a session or
+  without one. It writes every match to `txt`, `csv`, or `json` files, with live counts and Cancel.
+- Publish section: publishes one message to a topic, from 1 to 1,000,000 times. It has QoS, Retain,
+  an interval between the messages, and templates with a sample. The status line counts the messages
+  that mqtt-gui sent and the messages that the broker confirmed.
+- The switch in the toolbar, or Ctrl+1 to Ctrl+3 (Cmd on macOS), selects the section. A section
+  that you leave keeps its fields, its results, and its position.
 - Profiles: open, save, and create the profiles that `mqtt --profile` uses. The window never reads
   a `config.json` file from the launch folder.
 - The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs` at `info` by default.

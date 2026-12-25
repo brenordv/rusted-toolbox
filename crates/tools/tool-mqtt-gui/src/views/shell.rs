@@ -1,19 +1,22 @@
-//! The window frame: the toolbar with the connection controls, the sidebar, and the content area.
+//! The window frame: the toolbar with the section switch and the connection controls, the sidebar,
+//! and the content area.
 
-use super::inspector::READ_INSPECTOR;
-use super::{details, form_broker, sections};
+use super::inspector::{EXPORT_INSPECTOR, READ_INSPECTOR};
+use super::{areas, details, form_broker, sections};
 use crate::app::dispatch;
-use crate::state::{AppState, ConnectionState, Input, LogKind, Section, Subscription, broker_line};
+use crate::state::{
+    AppState, ConnectionState, Input, ListSection, LogKind, SheetPurpose, Subscription, broker_line,
+};
 use common_gui_capture::session_log::LogLine;
 use common_gui_capture::views::display_path;
 use common_gui_capture::views::inspector::inspector_pane;
 use common_gui_capture::views::pill::{log_file_row, session_log_section};
 use common_gui_rune::notices::details_button;
-use common_gui_rune::tokens::{FRAME_INSET, SPACE_SM, TYPE_HEADLINE};
+use common_gui_rune::tokens::{FRAME_INSET, SPACE_LG, SPACE_SM, TYPE_HEADLINE};
 use common_gui_rune::{Surface, icons, parts, surface};
 use common_utils::string_utils::{display_line, error_preview};
 use rune::{Color, Cx, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover, SplitView, Toolbar};
+use rune_kit::{Button, ButtonVariant, Kit, PaneState, Placement, Popover, SplitView, Toolbar};
 
 /// The key of the kit split view's root, the element that fills the window.
 const SHELL_KEY: &str = "shell";
@@ -21,6 +24,8 @@ const SHELL_KEY: &str = "shell";
 pub const PILL_KEY: &str = "pill";
 /// The connection popover's scroll viewport.
 pub const PILL_SCROLL_KEY: &str = "pill-popover-scroll";
+/// The toolbar's Connect.
+pub const CONNECT_TOOLBAR_KEY: &str = "connect";
 /// The toolbar's Disconnect.
 pub const DISCONNECT_KEY: &str = "disconnect";
 
@@ -31,44 +36,66 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
         .pr(cx.chrome_insets().trailing)
         .child(pill(s, k, layer))
         .child(connection_button(s, k));
-    let toolbar = Toolbar::new()
-        .leading(
+    // The section switch sits in the leading slot: the kit pins a centre slot across the whole
+    // band, where the connection pill would draw over it.
+    let leading = row()
+        .gap(SPACE_LG)
+        .center_y()
+        .child(
             text(super::OS_TITLE)
                 .font(TYPE_HEADLINE)
                 .color(k.c.text_base),
         )
-        .trailing(trailing);
+        .child(areas::section_switch(s, k));
+    let toolbar = Toolbar::new().leading(leading).trailing(trailing);
     let main = col()
         .key("content")
         .w_full()
         .h_full()
         .min_h(0.0)
         .fill(surface(k, Surface::Content))
-        .child(sections::content(s, k, dark, layer));
+        .on_key(areas::area_keys)
+        .child(sections::content(s, cx, k, dark, layer));
 
-    let (mut sidebar, mut inspector) = (s.sidebar, s.read.inspector.pane);
-    if let Some(window) = cx.layout_with(SHELL_KEY, |rect| rect[2].floor()) {
-        let fit = s.pane_fit(window);
-        sidebar.set_width(fit.sidebar);
-        if let Some(width) = fit.inspector {
-            inspector.set_width(width);
+    let fit = cx
+        .layout_with(SHELL_KEY, |rect| rect[2].floor())
+        .map(|window| s.pane_fit(window));
+    let shown = |pane: &PaneState, width: Option<f32>| {
+        let mut pane = *pane;
+        if let Some(width) = width {
+            pane.set_width(width);
         }
-    }
-    let rules = sections::sidebar(s, k, layer);
-    // The panes' handlers cannot read the view's layout, so they read the copy the layout report
-    // leaves in the state; the view reads the layout itself, so the panes fit in the frame a
-    // resize lands in.
-    SplitView::new(main)
-        .sidebar(&sidebar, AppState::held_pane, rules)
-        .inspector(
-            &inspector,
-            AppState::held_inspector,
-            inspector_pane(s, k, Section::Read, &READ_INSPECTOR),
+        pane
+    };
+    let sidebar = sections::sidebar(s, cx, k, layer).on_key(areas::area_keys);
+    let split = SplitView::new(main)
+        .sidebar(
+            &shown(&s.sidebar, fit.map(|fit| fit.sidebar)),
+            AppState::held_pane,
+            sidebar,
         )
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
         .frame_inset(FRAME_INSET)
-        .reduced_motion(cx.is_reduced_motion())
+        .reduced_motion(cx.is_reduced_motion());
+    let inspector = fit.and_then(|fit| fit.inspector);
+    let split = match s.section.list() {
+        Some(ListSection::Read) => split.inspector(
+            &shown(&s.read.inspector.pane, inspector),
+            AppState::held_inspector,
+            inspector_pane(s, k, ListSection::Read, &READ_INSPECTOR).on_key(areas::area_keys),
+        ),
+        Some(ListSection::Export) => split.inspector(
+            &shown(&s.archive.inspector.pane, inspector),
+            AppState::held_export_inspector,
+            inspector_pane(s, k, ListSection::Export, &EXPORT_INSPECTOR).on_key(areas::area_keys),
+        ),
+        None => split,
+    };
+    // The panes' handlers cannot read the view's layout, so they read the copy the layout report
+    // leaves in the state; the view reads the layout itself, so the panes fit in the frame a
+    // resize lands in.
+    split
         .build(k)
         .on_layout_tx(|s: &mut AppState, rect: [f32; 4], tx: &mut Tx| {
             s.window_width = Some(rect[2].floor());
@@ -201,16 +228,26 @@ fn log_label(line: &LogLine<LogKind>) -> String {
     format!("{} · {what}", line.at.format("%H:%M:%S UTC"))
 }
 
-/// Connect opens the sheet; Disconnect stops the session; nothing is pressable while finishing,
-/// which the pill beside it says.
+/// Connect opens the sheet, except while a publish runs, which the line under the toolbar says;
+/// Disconnect stops the session; nothing is pressable while finishing, which the pill beside it
+/// says.
 fn connection_button(s: &AppState, k: &Kit) -> El {
     match &s.connection {
-        ConnectionState::Disconnected | ConnectionState::Failed(_) => Button::new("Connect")
-            .variant(ButtonVariant::Neutral)
-            .icon(&icons::CONNECT)
-            .on_press(|s: &mut AppState| dispatch(s, Input::OpenSheet))
-            .build(k)
-            .key("connect"),
+        ConnectionState::Disconnected | ConnectionState::Failed(_) => {
+            let publishing = s.publish.run.is_running();
+            let connect = Button::new("Connect")
+                .variant(ButtonVariant::Neutral)
+                .icon(&icons::CONNECT)
+                .disabled(publishing)
+                .on_press(|s: &mut AppState| dispatch(s, Input::OpenSheet(SheetPurpose::Connect)))
+                .build(k)
+                .key(CONNECT_TOOLBAR_KEY);
+            if publishing {
+                connect.description(sections::PUBLISH_RUNNING)
+            } else {
+                connect
+            }
+        }
         ConnectionState::Connecting { .. } | ConnectionState::Connected { .. } => {
             Button::new("Disconnect")
                 .variant(ButtonVariant::Ghost)

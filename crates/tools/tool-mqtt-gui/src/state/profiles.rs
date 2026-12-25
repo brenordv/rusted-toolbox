@@ -132,6 +132,7 @@ impl AppState {
         let export = &config.storage.export;
         self.read
             .reseed(&config.read.filters, export.format, export.include_metadata);
+        self.archive.reseed(export);
         self.profiles.apply_home(change);
         self.save_status = SaveStatus::Idle;
         match &self.connection {
@@ -153,7 +154,7 @@ impl AppState {
     /// Shows `note` under the picker while the sheet is open; with the sheet closed nothing
     /// would show it, so it toasts instead.
     pub(super) fn set_profile_note(&mut self, note: ProfileNote) {
-        if self.sheet_open {
+        if self.sheet.is_some() {
             self.profiles.set_note(Some(note));
             return;
         }

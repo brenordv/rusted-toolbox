@@ -49,6 +49,11 @@ fn run(scenario: Scenario) -> anyhow::Result<()> {
             .context("Failed to seed the demo profiles")?;
     }
     let slot = Arc::new(new_slot(demo::data_paths(root.path())));
+    if scenario.seeds_archive() {
+        runtime
+            .block_on(demo::seed_archive(&slot, root.path()))
+            .context("Failed to fill the demo archive")?;
+    }
     let rt = runtime.handle().clone();
     let path = root.path().to_path_buf();
 

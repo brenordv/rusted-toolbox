@@ -1,6 +1,7 @@
 //! What mqtt-gui writes to its log: the start line, one session's start and end lines, the lines
-//! of a session's failures, and the two lines of a close that waits past its bound. This is the
-//! only test in its binary, so a global subscriber sees every event.
+//! of a publish that completes, dies, or is cancelled, the lines of a session's failures, and the
+//! two lines of a close that waits past its bound. This is the only test in its binary, so a
+//! global subscriber sees every event.
 
 use chrono::{TimeDelta, Utc};
 use common_capture_store::export::ExportOutcome;
@@ -10,8 +11,11 @@ use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use mqtt_core::connection::Qos;
 use mqtt_core::link::scripted::{ScriptedLink, Step};
 use mqtt_core::link::{IncomingPublish, LinkEvent};
+use mqtt_core::publisher::{PublishEnd, PublishSummary, publish_with};
 use mqtt_core::session::{Session, SessionEnd, SessionEvent, SessionSummary};
 use mqtt_gui::log_start;
+use mqtt_gui::publish::{PublishInput, PublishRequest};
+use mqtt_gui::services::publishing::{PublishWork, spawn_run};
 use mqtt_gui::services::{log_done, session_parts, start_session};
 use mqtt_gui::state::{AppState, Effect, EngineDone, Input, UiDelivery};
 use mqtt_gui::tasks::new_slot;
@@ -24,6 +28,7 @@ use tokio::sync::{mpsc, oneshot};
 
 const PASSWORD: &str = "marker-password";
 const BODY: &str = "marker-body";
+const TOPIC: &str = "marker/topic";
 
 #[derive(Clone, Default)]
 struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
@@ -143,8 +148,55 @@ async fn run_a_session(state: &mut AppState) {
     }
 }
 
+/// Presses Publish in `state` and returns what the services were asked to publish.
+fn press_publish(state: &mut AppState) -> PublishRequest {
+    let pressed = state.apply(Input::Publish(PublishInput::PublishPressed));
+    let Ok([Effect::Publish(request)]) = <[Effect; 1]>::try_from(pressed.effects) else {
+        panic!("Publish did not start a run");
+    };
+    request
+}
+
+/// Runs `request` with `work` until it ends, applies every answer to `state`, and returns the
+/// last one.
+async fn run_a_publish<F>(
+    state: &mut AppState,
+    request: PublishRequest,
+    work: impl FnOnce(PublishWork) -> F,
+) -> PublishEnd
+where
+    F: Future<Output = anyhow::Result<PublishSummary>> + Send + 'static,
+{
+    let (posted, mut inputs) = mpsc::unbounded_channel();
+    let post = move |input| posted.send(input).unwrap();
+    spawn_run(&Handle::current(), request, post, work);
+    while let Some(input) = inputs.recv().await {
+        let ended = match &input {
+            PublishInput::Finished { summary, .. } => Some(summary.end.clone()),
+            _ => None,
+        };
+        state.apply(Input::Publish(input));
+        if let Some(end) = ended {
+            return end;
+        }
+    }
+    panic!("the run never ended");
+}
+
+/// A broker that takes one message at QoS 1 and confirms it.
+fn confirming_link() -> ScriptedLink {
+    ScriptedLink::new([
+        Step::Event(LinkEvent::ConnAck {
+            session_present: false,
+        }),
+        Step::Event(LinkEvent::PublishWritten),
+        Step::Event(LinkEvent::PubAck),
+        Step::Pending,
+    ])
+}
+
 #[test]
-fn the_log_tells_the_start_a_session_its_failures_and_a_close_that_waits() {
+fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_waits() {
     let logs = SharedBuffer::default();
     let writer = logs.clone();
     tracing::subscriber::set_global_default(
@@ -201,6 +253,61 @@ fn the_log_tells_the_start_a_session_its_failures_and_a_close_that_waits() {
     );
     for secret in [PASSWORD, BODY] {
         assert!(!session.contains(secret), "{secret} in:\n{session}");
+    }
+
+    // A publish, from the press to its end.
+    state.form.password_edit_mut().replace_text(PASSWORD);
+    let composer = &mut state.publish.composer;
+    composer.topic.replace_text(TOPIC);
+    composer.common.body.replace_text(BODY);
+    let request = press_publish(&mut state);
+    let end = paused.block_on(run_a_publish(&mut state, request, |work| async move {
+        let link = confirming_link();
+        Ok(publish_with(link, &work.plan, &work.cancel, |_| {}).await)
+    }));
+    let published = logs.take();
+    assert_eq!(end, PublishEnd::Completed);
+    assert_holds(
+        line_with(&published, "publish starting"),
+        &["run=1", "count=1", "qos=1"],
+    );
+    assert_holds(
+        line_with(&published, "Publish run starting"),
+        &["requested=1", "retain=false", "template=false"],
+    );
+    assert_holds(
+        line_with(&published, "Publish run ended"),
+        &["sent=1", "confirmed=1", "end=\"completed\""],
+    );
+
+    // A publish whose worker dies, and one that is cancelled.
+    let request = press_publish(&mut state);
+    let end = paused.block_on(run_a_publish(&mut state, request, |work| async move {
+        panic!("a bug quotes {BODY} and {:?}", work.plan)
+    }));
+    let died = logs.take();
+    assert!(matches!(end, PublishEnd::Failed(_)));
+    assert_holds(
+        line_with(&died, "the publish worker stopped unexpectedly"),
+        &["WARN", "run=2", "panicked=true"],
+    );
+    let request = press_publish(&mut state);
+    state.apply(Input::Publish(PublishInput::CancelPressed));
+    let end = paused.block_on(run_a_publish(&mut state, request, |work| async move {
+        let link = ScriptedLink::new([Step::Pending]);
+        Ok(publish_with(link, &work.plan, &work.cancel, |_| {}).await)
+    }));
+    let cancelled = logs.take();
+    assert_eq!(end, PublishEnd::Cancelled);
+    assert_holds(
+        line_with(&cancelled, "publish cancel requested"),
+        &["run=3", "reason="],
+    );
+    line_with(&cancelled, "Publish run ended");
+    for written in [&published, &died, &cancelled] {
+        for private in [TOPIC, BODY, PASSWORD] {
+            assert!(!written.contains(private), "{private} in:\n{written}");
+        }
     }
 
     // The ends the session itself does not log.

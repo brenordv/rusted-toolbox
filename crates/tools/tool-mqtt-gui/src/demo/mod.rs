@@ -6,22 +6,30 @@ pub mod broker;
 pub mod profiles;
 mod seed;
 
+pub use seed::seed_archive;
+
+use crate::app::dispatch;
+use crate::archive::{ArchiveInput, BulkRequest, PageRequest};
+use crate::publish::{PublishInput, PublishRequest};
 use crate::read::{ExportOneRequest, RebuildRequest};
+use crate::services::publishing::PublishWork;
 use crate::services::{
     ConnectRequest, CreateRequest, ProdServices, SaveRequest, Services, listed_profiles,
 };
-use crate::state::{AppState, Effect, EngineDone, EngineSession, Input};
+use crate::state::{AppState, Effect, EngineDone, EngineSession, Input, Section, SheetPurpose};
 use crate::tasks::StoreSlot;
 use crate::views::details;
 use broker::{DemoBroker, Outage, Pace};
 use chrono::Utc;
 use common_capture::filters::CaptureFilters;
 use common_capture::stats::StatsTracker;
-use common_capture_store::export::ExportOutcome;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::compose::PacingChoice;
 use mqtt_core::config::MqttConfig;
+use mqtt_core::publisher::publish_with;
 use mqtt_core::session::{Session, SessionEnd, SessionSummary};
 use rune::AppHandle;
 use std::path::{Component, Path, PathBuf};
@@ -33,6 +41,13 @@ use tracing::debug;
 pub const SCENARIO_VARIABLE: &str = "MQTT_GUI_DEMO";
 /// How long the error of `error-details` is, in characters.
 const LONG_ERROR_CHARS: usize = 2_000;
+/// The topic filter `seeded-export` searches with.
+const SEARCHED_TOPICS: &str = "home/+/temperature";
+/// Bulk exports go here inside the demo's data folder, whatever folder was picked.
+const DEMO_EXPORTS: &str = "exports";
+/// A reading whose number, value, and time are fresh in every message.
+const SENSOR_TEMPLATE: &str = "{\n  \"reading\": {{sequence}},\n  \"celsius\": \
+                               {{random.integer min=18 max=26}},\n  \"at\": \"{{utc-now}}\"\n}";
 
 /// What the demo shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,10 +66,17 @@ pub enum Scenario {
     SeededRead,
     /// Connected over 600 topics, with one topic filter the broker refused.
     SeededTopics,
+    /// The Export section over an archive of 6,000 messages from 40 topics, searched for the
+    /// temperatures of every room.
+    SeededExport,
+    /// The Publish section publishing 10 messages one a second.
+    PublishPaced,
+    /// The Publish section with Template on: a sensor template, idle, with its sample.
+    PublishTemplate,
 }
 
 impl Scenario {
-    const NAMES: [(&'static str, Scenario); 7] = [
+    const NAMES: [(&'static str, Scenario); 10] = [
         ("live", Self::Live),
         ("flaky", Self::Flaky),
         ("error-details", Self::ErrorDetails),
@@ -62,6 +84,9 @@ impl Scenario {
         ("burst", Self::Burst),
         ("seeded-read", Self::SeededRead),
         ("seeded-topics", Self::SeededTopics),
+        ("seeded-export", Self::SeededExport),
+        ("publish-paced", Self::PublishPaced),
+        ("publish-template", Self::PublishTemplate),
     ];
 
     /// The scenario named `name`.
@@ -103,11 +128,30 @@ impl Scenario {
             | Self::ErrorDetails
             | Self::Burst
             | Self::SeededRead
-            | Self::SeededTopics => false,
+            | Self::SeededTopics
+            | Self::SeededExport
+            | Self::PublishPaced
+            | Self::PublishTemplate => false,
         }
     }
 
-    /// Whether the broker of a session drops its connection.
+    /// Whether the demo's archive is filled before the window opens.
+    pub fn seeds_archive(self) -> bool {
+        match self {
+            Self::SeededExport => true,
+            Self::Live
+            | Self::Flaky
+            | Self::ErrorDetails
+            | Self::Profiles
+            | Self::Burst
+            | Self::SeededRead
+            | Self::SeededTopics
+            | Self::PublishPaced
+            | Self::PublishTemplate => false,
+        }
+    }
+
+    /// Whether the broker of a session or a publish drops its connection.
     fn outage(self) -> Outage {
         match self {
             Self::Flaky => Outage::Once,
@@ -116,7 +160,10 @@ impl Scenario {
             | Self::Profiles
             | Self::Burst
             | Self::SeededRead
-            | Self::SeededTopics => Outage::Never,
+            | Self::SeededTopics
+            | Self::SeededExport
+            | Self::PublishPaced
+            | Self::PublishTemplate => Outage::Never,
         }
     }
 
@@ -129,7 +176,10 @@ impl Scenario {
             | Self::ErrorDetails
             | Self::Profiles
             | Self::SeededRead
-            | Self::SeededTopics => Pace::Steady,
+            | Self::SeededTopics
+            | Self::SeededExport
+            | Self::PublishPaced
+            | Self::PublishTemplate => Pace::Steady,
         }
     }
 }
@@ -155,8 +205,36 @@ pub fn initial_state(
         Scenario::Profiles => open_listed(&mut state, rt),
         Scenario::SeededRead => seed::read(&mut state, rt),
         Scenario::SeededTopics => seed::topics(&mut state, rt),
+        Scenario::SeededExport => {
+            state.section = Section::Export;
+            state.topic_search.replace_text(SEARCHED_TOPICS);
+            dispatch(&mut state, Input::Archive(ArchiveInput::SearchPressed));
+        }
+        Scenario::PublishPaced => {
+            compose_reading(&mut state, "10");
+            state.publish.composer.common.pacing = PacingChoice::Paced;
+            dispatch(&mut state, Input::Publish(PublishInput::PublishPressed));
+        }
+        Scenario::PublishTemplate => {
+            compose_reading(&mut state, "100");
+            let composer = &mut state.publish.composer.common;
+            composer.body.replace_text(SENSOR_TEMPLATE);
+            composer.set_template(true);
+        }
     }
     state
+}
+
+/// The Publish section with a sensor's reading as the body, to publish `count` times.
+fn compose_reading(state: &mut AppState, count: &str) {
+    state.section = Section::Publish;
+    let composer = &mut state.publish.composer;
+    composer.topic.replace_text("home/office/temperature");
+    composer
+        .common
+        .body
+        .replace_text("{\n  \"sensor\": \"office-1\",\n  \"celsius\": 21.4\n}");
+    composer.common.count.replace_text(count);
 }
 
 /// A session that ended before any CONNACK with a long error, and its details open. The connect
@@ -194,7 +272,7 @@ fn long_error() -> String {
 
 /// Opens the sheet and answers its listing on the spot, so the first frame shows the picker.
 fn open_listed(state: &mut AppState, rt: &Handle) {
-    for effect in state.apply(Input::OpenSheet).effects {
+    for effect in state.apply(Input::OpenSheet(SheetPurpose::Connect)).effects {
         if let Effect::ListProfiles { request, workspace } = effect {
             state.apply(rt.block_on(listed_profiles(request, workspace)));
         }
@@ -256,6 +334,31 @@ impl Services for DemoServices {
         });
     }
 
+    fn search_archive(&self, request: PageRequest) {
+        self.app.search_archive(PageRequest {
+            paths: confined(&self.root, request.paths),
+            ..request
+        });
+    }
+
+    fn bulk_export(&self, request: BulkRequest) {
+        self.app.bulk_export(confined_bulk(&self.root, request));
+    }
+
+    /// Publishes to the made-up broker, which confirms every message.
+    fn publish(&self, request: PublishRequest) {
+        let broker = DemoBroker::new(self.scenario.outage());
+        self.app.publish_over(request, |work| async move {
+            let PublishWork {
+                plan,
+                cancel,
+                latest,
+                ..
+            } = work;
+            Ok(publish_with(broker, &plan, &cancel, |progress| latest.set(progress)).await)
+        });
+    }
+
     fn save_config(&self, request: SaveRequest) {
         self.app.save_config(SaveRequest {
             paths: confined(&self.root, request.paths),
@@ -303,6 +406,21 @@ fn confined(root: &Path, paths: DataPaths) -> DataPaths {
     }
     debug!("the demo keeps its data in its own folder");
     data_paths(root)
+}
+
+/// `request` reading the demo's archive and writing into [`DEMO_EXPORTS`]: a picked folder could
+/// be anywhere.
+fn confined_bulk(root: &Path, request: BulkRequest) -> BulkRequest {
+    let paths = confined(root, request.paths);
+    let options = ExportOptions {
+        export_folder: paths.export_dir(DEMO_EXPORTS),
+        ..request.options
+    };
+    BulkRequest {
+        paths,
+        options,
+        ..request
+    }
 }
 
 /// `request` with its data under `root` and its message files in the default folder there: a

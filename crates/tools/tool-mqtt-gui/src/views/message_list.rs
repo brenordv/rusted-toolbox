@@ -1,9 +1,12 @@
-//! The message list: mqtt's columns over the Read section's rows, which follow the tail.
+//! The message lists: mqtt's columns over the rows of a live session, which follow the tail, and
+//! over the rows of an archive search, which do not.
 
-use crate::app::dispatch;
+use crate::app::{dispatch, run_effects};
+use crate::archive::ArchiveInput;
 use crate::design::{COLUMN_QOS, LABEL_TEXT_CUT, TOPIC_END, TOPIC_MIN};
 use crate::read::ReadInput;
-use crate::state::{AppState, Input, Section};
+use crate::state::{AppState, Input, ListSection};
+use crate::topic_text::two_ends;
 use common_gui_capture::inspector::{FeedbackKind, InspectorInput, InspectorState};
 use common_gui_capture::list::{RowSource, RowSummary, Step, TailState};
 use common_gui_capture::views::list::{
@@ -11,6 +14,7 @@ use common_gui_capture::views::list::{
     time_column, time_text,
 };
 use common_gui_rune::icons;
+use common_gui_rune::scroll::ScrollMemory;
 use common_gui_rune::tokens::{COLUMN_ICON, COLUMN_SIZE};
 use common_utils::string_utils::display_line;
 use mqtt_core::models::MqttMessage;
@@ -67,16 +71,21 @@ pub static READ_LIST: ListSpec<MqttMessage> = ListSpec {
     row_label,
 };
 
+/// The Export section's results. Each page loads as the rows before it scroll by, so a list that
+/// followed its tail would ask for page after page.
+pub static EXPORT_LIST: ListSpec<MqttMessage> = ListSpec {
+    columns: &COLUMNS,
+    rows_key: "archive-rows",
+    scroll_key: "archive-list",
+    focus_key: "archive-message-list",
+    follow_tail: false,
+    row_label,
+};
+
 /// `topic` on one line, for a text whose middle the layout cuts. The layout measures every
 /// character it gets, so a topic of more than two [`TOPIC_END`]s gives its two ends only.
 pub fn topic_line(topic: &str) -> String {
-    let length = topic.chars().count();
-    if length <= 2 * TOPIC_END {
-        return display_line(topic.chars());
-    }
-    let start = topic.chars().take(TOPIC_END);
-    let end = topic.chars().skip(length - TOPIC_END);
-    display_line(start.chain(std::iter::once('…')).chain(end))
+    two_ends(topic, TOPIC_END, TOPIC_END)
 }
 
 /// The start of `topic` as an accessible label says it.
@@ -97,23 +106,26 @@ fn row_label(summary: &RowSummary<MqttMessage>) -> String {
 }
 
 impl ListHost<MqttMessage> for AppState {
-    type Section = Section;
+    type Section = ListSection;
 
-    fn rows(&self, section: Section) -> &dyn RowSource<MqttMessage> {
+    fn rows(&self, section: ListSection) -> &dyn RowSource<MqttMessage> {
         match section {
-            Section::Read => &self.read.list,
+            ListSection::Read => &self.read.list,
+            ListSection::Export => &self.archive,
         }
     }
 
-    fn inspector(&self, section: Section) -> &InspectorState<MqttMessage> {
+    fn inspector(&self, section: ListSection) -> &InspectorState<MqttMessage> {
         match section {
-            Section::Read => &self.read.inspector,
+            ListSection::Read => &self.read.inspector,
+            ListSection::Export => &self.archive.inspector,
         }
     }
 
-    fn tail(&self, section: Section) -> Option<&TailState> {
+    fn tail(&self, section: ListSection) -> Option<&TailState> {
         match section {
-            Section::Read => Some(self.read.list.tail()),
+            ListSection::Read => Some(self.read.list.tail()),
+            ListSection::Export => None,
         }
     }
 
@@ -121,34 +133,49 @@ impl ListHost<MqttMessage> for AppState {
         self.theme.kit(dark)
     }
 
-    fn select(&mut self, section: Section, row_key: String) {
-        match section {
-            Section::Read => dispatch(self, Input::Read(ReadInput::Select(row_key))),
-        }
+    fn select(&mut self, section: ListSection, row_key: String) {
+        let input = match section {
+            ListSection::Read => Input::Read(ReadInput::Select(row_key)),
+            ListSection::Export => Input::Archive(ArchiveInput::Select(row_key)),
+        };
+        dispatch(self, input);
     }
 
-    fn step(&mut self, section: Section, step: Step) {
-        match section {
-            Section::Read => dispatch(self, Input::Read(ReadInput::Move(step))),
-        }
+    fn step(&mut self, section: ListSection, step: Step) {
+        let input = match section {
+            ListSection::Read => Input::Read(ReadInput::Move(step)),
+            ListSection::Export => Input::Archive(ArchiveInput::Move(step)),
+        };
+        dispatch(self, input);
     }
 
-    fn clear_selection(&mut self, section: Section) {
-        match section {
-            Section::Read => dispatch(self, Input::Read(ReadInput::ClearSelection)),
-        }
+    fn clear_selection(&mut self, section: ListSection) {
+        let input = match section {
+            ListSection::Read => Input::Read(ReadInput::ClearSelection),
+            ListSection::Export => Input::Archive(ArchiveInput::ClearSelection),
+        };
+        dispatch(self, input);
     }
 
-    fn visible_rows(&mut self, section: Section, end: usize) -> bool {
+    fn list_scroll(&self, section: ListSection) -> Option<&ScrollMemory> {
+        Some(self.scroll.list(section))
+    }
+
+    fn visible_rows(&mut self, section: ListSection, end: usize) -> bool {
         match section {
-            Section::Read => {
+            ListSection::Read => {
                 let count = self.read.list.len();
                 self.read.list.visible_rows(end, count)
+            }
+            ListSection::Export => {
+                let outcome = self.apply(Input::Archive(ArchiveInput::VisibleRows { end }));
+                run_effects(self, outcome.effects);
+                outcome.changed
             }
         }
     }
 
-    fn copied(&mut self, section: Section, kind: FeedbackKind) {
+    fn copied(&mut self, section: ListSection, kind: FeedbackKind) {
         let now = chrono::Utc::now();
         dispatch(
             self,

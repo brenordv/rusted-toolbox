@@ -70,16 +70,16 @@ fn a_first_launch_shows_the_defaults_with_no_profile_and_nothing_running() {
     assert_eq!(s.form.host.text, "localhost");
     assert_eq!(s.profile_label(), "No profile");
     assert!(matches!(s.connection, ConnectionState::Disconnected));
-    assert!(!s.sheet_open && !s.show_issues && s.running_jobs().is_empty());
+    assert!(s.sheet.is_none() && !s.show_issues && s.running_jobs().is_empty());
 }
 
 #[test]
 fn opening_the_sheet_lists_the_profiles() {
     let mut s = home_open();
 
-    let out = s.apply(Input::OpenSheet);
+    let out = s.apply(Input::OpenSheet(SheetPurpose::Connect));
 
-    assert!(s.sheet_open);
+    assert!(s.sheet.is_some());
     assert!(matches!(
         out.effects.as_slice(),
         [Effect::ListProfiles { .. }]
@@ -95,9 +95,9 @@ fn opening_the_sheet_after_a_failure_or_with_no_workspace_lists_nothing() {
         result: Err("no archive".to_owned()),
     });
 
-    let out = s.apply(Input::OpenSheet);
+    let out = s.apply(Input::OpenSheet(SheetPurpose::Connect));
 
-    assert!(s.sheet_open && out.effects.is_empty());
+    assert!(s.sheet.is_some() && out.effects.is_empty());
     assert!(matches!(s.connection, ConnectionState::Failed(_)));
 }
 
@@ -107,16 +107,16 @@ fn opening_the_sheet_after_a_failure_or_with_no_workspace_lists_nothing() {
 #[case::connected(connected())]
 #[case::stopping(stopping())]
 fn the_sheet_stays_closed_while_a_session_is_active(#[case] mut s: AppState) {
-    let out = s.apply(Input::OpenSheet);
+    let out = s.apply(Input::OpenSheet(SheetPurpose::Connect));
 
-    assert!(!s.sheet_open);
+    assert!(s.sheet.is_none());
     assert!(!out.changed && out.effects.is_empty());
 }
 
 #[test]
 fn closing_the_sheet_keeps_the_form_and_hides_the_typed_password() {
     let mut s = state();
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.profile_picker_open = true;
     s.form.host.replace_text("broker.example");
     let password = s.form.password_edit_mut();
@@ -125,7 +125,7 @@ fn closing_the_sheet_keeps_the_form_and_hides_the_typed_password() {
 
     s.apply(Input::CloseSheet);
 
-    assert!(!s.sheet_open && !s.profile_picker_open);
+    assert!(s.sheet.is_none() && !s.profile_picker_open);
     assert_eq!(s.form.host.text, "broker.example");
     assert!(s.form.password_is_typed());
     assert!(!s.form.password_edit().is_revealed());
