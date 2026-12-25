@@ -203,8 +203,10 @@ each `ArchiveInput` to `apply`, and run the effects that it returns:
 - Call `folder_changed` when the data folder changes. It removes the results.
 
 `export_sidebar` shows the form over the Search and Clear buttons. When the form does not fit, it
-scrolls under a line, and the buttons stay in view. A tool can add one field to the form (`extra`).
-Set `extra_ok` to `false` while that field has an issue. Refuse `SearchPressed` in the same state.
+scrolls under a line, and the buttons stay in view. When the user types in a field or goes to it
+with Tab, the form also shows an issue of four lines or less under the field. A tool can add one
+field to the form (`extra`). Set `extra_ok` to `false` while that field has an issue. Refuse
+`SearchPressed` in the same state.
 
 ## The composer
 

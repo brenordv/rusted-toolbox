@@ -1,8 +1,9 @@
 use super::*;
+use crate::views::test_support::press_labeled;
 use common_gui_rune::Ds;
 use common_gui_rune::keys::is_chord;
 use common_gui_rune::test_harness::{
-    command, deliver, focus_is_inside, has_key, has_text, press, press_key, runtime_at,
+    command, deliver, focus_is_inside, has_key, has_text, press, press_key, runtime_at, settle,
 };
 use rstest::rstest;
 use rune::{Cx, Key, Runtime};
@@ -35,6 +36,9 @@ const PACING_KEYS: PacingKeys = PacingKeys {
     paced: "t-paced",
     interval: "t-interval",
 };
+/// The Pacing select's button and its open list.
+const PACING_TRIGGER: &str = "t-pacing-trigger";
+const PACING_LIST: &str = "t-pacing-content";
 
 /// An app that is one composer's fields, counting the presses of its own shortcut.
 struct Host {
@@ -152,6 +156,64 @@ fn the_interval_and_its_note_show_only_while_paced(
     assert!(!batched);
     assert!(has_key(&rt, PACING_KEYS.paced) && has_key(&rt, PACING_KEYS.interval));
     assert!(has_text(&rt, note));
+}
+
+#[test]
+fn a_picked_pacing_shows_its_field_and_closes_the_list() {
+    let mut rt = showing(&MESSAGE_WORDS, |_| {});
+    press(&mut rt, PACING_TRIGGER);
+    let open = has_key(&rt, PACING_LIST);
+
+    press_labeled(&mut rt, "option", PacingChoice::Paced.label());
+
+    assert!(open);
+    assert!(has_key(&rt, PACING_KEYS.interval));
+    assert!(!has_key(&rt, PACING_LIST));
+}
+
+fn press_escape(rt: &mut Runtime<Host>) {
+    press_key(rt, Key::Escape);
+}
+
+fn press_the_far_corner(rt: &mut Runtime<Host>) {
+    rt.pointer_down(SIZE.0 - 1.0, SIZE.1 - 1.0);
+    rt.pointer_up(SIZE.0 - 1.0, SIZE.1 - 1.0);
+    settle(rt);
+}
+
+fn press_close(rt: &mut Runtime<Host>) {
+    press_labeled(rt, "button", "Close");
+}
+
+#[rstest]
+#[case::the_pacing_list_by_escape(PACING_TRIGGER, PACING_LIST, press_escape)]
+#[case::the_pacing_list_by_a_press_outside(PACING_TRIGGER, PACING_LIST, press_the_far_corner)]
+#[case::the_placeholders_by_their_button(
+    TEMPLATE_KEYS.placeholders,
+    TEMPLATE_KEYS.list,
+    press_close
+)]
+#[case::the_placeholders_by_a_press_outside(
+    TEMPLATE_KEYS.placeholders,
+    TEMPLATE_KEYS.list,
+    press_the_far_corner
+)]
+fn an_open_list_closes_and_changes_nothing(
+    #[case] trigger: &str,
+    #[case] list: &str,
+    #[case] close: fn(&mut Runtime<Host>),
+) {
+    let mut rt = showing(&MESSAGE_WORDS, |composer| {
+        composer.set_template(true);
+    });
+    press(&mut rt, trigger);
+    let open = has_key(&rt, list);
+
+    close(&mut rt);
+
+    assert!(open);
+    assert!(!has_key(&rt, list));
+    assert!(has_key(&rt, TEMPLATE_KEYS.area) && !has_key(&rt, PACING_KEYS.interval));
 }
 
 /// Whether `text` is in the element keyed `key`.

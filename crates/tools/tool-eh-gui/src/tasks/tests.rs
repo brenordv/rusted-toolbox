@@ -233,25 +233,48 @@ async fn a_search_returns_the_messages_that_pass_the_apps_condition() {
     assert_eq!(found, [1, 3]);
 }
 
-#[tokio::test]
-async fn an_export_writes_the_messages_that_pass_the_apps_condition() {
-    let f = folders();
-    let archive = archive_of_three(&f.a).await;
-    let options = ExportOptions {
+/// Options that write one text file per message into `folder`.
+fn into_folder(folder: &DataPaths) -> ExportOptions {
+    ExportOptions {
         format: ExportFormat::Txt,
         include_metadata: true,
         condense_output: false,
         use_local_time: false,
-        export_folder: f.b.base().to_owned(),
+        export_folder: folder.base().to_owned(),
         skip_already_exported: false,
-    };
+    }
+}
+
+#[tokio::test]
+async fn an_export_stops_once_its_cancel_flag_is_raised() {
+    let f = folders();
+    let archive = archive_of_three(&f.a).await;
+    let cancel = AtomicBool::new(false);
+
+    let outcome = archive
+        .export(
+            &SearchQuery::default(),
+            &|_| true,
+            &into_folder(&f.b),
+            &mut |_| cancel.store(true, Ordering::Release),
+            &cancel,
+        )
+        .unwrap();
+
+    assert_eq!((outcome.exported, outcome.cancelled), (1, true));
+}
+
+#[tokio::test]
+async fn an_export_writes_the_messages_that_pass_the_apps_condition() {
+    let f = folders();
+    let archive = archive_of_three(&f.a).await;
     let mut last_counts = None;
 
     let outcome = archive
         .export(
             &SearchQuery::default(),
             &is_odd,
-            &options,
+            &into_folder(&f.b),
             &mut |counts| last_counts = Some(counts.clone()),
             &AtomicBool::new(false),
         )

@@ -6,6 +6,7 @@ use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportFormat}
 use mqtt_core::models::ReceivedMessage;
 use mqtt_core::session::MessageSink;
 use mqtt_core::storage::archive::ArchiveSink;
+use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 
 /// An mqtt archive under `root` holding the first message of `home/door`, then the first two of
@@ -46,25 +47,48 @@ async fn a_search_returns_the_messages_that_pass_the_apps_condition() {
     assert_eq!(found, [("home/temp", 2), ("home/temp", 3)]);
 }
 
-#[tokio::test]
-async fn an_export_writes_the_messages_that_pass_the_apps_condition() {
-    let root = tempfile::tempdir().unwrap();
-    let archive = archive_of_three(&root).await;
-    let options = ExportOptions {
+/// Options that write one text file per message under `root`.
+fn into_exports(root: &TempDir) -> ExportOptions {
+    ExportOptions {
         format: ExportFormat::Txt,
         include_metadata: true,
         condense_output: false,
         use_local_time: false,
         export_folder: root.path().join("exports"),
         skip_already_exported: false,
-    };
+    }
+}
+
+#[tokio::test]
+async fn an_export_stops_once_its_cancel_flag_is_raised() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = archive_of_three(&root).await;
+    let cancel = AtomicBool::new(false);
+
+    let outcome = archive
+        .export(
+            &SearchQuery::default(),
+            &|_| true,
+            &into_exports(&root),
+            &mut |_| cancel.store(true, Ordering::Release),
+            &cancel,
+        )
+        .unwrap();
+
+    assert_eq!((outcome.exported, outcome.cancelled), (1, true));
+}
+
+#[tokio::test]
+async fn an_export_writes_the_messages_that_pass_the_apps_condition() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = archive_of_three(&root).await;
     let mut last_counts = None;
 
     let outcome = archive
         .export(
             &SearchQuery::default(),
             &is_temperature,
-            &options,
+            &into_exports(&root),
             &mut |counts| last_counts = Some(counts.clone()),
             &AtomicBool::new(false),
         )

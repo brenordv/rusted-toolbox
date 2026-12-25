@@ -34,7 +34,8 @@
   (`ArchiveContext::also`). The later pages and the bulk export use the same condition.
 - `runtime`: the `ArchiveApp` trait, `spawn_search_archive`, and `spawn_bulk_export`.
 - `views::export`: the results, the search sidebar, and the export bar. The search form scrolls when
-  it does not fit, and the Search button stays in view.
+  it does not fit, and the Search button stays in view. A field that the user types in shows with its
+  issue.
 - `compose`: `BodyComposer`, the body, the count, the pacing, and the template of a send form. The
   tool gives the word for the unit that it sends (`ComposeWords`).
 - `views::compose`: the count and pacing fields, the Template switch with its placeholder list, and

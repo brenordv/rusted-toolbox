@@ -1,5 +1,6 @@
 use super::sidebar::{ACTIONS_KEY, EDGE_KEY, FORM_KEY, FORM_SCROLL_KEY};
 use super::*;
+use crate::archive::test_support::{cursor, messages, page};
 use crate::archive::{ArchiveContext, ArchiveEffect};
 use crate::inspector::{FeedbackKind, InspectorInput, InspectorState};
 use crate::list::{RowSource, RowSummary, Step, TailState};
@@ -7,13 +8,17 @@ use crate::rules::{RulesSpec, TextMode, TimeMode};
 use crate::test_records::TestRecord;
 use crate::views::list::{ListHost, preview_column, time_column};
 use crate::views::test_support::children_of;
+use common_capture_store::export::ExportOutcome;
 use common_gui_rune::Ds;
 use common_gui_rune::notices::Notices;
 use common_gui_rune::test_harness::{
-    bottom, element, has_key, has_text, is_disabled, press, rect, runtime_at, settle, text_visible,
+    bottom, command, deliver, element, focus_is_inside, has_key, has_text, is_disabled, press,
+    press_key, rect, runtime_at, settle, text_visible,
 };
 use common_gui_rune::tokens::{SIDEBAR_WIDTH, SPACE_MD, TOOLBAR_HEIGHT, WORKSPACE_MIN};
-use rune::{Cx, Runtime, el};
+use rstest::rstest;
+use rune::{Cx, ElementInfo, Key, Runtime, TextEdit, el};
+use rune_kit::TextField;
 
 /// A laid-out edge counts as the same within this many points.
 const CLOSE: f32 = 0.5;
@@ -43,6 +48,8 @@ enum Extra {
     Absent,
     Valid,
     Invalid,
+    /// A text field over the host's `topic`, with an issue while that is empty.
+    Topic,
 }
 
 /// An app that is an archive section at the smallest window: a toolbar's band over the sidebar
@@ -53,7 +60,18 @@ struct Host {
     archive: ArchiveState<TestRecord>,
     paths: DataPaths,
     extra: Extra,
+    topic: TextEdit,
     effects: Vec<ArchiveEffect<TestRecord, ()>>,
+}
+
+impl Host {
+    fn extra_ok(&self) -> bool {
+        match self.extra {
+            Extra::Absent | Extra::Valid => true,
+            Extra::Invalid => false,
+            Extra::Topic => !self.topic.text.is_empty(),
+        }
+    }
 }
 
 impl ListHost<TestRecord> for Host {
@@ -129,9 +147,8 @@ impl ArchiveHost<TestRecord> for Host {
     }
 
     fn archive_input(&mut self, input: ArchiveInput<TestRecord>) {
-        match (&input, self.extra) {
-            (ArchiveInput::SearchPressed, Extra::Invalid) => return,
-            (_, Extra::Absent | Extra::Valid | Extra::Invalid) => {}
+        if matches!(input, ArchiveInput::SearchPressed) && !self.extra_ok() {
+            return;
         }
         let cx = ArchiveContext {
             section: (),
@@ -159,9 +176,18 @@ fn view(host: &Host, cx: &mut Cx<Host>) -> El {
         Extra::Absent => None,
         Extra::Valid => Some(field()),
         Extra::Invalid => Some(field().child(parts::issue(k, EXTRA_ISSUE))),
+        Extra::Topic => {
+            let topic = TextField::new("Topic filter", &host.topic)
+                .on_edit(|host: &mut Host| &mut host.topic);
+            let topic = if host.extra_ok() {
+                topic
+            } else {
+                topic.error(EXTRA_ISSUE)
+            };
+            Some(topic.build(k))
+        }
     };
-    let extra_ok = host.extra != Extra::Invalid;
-    let sidebar = export_sidebar(host, cx, k, &mut layer, &WORDS, extra, extra_ok);
+    let sidebar = export_sidebar(host, cx, k, &mut layer, &WORDS, extra, host.extra_ok());
     let content = export_content(host, k, true, &mut layer, &LIST, &WORDS);
     let panes = row()
         .w_full()
@@ -199,6 +225,7 @@ fn showing(extra: Extra, edit: impl FnOnce(&mut ArchiveState<TestRecord>)) -> Ru
         archive,
         paths: DataPaths::new("captures"),
         extra,
+        topic: TextEdit::new(""),
         effects: Vec::new(),
     };
     let mut rt = runtime_at(host, view, WORKSPACE_MIN);
@@ -271,6 +298,103 @@ fn a_form_too_tall_for_the_sidebar_ends_at_an_edge_as_wide_as_the_sidebar() {
     assert!((y - bottom(&rt, FORM_SCROLL_KEY)).abs() < CLOSE, "{y}");
 }
 
+/// Presses Tab until focus is in the form's last field.
+fn tab_to_the_last_field(rt: &mut Runtime<Host>) {
+    for _ in 0..20 {
+        press_key(rt, Key::Tab);
+        let form = element(rt, FORM_KEY).path;
+        let last = children_of(rt, &form).pop().unwrap();
+        if focused(rt).is_some_and(|field| field.path.starts_with(&format!("{}/", last.path))) {
+            return;
+        }
+    }
+    panic!("Tab did not reach the last field");
+}
+
+fn focused(rt: &Runtime<Host>) -> Option<ElementInfo> {
+    rt.elements().into_iter().find(|element| element.focused)
+}
+
+/// Whether the focused field and the issue that holds `issue` both show in full.
+fn field_and_issue_show(rt: &Runtime<Host>, issue: &str) -> bool {
+    let whole = |element: &ElementInfo| element.visible[3] + CLOSE >= element.rect[3];
+    let text = rt.elements().into_iter().find(|element| {
+        element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(issue))
+    });
+    focused(rt).is_some_and(|field| whole(&field)) && text.is_some_and(|text| whole(&text))
+}
+
+fn scroll_the_form_to_its_top(rt: &mut Runtime<Host>) {
+    let [x, y, width, height] = rect(rt, FORM_SCROLL_KEY);
+    rt.wheel(x + width / 2.0, y + height / 2.0, 2_000.0);
+    settle(rt);
+}
+
+fn type_text(rt: &mut Runtime<Host>, text: &str) {
+    rt.paste(text);
+    settle(rt);
+}
+
+/// The widest rules with no keyword, so the text field holds an issue.
+fn no_keyword(archive: &mut ArchiveState<TestRecord>) {
+    widest_rules(archive);
+    archive.form.text.replace_text("");
+}
+
+#[rstest]
+#[case::of_the_rules(Extra::Absent, no_keyword, "Enter one or more keywords")]
+#[case::of_the_apps_own(Extra::Topic, widest_rules, EXTRA_ISSUE)]
+fn a_last_field_that_tab_reaches_shows_with_its_issue(
+    #[case] extra: Extra,
+    #[case] edit: fn(&mut ArchiveState<TestRecord>),
+    #[case] issue: &str,
+) {
+    let mut rt = showing(extra, edit);
+    let before = text_visible(&rt, issue);
+
+    tab_to_the_last_field(&mut rt);
+
+    assert!(!before, "the issue showed before the field had focus");
+    assert!(field_and_issue_show(&rt, issue));
+}
+
+#[rstest]
+#[case::of_the_rules(Extra::Absent, no_keyword, "Enter one or more keywords")]
+#[case::of_the_apps_own(Extra::Topic, widest_rules, EXTRA_ISSUE)]
+fn an_issue_that_typing_brings_to_the_last_field_shows_with_it(
+    #[case] extra: Extra,
+    #[case] edit: fn(&mut ArchiveState<TestRecord>),
+    #[case] issue: &str,
+) {
+    let mut rt = showing(extra, edit);
+    tab_to_the_last_field(&mut rt);
+    type_text(&mut rt, "a");
+    scroll_the_form_to_its_top(&mut rt);
+    let before = has_text(&rt, issue);
+
+    press_key(&mut rt, Key::Backspace);
+
+    assert!(!before, "the typed text already had an issue");
+    assert!(field_and_issue_show(&rt, issue));
+}
+
+#[test]
+fn the_whole_error_of_a_pattern_shows_with_its_field_while_it_is_typed() {
+    let mut rt = showing(Extra::Absent, |archive| {
+        widest_rules(archive);
+        archive.form.text_mode = TextMode::Regex;
+    });
+    tab_to_the_last_field(&mut rt);
+    command(&mut rt, Key::Command('a'));
+
+    type_text(&mut rt, "order-(north|south");
+
+    assert!(field_and_issue_show(&rt, "error: unclosed group"));
+}
+
 #[test]
 fn an_issue_in_the_apps_own_field_disables_search_and_the_app_refuses_the_press() {
     let mut rt = showing(Extra::Invalid, |_| {});
@@ -297,4 +421,105 @@ fn a_valid_field_of_the_apps_own_lets_the_search_run() {
         rt.state.effects.as_slice(),
         [ArchiveEffect::Search(_)]
     ));
+}
+
+/// Applies `inputs` in order, as the app would.
+fn apply_all(
+    archive: &mut ArchiveState<TestRecord>,
+    inputs: impl IntoIterator<Item = ArchiveInput<TestRecord>>,
+) {
+    let paths = DataPaths::new("captures");
+    for input in inputs {
+        let cx = ArchiveContext {
+            section: (),
+            paths: &paths,
+            also: None,
+        };
+        archive.apply(input, cx);
+    }
+}
+
+/// A search with every match loaded.
+fn three_matches(archive: &mut ArchiveState<TestRecord>) {
+    let landed = ArchiveInput::PageLoaded {
+        generation: 1,
+        elapsed_ms: 1,
+        result: Ok(page(messages(3), None)),
+    };
+    apply_all(archive, [ArchiveInput::SearchPressed, landed]);
+}
+
+/// A search whose second page could not be read.
+fn a_failed_second_page(archive: &mut ArchiveState<TestRecord>) {
+    let loaded = |result| ArchiveInput::PageLoaded {
+        generation: 1,
+        elapsed_ms: 1,
+        result,
+    };
+    let first = loaded(Ok(page(messages(3), Some(cursor()))));
+    let second = loaded(Err("read failed".to_owned()));
+    apply_all(archive, [ArchiveInput::SearchPressed, first, second]);
+}
+
+#[test]
+fn clear_empties_the_form_on_screen_and_keeps_the_results() {
+    let mut rt = showing(Extra::Absent, |archive| {
+        widest_rules(archive);
+        three_matches(archive);
+    });
+    let fields = ["Start", "End", "Keywords or pattern"];
+    let before = fields.map(|label| has_text(&rt, label));
+
+    press(&mut rt, "archive-clear");
+
+    assert_eq!(before, [true; 3]);
+    assert_eq!(fields.map(|label| has_text(&rt, label)), [false; 3]);
+    assert!(has_text(&rt, "3 matches"));
+}
+
+#[test]
+fn retry_reads_the_failed_page_again_in_place_of_its_error() {
+    let mut rt = showing(Extra::Absent, a_failed_second_page);
+    let failed = text_visible(&rt, "Couldn't load more results");
+
+    press(&mut rt, "retry-page");
+
+    assert!(failed);
+    assert!(!has_text(&rt, "Couldn't load more results"));
+    assert!(has_text(&rt, "3 loaded"));
+    assert!(
+        matches!(
+            rt.state.effects.as_slice(),
+            [ArchiveEffect::Search(request)] if request.query.after.is_some()
+        ),
+        "{:?}",
+        rt.state.effects
+    );
+}
+
+/// A press outside the options closes them before it reaches a button, so only the keyboard
+/// starts an export while they are open.
+#[test]
+fn an_export_started_with_the_options_open_closes_them_for_good() {
+    let mut rt = showing(Extra::Absent, three_matches);
+    press(&mut rt, "bulk-options");
+    let open = has_key(&rt, "bulk-options-panel");
+
+    press_key(&mut rt, Key::Tab);
+    assert!(focus_is_inside(&rt, "bulk-export"));
+    press_key(&mut rt, Key::Text(" ".into()));
+    let running = has_key(&rt, "bulk-cancel");
+    deliver(&mut rt, |host, _| {
+        host.archive_input(ArchiveInput::BulkDone {
+            export: 1,
+            elapsed_ms: 1,
+            result: Ok(ExportOutcome::default()),
+        });
+        true
+    });
+    press(&mut rt, "bulk-done");
+
+    assert!(open && running);
+    assert!(has_key(&rt, "bulk-options"));
+    assert!(!has_key(&rt, "bulk-options-panel"));
 }

@@ -20,6 +20,11 @@ pub(super) const ACTIONS_KEY: &str = "archive-search-actions";
 /// The hairline between a form that does not fit and the block under it.
 pub(super) const EDGE_KEY: &str = "archive-search-edge";
 
+/// The room the form's scroll keeps under a field that takes focus from the keyboard or is
+/// typed in, so the field's issue shows with it. It holds an issue of four lines, the length of
+/// a regular expression's parse error.
+const ISSUE_ROOM: f32 = 96.0;
+
 /// The archive search's draft in its host.
 struct ArchiveRules<R>(PhantomData<R>);
 
@@ -101,7 +106,12 @@ pub fn export_sidebar<S: ArchiveHost<R>, R: ListRecord>(
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(popover::fit_scroll(form).key(FORM_SCROLL_KEY).scroll_bar(k))
+        .child(
+            popover::fit_scroll(form)
+                .key(FORM_SCROLL_KEY)
+                .scroll_margin(ISSUE_ROOM)
+                .scroll_bar(k),
+        )
         .child(actions)
 }
 

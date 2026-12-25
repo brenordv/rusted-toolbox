@@ -1,6 +1,6 @@
 use super::*;
 use crate::archive::test_support::{Asked, FakeArchive, cursor, messages, page};
-use crate::archive::{ArchiveContext, ArchiveEffect, ArchiveInput, ArchiveState};
+use crate::archive::{ArchiveContext, ArchiveEffect, ArchiveInput, ArchiveState, PROGRESS_EVERY};
 use crate::inspector::export_options;
 use crate::rules::RulesSpec;
 use crate::search::Matcher;
@@ -391,6 +391,70 @@ async fn a_bulk_export_posts_its_first_counts_and_then_its_end() {
             result: Ok(exported(2))
         })
     );
+}
+
+#[tokio::test]
+async fn a_bulk_export_stops_once_its_cancel_flag_is_raised() {
+    let (slot, _) = holding(4).await;
+    let request = bulk_request(1, None);
+    let cancel = Arc::clone(&request.cancel);
+
+    let outcome = bulk_export(&slot, request, move |_| {
+        cancel.store(true, Ordering::Release);
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        outcome,
+        ExportOutcome {
+            exported: 1,
+            cancelled: true,
+            ..ExportOutcome::default()
+        }
+    );
+}
+
+/// The counts a bulk export of `records` hands over, `slowly` spending one progress interval on
+/// the first, with how many intervals the run took.
+async fn counts_handed_over(records: usize, slowly: bool) -> (Vec<u64>, u128) {
+    let (slot, _) = holding(records).await;
+    let handed = Arc::new(Mutex::new(Vec::new()));
+    let notes = Arc::clone(&handed);
+    let started = Instant::now();
+
+    bulk_export(&slot, bulk_request(1, None), move |counts| {
+        let mut notes = notes.lock().unwrap();
+        notes.push(counts.exported);
+        if slowly && notes.len() == 1 {
+            std::thread::sleep(PROGRESS_EVERY);
+        }
+    })
+    .await
+    .unwrap();
+
+    let intervals = started.elapsed().as_millis() / PROGRESS_EVERY.as_millis();
+    let handed = handed.lock().unwrap().clone();
+    (handed, intervals)
+}
+
+#[tokio::test]
+async fn a_bulk_export_hands_over_its_counts_once_per_interval_at_most() {
+    let (handed, intervals) = counts_handed_over(2_000, false).await;
+
+    assert_eq!(handed.first(), Some(&1));
+    assert!(
+        handed.len() as u128 <= intervals + 1,
+        "{} counts in {intervals} whole intervals",
+        handed.len()
+    );
+}
+
+#[tokio::test]
+async fn a_bulk_export_hands_over_new_counts_once_the_interval_has_passed() {
+    let (handed, _) = counts_handed_over(2, true).await;
+
+    assert_eq!(handed, [1, 2]);
 }
 
 #[tokio::test]
