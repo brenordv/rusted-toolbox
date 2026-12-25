@@ -249,12 +249,12 @@ fn later_rows<R: ListRecord>(rows: &RowBuffer<R>, upto: Option<u64>) -> Vec<(u64
 }
 
 /// Every displayed row, for a rebuild's snapshot.
-pub fn snapshot<R: ListRecord>(rows: &RowBuffer<R>) -> Vec<(u64, Arc<R>)> {
+pub(crate) fn snapshot<R: ListRecord>(rows: &RowBuffer<R>) -> Vec<(u64, Arc<R>)> {
     later_rows(rows, None)
 }
 
 /// A scan's outcome: its matches, `None` when its search moved on, or why the scan task died.
-pub fn scan_result(
+pub(crate) fn scan_result(
     joined: Result<Option<Vec<u64>>, JoinError>,
 ) -> Option<Result<Vec<u64>, String>> {
     match joined {

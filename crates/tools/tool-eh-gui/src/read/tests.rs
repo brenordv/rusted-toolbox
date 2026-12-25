@@ -402,6 +402,7 @@ fn done(owner: u64, key: &MessageKey, result: Result<(), String>) -> ReadInput {
     ReadInput::Inspector(InspectorInput::ExportDone {
         owner,
         key: key.clone(),
+        key_str: String::new(),
         result,
         now: Utc::now(),
     })

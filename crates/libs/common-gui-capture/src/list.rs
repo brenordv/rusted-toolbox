@@ -190,7 +190,8 @@ impl<R: ListRecord> LiveList<R> {
     }
 
     /// Starts over for a new session: everything but the generation goes back to empty, and the
-    /// generation moves on, so no earlier rebuild lands.
+    /// generation moves on, so no earlier rebuild lands. An app resets its inspector in the same
+    /// step, as for [`end`](Self::end).
     pub fn restart(&mut self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
         *self = Self {

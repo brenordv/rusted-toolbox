@@ -516,6 +516,7 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
                         result: Ok(()),
                         now,
                     },
@@ -647,6 +648,7 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
                         result: Ok(()),
                         now,
                     },

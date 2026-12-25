@@ -1404,6 +1404,7 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1426,6 +1427,7 @@ fn a_failed_message_export_shows_a_danger_toast() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
             result: Err("disk full".to_owned()),
             now: base_time(),
         },
@@ -1617,6 +1619,7 @@ fn message_export_done(
         InspectorInput::ExportDone {
             owner,
             key,
+            key_str: String::new(),
             result,
             now: base_time(),
         },
@@ -1831,6 +1834,7 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
         InspectorInput::ExportDone {
             owner: 0,
             key,
+            key_str: String::new(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1858,6 +1862,7 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
             result: Ok(()),
             now: base_time(),
         },

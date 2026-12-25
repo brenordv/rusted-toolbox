@@ -171,10 +171,10 @@ pub fn spawn_export_one<A, T, R, Sec>(
             section,
             owner,
             key,
+            key_str,
             options,
             destination,
             paths,
-            ..
         } = request;
         let result = export_one(&slot, &paths, key.clone(), options, destination)
             .await
@@ -182,6 +182,7 @@ pub fn spawn_export_one<A, T, R, Sec>(
         let done = InspectorInput::ExportDone {
             owner,
             key,
+            key_str,
             result,
             now: Utc::now(),
         };
@@ -210,7 +211,7 @@ pub async fn export_one<T: ArchiveAccess<R>, R: ListRecord>(
 ///
 /// # Errors
 /// Fails with the export's own error, or with a text of its own when the task panicked.
-pub fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
+fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
     blocking_result(joined, "Exporting the message stopped unexpectedly")
 }
 

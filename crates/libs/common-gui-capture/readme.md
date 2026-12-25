@@ -142,7 +142,8 @@ holds the data folder, and the reason shows under it.
   sends the flush input of the app four times a second.
 - The list keeps 5,000 rows and 256 MiB of body text at most. The oldest rows leave first.
 - The app calls `restart` when a session starts, and `end` when it ends. `restart` also makes sure
-  that no search result of an earlier session lands.
+  that no search result of an earlier session lands. Neither function changes the inspector. Call
+  `InspectorState::reset` together with each of them, because the selected message is gone.
 - `search_edited` gives a `RebuildRequest`. Pass it to `spawn_rebuild`, and pass the answer to
   `rebuilt`. The scan runs on a blocking thread.
 - `selection` and `step` give a `Selected`. Pass it to the `select` function of the inspector. The

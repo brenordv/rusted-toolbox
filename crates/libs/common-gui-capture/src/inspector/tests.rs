@@ -59,6 +59,7 @@ fn done(owner: u64, result: Result<(), String>) -> InspectorInput<Key> {
     InspectorInput::ExportDone {
         owner,
         key: key(),
+        key_str: "p0-s0".to_owned(),
         result,
         now: Utc::now(),
     }
@@ -297,7 +298,9 @@ fn a_failure_for_another_owner_toasts_and_leaves_the_running_export() {
         )]
     );
     assert!(f.inspector.export.is_running());
-    assert_eq!(logs.at("WARN", "exporting one message failed").len(), 1);
+    let logged = logs.at("WARN", "exporting one message failed");
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains("key=p0-s0"), "{logged:?}");
 }
 
 #[test]

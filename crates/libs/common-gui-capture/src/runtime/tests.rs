@@ -220,8 +220,8 @@ async fn an_export_the_archive_refuses_posts_why_to_its_section() {
     assert!(
         matches!(
             posted.as_slice(),
-            [("read", InspectorInput::ExportDone { owner: 3, key, result: Err(text), .. })]
-                if key.1 == 7 && text == "No message is stored under 7"
+            [("read", InspectorInput::ExportDone { owner: 3, key, key_str, result: Err(text), .. })]
+                if key.1 == 7 && key_str == "p0-s7" && text == "No message is stored under 7"
         ),
         "{posted:?}"
     );

@@ -106,9 +106,11 @@ pub enum InspectorInput<K> {
         key: K,
         answer: Result<Option<PathBuf>, String>,
     },
+    /// The background write of `key`, named `key_str` in the log, ended.
     ExportDone {
         owner: u64,
         key: K,
+        key_str: String,
         result: Result<(), String>,
         now: DateTime<Utc>,
     },
@@ -251,9 +253,13 @@ impl<R: ListRecord> InspectorState<R> {
             InspectorInput::ExportDone {
                 owner,
                 key,
+                key_str,
                 result,
                 now,
-            } => self.export_done(owner, key, result, now, cx),
+            } => {
+                self.end_export(owner, &key);
+                self.export_done(owner, key, &key_str, result, now, cx)
+            }
         }
     }
 
@@ -338,29 +344,32 @@ impl<R: ListRecord> InspectorState<R> {
         }
     }
 
+    /// Leaves the running export of `key` for `owner`; any other phase stays.
+    fn end_export(&mut self, owner: u64, key: &R::Key) {
+        let ours = match &self.export {
+            ExportPhase::Running {
+                owner: running_owner,
+                key: running_key,
+                ..
+            } => *running_owner == owner && running_key == key,
+            ExportPhase::Idle | ExportPhase::Picking { .. } => false,
+        };
+        if ours {
+            self.export = ExportPhase::Idle;
+        }
+    }
+
     /// A background export ended. A failure always shows; "Exported" shows only on the message
     /// it was for, while its rows are still the ones shown.
     fn export_done<Sec: Copy + Debug>(
         &mut self,
         owner: u64,
         key: R::Key,
+        key_str: &str,
         result: Result<(), String>,
         now: DateTime<Utc>,
         cx: InspectorContext<'_, Sec>,
     ) -> InspectorOutcome<R, Sec> {
-        let ours = match &self.export {
-            ExportPhase::Running {
-                owner: running_owner,
-                key: running_key,
-                key_str,
-            } if *running_owner == owner && *running_key == key => Some(key_str.clone()),
-            ExportPhase::Running { .. } | ExportPhase::Idle | ExportPhase::Picking { .. } => None,
-        };
-        if ours.is_some() {
-            self.export = ExportPhase::Idle;
-        }
-        // A result for an export this inspector no longer runs has no row key to name it by.
-        let key_str = ours.unwrap_or_else(|| format!("{key:?}"));
         let format = self.format;
         match result {
             Ok(()) => {

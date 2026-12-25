@@ -115,6 +115,7 @@ fn a_chosen_file_exports_the_message_once_and_the_button_confirms() {
         InspectorInput::ExportDone {
             owner,
             key,
+            key_str: String::new(),
             result: Ok(()),
             now,
         },
