@@ -5,6 +5,7 @@ use super::services::{CallLog, RecordingServices};
 use crate::read::RebuildRequest;
 use crate::state::{AppState, ConnectionState, Effect, EngineDone, Input, UiDelivery};
 use chrono::{DateTime, TimeZone, Utc};
+use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::stats::{SourceStats, StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::export::ExportOutcome;
@@ -147,6 +148,15 @@ pub fn rebuilt(request: &RebuildRequest) -> Rebuilt {
         follow_up: request.follow_up,
         scanned: request.rows.len(),
         elapsed_ms: 0,
+    }
+}
+
+/// The rules that pass the messages containing any of `keywords`.
+pub fn containing(keywords: &[&str]) -> CaptureFilters {
+    let keywords = keywords.iter().map(|word| (*word).to_owned()).collect();
+    CaptureFilters {
+        time: None,
+        text: Some(TextFilter::Contains(keywords)),
     }
 }
 

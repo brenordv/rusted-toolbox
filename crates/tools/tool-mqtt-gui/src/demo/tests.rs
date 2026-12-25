@@ -8,8 +8,8 @@ use crate::test_harness::builders::{broker_up, delivery_with, message, received,
 use crate::views;
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::runtime::ShellApp;
-use common_gui_rune::test_harness::FRAME;
-use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
+use common_gui_rune::test_harness::{FRAME, rect};
+use common_gui_rune::tokens::{LIST_ROW_HEIGHT, WORKSPACE_MIN, WORKSPACE_SIZE};
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::{
     BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkEvents, LinkRequests,
@@ -433,11 +433,31 @@ fn timed_frame(h: &mut Harness, inputs: Vec<Input>) -> Duration {
     started.elapsed()
 }
 
+/// Scrolls the list from its last row to its first, one viewport a frame, and returns how long
+/// each step and its frame take.
+fn scrolled_to_the_first_row(h: &mut Harness) -> Vec<Duration> {
+    let [x, y, width, height] = rect(&h.rt, "read-list");
+    let list = &h.state().read.list;
+    let first = list.row(0).unwrap().key_str.clone();
+    let steps = (list.len() as f32 * LIST_ROW_HEIGHT / height).ceil() as usize + 2;
+    assert!(!h.has_key(&first), "the list does not start at its end");
+    let frames = (0..steps)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            h.rt.wheel(x + width / 2.0, y + height / 2.0, height);
+            h.rt.frame(FRAME);
+            started.elapsed()
+        })
+        .collect();
+    assert!(h.has_key(&first), "the scroll did not reach the first row");
+    frames
+}
+
 /// The burst as the window gets it at 60 frames a second: each frame's messages, a flush of the
-/// list every 15 frames, and a tick every 60. A step is timed with the frame that follows it, in
-/// a window of the default size and in the smallest one with the inspector open. Run in a
-/// release build: `cargo test -p mqtt-gui --release --lib --features demo,test-harness --
-/// --ignored --nocapture burst`.
+/// list every 15 frames, and a tick every 60. Then the full list, scrolled end to end. A step is
+/// timed with the frame that follows it, in a window of the default size and in the smallest one
+/// with the inspector open. Run in a release build: `cargo test -p mqtt-gui --release --lib
+/// --features demo,test-harness -- --ignored --nocapture burst`.
 #[rstest]
 #[case::list_only(WORKSPACE_SIZE, false)]
 #[case::with_the_inspector(WORKSPACE_MIN, true)]
@@ -481,36 +501,46 @@ fn the_burst_measured_frame_by_frame(#[case] size: (f32, f32), #[case] inspectin
         frames.push(timed_frame(&mut h, inputs));
     }
     h.deliver(Input::Read(ReadInput::ListFlush));
+    let mut scrolling = scrolled_to_the_first_row(&mut h);
 
     eprintln!(
-        "burst at {size:?}, inspector {inspecting}: rows landing {}; other frames {}",
+        "burst at {size:?}, inspector {inspecting}: rows landing {}; other frames {}; scrolling \
+         {} viewports {}",
         spread(&mut landing),
-        spread(&mut quiet)
+        spread(&mut quiet),
+        scrolling.len(),
+        spread(&mut scrolling)
     );
     assert_eq!(h.state().read.list.rows().displayed().len(), ROW_CAP);
 }
 
 /// The burst's worst text: every row that lands has a topic of the longest length MQTT allows,
-/// 65,535 bytes. Run as [`the_burst_measured_frame_by_frame`].
+/// 65,535 bytes. Then those rows, scrolled end to end. Run as
+/// [`the_burst_measured_frame_by_frame`].
 #[test]
 #[ignore = "a release-build measurement, recorded in the PR"]
 fn a_burst_of_the_longest_topics_measured_frame_by_frame() {
+    const ROWS: i64 = 1_000;
     let topic = "site/".repeat(13_107);
     let mut h = Harness::new(state(), WORKSPACE_MIN);
     let (id, _commands) = h.start_session();
     h.session_events(id, vec![broker_up(false, 0)]);
 
-    let mut landing: Vec<Duration> = (1..=100)
+    let mut landing: Vec<Duration> = (1..=ROWS)
         .map(|n| {
             let arrived = delivery_with(id, vec![message(&topic, n)], None);
             timed_frame(&mut h, vec![arrived, Input::Read(ReadInput::ListFlush)])
         })
         .collect();
+    let mut scrolling = scrolled_to_the_first_row(&mut h);
 
     eprintln!(
-        "burst of the longest topics at {WORKSPACE_MIN:?}: rows landing {}",
-        spread(&mut landing)
+        "burst of the longest topics at {WORKSPACE_MIN:?}: rows landing {}; scrolling {} \
+         viewports {}",
+        spread(&mut landing),
+        scrolling.len(),
+        spread(&mut scrolling)
     );
     assert_eq!(topic.len(), usize::from(u16::MAX));
-    assert_eq!(h.state().read.list.rows().displayed().len(), 100);
+    assert_eq!(h.state().read.list.len(), ROWS as usize);
 }

@@ -672,6 +672,21 @@ fn the_same_answer_after_a_reconnect_logs_nothing_and_another_one_does() {
 }
 
 #[test]
+fn a_filter_granted_at_another_qos_after_a_reconnect_is_logged_again() {
+    let granted = |qos| SessionEvent::Subscribed {
+        granted: vec![(TopicFilter::parse("home/#").unwrap(), qos)],
+        refused: Vec::new(),
+    };
+    let mut live = Live::connected();
+    live.events(vec![granted(Qos::ExactlyOnce)]);
+
+    live.events(vec![broker_lost("reset"), broker_up(true, 1)]);
+    live.events(vec![granted(Qos::AtMostOnce)]);
+
+    assert_eq!(lines(&live.s).last(), Some(&"Subscribed to home/# (QoS 0)"));
+}
+
+#[test]
 fn the_next_sessions_first_answer_is_logged_though_it_is_the_same() {
     let mut live = Live::connected();
     live.events(vec![answered(1, 0)]);

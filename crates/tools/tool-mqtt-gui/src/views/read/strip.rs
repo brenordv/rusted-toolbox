@@ -111,15 +111,17 @@ fn received(s: &AppState, k: &Kit, stats: &StatsSnapshot, layer: &mut Vec<El>) -
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, 0.0, k.c.border_focus)
         .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::TopicsToggled)));
+    // A closed popover draws no body, so the topics are sorted only while it is open.
+    let rows = if s.read.topics_open {
+        topic_rows(k, stats)
+    } else {
+        Vec::new()
+    };
     Popover::new("topics-popover")
         .trigger(face)
         .title("Received per topic")
         .padding(0.0)
-        .child(parts::popover_body(
-            k,
-            TOPICS_SCROLL_KEY,
-            topic_rows(k, stats),
-        ))
+        .child(parts::popover_body(k, TOPICS_SCROLL_KEY, rows))
         .open(s.read.topics_open)
         .placement(Placement::Bottom)
         .on_close(|s: &mut AppState| s.read.topics_open = false)

@@ -17,6 +17,8 @@ mod profile_tests;
 #[cfg(test)]
 mod read_tests;
 #[cfg(test)]
+mod read_value_tests;
+#[cfg(test)]
 mod scenes;
 #[cfg(test)]
 mod sheet_tests;

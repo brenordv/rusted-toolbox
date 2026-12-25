@@ -2,21 +2,23 @@
 //! the statistics strip.
 
 use super::builders::{
-    answered, at, broker_up, delivery_with, message, publish, received, state, stats_of, stopped,
+    answered, at, broker_up, containing, delivery_with, message, publish, received, state,
+    stats_of, stopped,
 };
 use super::scenes::{
-    connected, inspecting, live_list, long_error, longest_topic, reading, session, topics_open,
+    connected, inspecting, live_list, long_error, longest_counted_topic, longest_topic, reading,
+    session, topics_open,
 };
 use super::services::ServiceCall;
 use super::{Harness, shared};
-use crate::read::{InspectorInput, ReadInput};
+use crate::read::{InspectorInput, RULES_SPEC, ReadInput};
 use crate::state::{AppState, Input};
 use crate::views::{DISCONNECT_KEY, PILL_KEY, READ_METADATA_KEY, REFUSED_KEY, TOPICS_SCROLL_KEY};
 use chrono::TimeDelta;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture_store::export::ExportFormat;
 use common_gui_capture::list::ROW_CAP;
-use common_gui_capture::rules::TextMode;
+use common_gui_capture::rules::{RulesForm, TextMode};
 use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::tokens::{
     COLUMN_ICON, COLUMN_SIZE, COLUMN_TIME, LIST_ROW_HEIGHT, SELECTION_INSET, SPACE_SM,
@@ -34,7 +36,8 @@ fn longest_row() -> String {
     format!("s{}", i64::MAX)
 }
 
-fn children_of(rt: &Runtime<AppState>, path: &str) -> Vec<ElementInfo> {
+/// The elements right inside the one at `path`.
+pub(super) fn children_of(rt: &Runtime<AppState>, path: &str) -> Vec<ElementInfo> {
     let inside = format!("{path}/");
     rt.elements()
         .into_iter()
@@ -49,7 +52,7 @@ fn children_of(rt: &Runtime<AppState>, path: &str) -> Vec<ElementInfo> {
 }
 
 /// The cells of the row keyed `key`, from left to right, and the box around them.
-fn row_cells(h: &Harness, key: &str) -> (ElementInfo, Vec<ElementInfo>) {
+pub(super) fn row_cells(h: &Harness, key: &str) -> (ElementInfo, Vec<ElementInfo>) {
     let row = shared::element(&h.rt, key);
     let interior = children_of(&h.rt, &row.path).remove(0);
     let cells = children_of(&h.rt, &interior.path);
@@ -57,7 +60,7 @@ fn row_cells(h: &Harness, key: &str) -> (ElementInfo, Vec<ElementInfo>) {
 }
 
 /// The first element inside `outer` that draws text.
-fn text_in(h: &Harness, outer: &ElementInfo) -> ElementInfo {
+pub(super) fn text_in(h: &Harness, outer: &ElementInfo) -> ElementInfo {
     let inside = format!("{}/", outer.path);
     h.rt.elements()
         .into_iter()
@@ -221,6 +224,18 @@ fn an_invalid_pattern_says_so_under_the_field_and_keeps_the_rows() {
     assert!(h.take_calls().is_empty());
 }
 
+#[test]
+fn a_search_before_the_first_message_shows_an_empty_list_and_not_the_waiting_state() {
+    let (mut h, _) = reading(WORKSPACE_SIZE, Vec::new());
+    let waiting = h.has_key("waiting");
+
+    h.type_into(SEARCH_KEY, "kitchen");
+    h.answer_search();
+
+    assert!(waiting && !h.has_key("waiting"));
+    assert!(h.has_key("message-list"));
+}
+
 #[rstest]
 #[case::beside_the_field(WORKSPACE_SIZE, false)]
 #[case::under_the_field_when_narrow(WORKSPACE_MIN, true)]
@@ -334,6 +349,29 @@ fn rules_typed_in_the_sidebar_reach_the_session_and_clear_takes_them_back() {
         h.name_of("read-rules-count").as_deref(),
         Some("0 rules applied")
     );
+}
+
+#[test]
+fn the_sidebar_says_where_rules_go_and_locks_them_while_the_session_is_prepared() {
+    const NEXT: &str = "Rules apply when you connect.";
+    const LOCKED: &str = "Rules can change once connected.";
+    let mut s = state();
+    s.read.rules_applied = containing(&["bacon"]);
+    s.read.rules = RulesForm::from_filters(RULES_SPEC, &containing(&["eggs"]));
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
+    let shown = |h: &Harness| {
+        let disabled = ["apply-rules", "clear-rules"].map(|key| shared::is_disabled(&h.rt, key));
+        (disabled, [NEXT, LOCKED].map(|note| h.has_text(note)))
+    };
+
+    let disconnected = shown(&h);
+    h.deliver(Input::ConnectPressed);
+    let preparing = shown(&h);
+    let _session = h.session_ready();
+
+    assert_eq!(disconnected, ([false, false], [true, false]));
+    assert_eq!(preparing, ([true, true], [false, true]));
+    assert_eq!(shown(&h), ([false, false], [false, false]));
 }
 
 // The inspector.
@@ -471,6 +509,7 @@ fn the_longest_topic_stays_inside_its_cell_the_title_and_the_popover() {
     assert!(columns.iter().all(|c| within_the_width(c.rect, row.rect)));
     assert!(columns[0].rect[0] + columns[0].rect[2] <= columns[1].rect[0]);
     assert_eq!(columns[1].text.as_deref(), Some("987,654,321"));
+    assert_eq!(columns[0].text, Some(longest_counted_topic()));
 }
 
 #[test]

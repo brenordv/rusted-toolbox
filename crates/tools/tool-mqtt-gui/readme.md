@@ -84,7 +84,7 @@ The statistics change one time each second. The counts start at zero with each C
 | Filtered out | The messages that the read rules hide. The archive still stores them. |
 | Last message | The time since the last message. It has the warning color after 30 seconds. |
 | Elapsed | The time since the session started. |
-| Topics | The number of topics that sent a message. A `+` means that there are more topics. |
+| Topics | The number of topics that sent a message. Topics with the same first 256 bytes count as one. A `+` means that there are more topics. |
 | UI dropped | The rows that the list missed under a high load. The archive holds the messages. |
 
 The Received list names the 20 topics with the most messages. **Other topics** counts the rest.
@@ -94,7 +94,7 @@ The Received list names the 20 topics with the most messages. **Other topics** c
 - The list shows the newest 5,000 messages, or fewer when the messages are very large. The archive
   holds the older ones.
 - The columns are Received, Topic, QoS, Retained, Size, and Preview. A pin marks a retained
-  message. The size is the size of the message as the broker sent it.
+  message. The size is the size of the payload as the broker sent it.
 - The times are UTC. The inspector also shows the local time.
 - At the bottom, the list follows the new messages. When you scroll up, the list stays in place,
   and the **new** button takes you back to the newest message.
@@ -166,7 +166,8 @@ folder.
 mqtt-gui keeps the archive open from the first connect until it quits or uses another data folder.
 While the archive is open, `mqtt read` and `mqtt export` cannot use that data folder.
 
-The data folder cannot change while a session runs or a save runs. The sheet shows the reason.
+The data folder cannot change while a session, a save, or an export of a message runs. The sheet
+shows the reason.
 
 ## Closing the window
 
@@ -212,7 +213,7 @@ MQTT_GUI_DEMO=flaky cargo run -p mqtt-gui --features demo --bin mqtt-gui-demo
 | `flaky` | The same broker, which drops the connection one time after 6 seconds. |
 | `error-details` | A connect that failed with an error of 2,000 characters, with its details open. |
 | `profiles` | The sheet over two profiles that load and one that cannot. |
-| `burst` | A broker that sends 2,000 messages each second for 5 seconds, and then nothing. |
+| `burst` | A broker that sends 10,000 messages, at most 2,000 each second, and then nothing. The window can show them at a lower rate. |
 | `seeded-read` | A connected window with a full list. The inspector shows a message with a topic of 300 characters. The list also holds a retained message and one that is not valid UTF-8. |
 | `seeded-topics` | A connected window with one message from each of 600 topics. The broker refused one topic filter. |
 

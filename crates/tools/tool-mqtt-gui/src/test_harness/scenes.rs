@@ -11,7 +11,7 @@ use crate::read::ReadInput;
 use crate::state::{AppState, Input};
 use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
 use chrono::TimeDelta;
-use common_capture::stats::StatsSnapshot;
+use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::workspace::ProfileEntry;
@@ -93,6 +93,14 @@ pub fn reading(size: (f32, f32), events: Vec<SessionEvent>) -> (Harness, u64) {
     (h, id)
 }
 
+/// The topic the statistics count [`longest_topic`] under.
+pub fn longest_counted_topic() -> String {
+    let tracker = StatsTracker::new(at());
+    tracker.record_received(&longest_topic(), at(), None);
+    let counted = tracker.snapshot().per_source.into_keys().next();
+    counted.unwrap_or_else(|| panic!("the tracker counted no topic"))
+}
+
 /// The live list at its tallest: a broker that refused a topic filter, numbers of many digits, a
 /// window that fell behind, and 40 rows, the last one with the longest topic, a payload that is
 /// not valid UTF-8, and a sequence of 19 digits.
@@ -104,7 +112,7 @@ pub fn live_list(size: (f32, f32)) -> Harness {
         ..stats_of(
             (0..600)
                 .map(|n| (format!("site/line/{n:03}"), 123_456 + n))
-                .chain([(longest_topic(), 987_654_321)]),
+                .chain([(longest_counted_topic(), 987_654_321)]),
         )
     };
     let rows = (1..40).map(|n| message("site/hall/line", n));

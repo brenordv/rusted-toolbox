@@ -1,14 +1,15 @@
 use super::*;
 use crate::state::{AppState, Effect, Input, Job, Motion, Outcome};
 use crate::test_harness::builders::{
-    answered, at, broker_up, connect, delivery, delivery_with, message, prepare, publish, rebuilt,
-    received, state, stats_of, stopped,
+    answered, at, broker_up, connect, containing, delivery, delivery_with, message, prepare,
+    publish, rebuilt, received, state, stats_of, stopped,
 };
 use chrono::TimeDelta;
-use common_capture::filters::{TextFilter, TimeFilter};
-use common_gui_capture::inspector::ExportPhase;
+use common_capture::filters::TimeFilter;
+use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::rules::TextMode;
+use common_gui_rune::notices::FEEDBACK_FOR;
 use mqtt_core::session::{SessionCommand, SessionEvent};
 use rstest::rstest;
 use rune::TextEdit;
@@ -195,6 +196,19 @@ fn a_connected_session_that_stops_reporting_is_stale_until_it_reports_again() {
     assert!(!r.s.read.live.feed_stale);
 }
 
+#[test]
+fn rows_that_arrive_below_the_view_are_counted_at_the_next_tick() {
+    let mut r = showing((1..=5).map(|n| message("home/kitchen", n)).collect());
+    r.s.read.list.visible_rows(2, 5);
+    r.arrive(vec![message("home/kitchen", 6)]);
+
+    let out = r.s.apply(Input::Tick(at()));
+    let again = r.s.apply(Input::Tick(at()));
+
+    assert!(out.changed && r.s.read.list.tail().pill_shows());
+    assert!(!again.changed);
+}
+
 // The quick search.
 
 #[rstest]
@@ -263,14 +277,6 @@ fn the_answer_of_an_earlier_search_is_ignored() {
 fn draft(s: &mut AppState, text: &str) {
     s.read.rules.text_mode = TextMode::Contains;
     s.read.rules.text = TextEdit::new(text);
-}
-
-fn containing(keywords: &[&str]) -> CaptureFilters {
-    let keywords = keywords.iter().map(|word| (*word).to_owned()).collect();
-    CaptureFilters {
-        time: None,
-        text: Some(TextFilter::Contains(keywords)),
-    }
 }
 
 #[rstest]
@@ -414,6 +420,23 @@ fn a_selection_opens_the_inspector_and_a_row_that_left_opens_nothing() {
     assert!(!gone.changed);
     assert_eq!(opened, (Some("s1".to_owned()), true));
     assert!(r.selected().is_none() && !r.s.read.inspector.pane.is_open());
+}
+
+#[test]
+fn the_label_of_a_copy_goes_at_the_tick_after_its_time() {
+    let mut r = showing(vec![message("home/kitchen", 1)]);
+    r.read(ReadInput::Select("s1".to_owned()));
+    r.read(ReadInput::Inspector(InspectorInput::Copied {
+        kind: FeedbackKind::CopiedBody,
+        now: at(),
+    }));
+
+    let early = r.s.apply(Input::Tick(at()));
+    let labeled = r.s.read.inspector.feedback.is_some();
+    let out = r.s.apply(Input::Tick(at() + FEEDBACK_FOR));
+
+    assert!(!early.changed && labeled);
+    assert!(out.changed && r.s.read.inspector.feedback.is_none());
 }
 
 #[test]
