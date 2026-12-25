@@ -24,6 +24,13 @@ The window has three sections, and the switch in the toolbar selects one:
 A section that you leave keeps its fields, its results, and its position. A session, an export, and
 a publish continue while you look at another section.
 
+## Demo
+
+The recording shows the real window in the [demo mode](#demo-mode-development). The broker and its
+messages are made up.
+
+![mqtt-gui connects to a made-up broker, filters the message list for "kitchen", opens a message in the inspector, and then shows the Publish section](.demo/gui/live--read.gif)
+
 ## Connecting
 
 1. Press **Connect** in the toolbar.
@@ -42,6 +49,7 @@ The sheet has these groups:
 
 - An empty port means 1883, or 8883 with TLS.
 - The CA certificate adds to the trusted certificates of the system.
+- The user name and the password are optional. Without them, the connection is anonymous.
 - The default topic filter is `#`, which is every topic. On a shared broker, type a narrower
   filter.
 - mqtt-gui checks the fields when you press Connect. It uses the rules of the `mqtt` command, and
@@ -77,9 +85,6 @@ A broker that is not reachable is not a failure. mqtt-gui tries again until you 
 **Disconnect**. A broker that refuses the user name or the password ends the session.
 
 You cannot connect while a publish runs. **Connect** is available again when the publish ends.
-
-The window shows 140 characters of a long error. **View details** opens the full text, and
-**Copy error** copies it.
 
 ## Reading
 
@@ -296,9 +301,22 @@ Without a profile, the data folder is `.mqtt-data` in the folder that you start 
 data folder of a profile is inside its profile folder. **Change** in the sheet selects another
 folder.
 
+The data folder holds:
+
+- `mqtt-archive.redb`: the messages and the export log
+- `mqtt-secrets.redb`: the password that a profile saved. This file is not encrypted.
+- the message files (`inbound`) and the exported files (`exports`)
+
+mqtt-gui puts a `.gitignore` file that holds `*` in a new data folder. It refuses a folder that
+already holds files and does not have that `.gitignore` file.
+
 mqtt-gui opens the archive at the first connect or search. It keeps the archive open until it quits
 or uses another data folder.
 While the archive is open, `mqtt read` and `mqtt export` cannot use that data folder.
+
+When the archive cannot store a message, for example because the disk is full, the session ends with
+an error. The next Connect opens the archive again. It refuses to do that while a search or an
+export uses the archive.
 
 The data folder cannot change while a session, a save, an export, or a publish runs. The sheet
 shows the reason. A change of the data folder removes the results of the Export section.
@@ -310,7 +328,36 @@ when the message files are written, the export files are complete, and the publi
 takes more than 30 seconds, the window opens again with **Force quit**. The stored messages stay in
 the archive after a forced quit.
 
-If the export or the publish failed, the window opens again and shows the error.
+If the session, the export, or the publish failed, the window opens again and shows the error.
+
+## Failures
+
+| Failure of | Shows in |
+|---|---|
+| A connection or a session | The Read section. While mqtt-gui tries to connect again, it shows "Can't reach the broker yet" with the reason. |
+| A search, or the next page of its results | The Export section, with **Retry** for a page. |
+| An export of all matches | The bar at the bottom of the Export section. |
+| A publish | The status line of the Publish section. |
+| A profile that does not open | The sheet. When the sheet is closed, a notification. |
+| A save of a profile | The sheet, and a notification. |
+| An export of one message | A notification. |
+
+When you look at another section, a notification also tells you that a session, an export, or a
+publish failed.
+
+The window shows at most 140 characters of an error, on one line. When the error is longer,
+**View details** opens the full text, and **Copy error** copies it. To close the details, press
+**Done** or Escape.
+
+## Notifications
+
+The notifications are at the bottom right of the window, with the newest one in front.
+
+- At most three notifications show. A fourth one removes the oldest one.
+- A notification with information closes after 6 seconds. A failure stays until you close it.
+- Hold the pointer over the notifications to spread them. Escape folds them again.
+- When the same notification occurs again, the window does not add a second one.
+- While the details of a notification are open, new notifications wait.
 
 ## Keys
 
@@ -329,12 +376,49 @@ If the export or the publish failed, the window opens again and shows the error.
 
 The shortcuts with Ctrl and Alt+T do nothing while the sheet or the error details are open.
 
-## Log
+## GPU
 
-The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs`, at the level `info`.
-`--log-level` changes the level, and `--log-level disabled` stops the log. The log lines of
-mqtt-gui never hold a password, a message body, a topic, or a search text. At the level `debug`, the
-MQTT client library also writes lines, and those lines can hold topics and topic filters.
+mqtt-gui draws with the GPU: DirectX 12 on Windows, Vulkan on Linux, and Metal on macOS. A Windows
+machine without a GPU uses the WARP software renderer, which is slow. When mqtt-gui cannot open a
+window, it writes the reason to the log and exits with code 1. The [mqtt](../tool-mqtt/readme.md)
+command needs no GPU.
+
+## Window
+
+- The window opens at 1280 x 800. The smallest size is 960 x 600.
+- You can drag the edge of the sidebar and of the inspector. The content between them keeps at least
+  376 points. When the window is too narrow, the inspector gets narrower first, and then the sidebar.
+- The colors follow the light or dark setting of the system while mqtt-gui runs.
+- On Windows and Linux, the window has the title bar of the system. On macOS, the toolbar is the
+  title bar.
+
+## Logging and diagnosing
+
+The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs`, at the level `info`. The
+popover of the pill shows the exact path. `--log-level` changes the level, and `--log-level disabled`
+stops the log. When the `RUST_LOG` environment variable is set, it replaces the level of
+`--log-level`.
+
+The log lines of mqtt-gui never hold a password, a message body, a topic, or a search text. At the
+level `debug`, the MQTT client library (rumqttc) also writes lines. Those lines can hold the topics
+that you publish to and your topic filters. To see the debug lines of the MQTT engine without them,
+use:
+
+```bash
+RUST_LOG=info,mqtt_core=debug mqtt-gui
+```
+
+To measure the speed of the window, set `RUNE_PERF_WARN=1` and `RUNE_COMMIT_BUDGET_MS=8`. Then start
+mqtt-gui from a terminal with `--log-level debug`. Rune prints each update of the window that takes
+more than 8 ms.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | mqtt-gui quit normally. |
+| 1 | The window could not start. |
+| 2 | A flag is not valid. |
 
 ## Demo mode (development)
 
@@ -348,24 +432,27 @@ MQTT_GUI_DEMO=flaky cargo run -p mqtt-gui --features demo --bin mqtt-gui-demo
 
 `MQTT_GUI_DEMO` selects the scenario:
 
-| Scenario | Shows |
-|---|---|
-| `live` (default) | A broker that accepts the connection and sends about 8 messages each second. |
-| `flaky` | The same broker, which drops the connection one time after 6 seconds. |
-| `error-details` | A connect that failed with an error of 2,000 characters, with its details open. |
-| `profiles` | The sheet over two profiles that load and one that cannot. |
-| `burst` | A broker that sends 10,000 messages, at most 2,000 each second, and then nothing. The window can show them at a lower rate. |
-| `seeded-read` | A connected window with a full list. The inspector shows a message with a topic of 300 characters. The list also holds a retained message and one that is not valid UTF-8. |
-| `seeded-topics` | A connected window with one message from each of 600 topics. The broker refused one topic filter. |
-| `seeded-export` | The Export section over an archive of 6,000 messages from 40 topics, after a search for `home/+/temperature`. |
-| `publish-paced` | The Publish section while it publishes 10 messages, one each second. |
-| `publish-template` | The Publish section with Template on, a sensor template, and its sample. |
+| Scenario | Shows | Used by |
+|---|---|---|
+| `live` (default) | A broker that accepts the connection and sends about 8 messages each second. | The [demo](#demo), and the check "Connected window" |
+| `flaky` | The same broker, which drops the connection one time after 6 seconds. | The check "Reconnect" |
+| `error-details` | A connect that failed with an error of 2,000 characters, with its details open. | The check "Long error" |
+| `profiles` | The sheet over two profiles that load and one that cannot. | The check "Profiles" |
+| `burst` | A broker that sends 10,000 messages, at most 2,000 each second, and then nothing. The window can show them at a lower rate. | The tests with the name `burst`, and the check "Speed" |
+| `seeded-read` | A connected window with a full list. The inspector shows a message with a topic of 300 characters. The list also holds a retained message and one that is not valid UTF-8. | The check "List and inspector" |
+| `seeded-topics` | A connected window with one message from each of 600 topics. The broker refused one topic filter. | The check "Topics" |
+| `seeded-export` | The Export section over an archive of 6,000 messages from 40 topics, after a search for `home/+/temperature`. | The check "Export" |
+| `publish-paced` | The Publish section while it publishes 10 messages, one each second. | The check "Publish" |
+| `publish-template` | The Publish section with Template on, a sensor template, and its sample. | The check "Template" |
 
 No session runs behind `seeded-read` and `seeded-topics`. After 3 seconds, the pill shows "Not
 receiving updates". In each scenario, a bulk export writes to `data/exports` in the temporary
 folder. The made-up broker confirms each message that you publish.
 
 Debug builds accept the agent flags of Rune, such as `--snap`, `--script`, and `--size`.
+
+The [demo](#demo) comes from the script `.demo/gui/live--read.json`. To record it again on Windows,
+run `bash .demos/record.sh gui tool-mqtt-gui` in Git Bash. `.demos/README.md` has the rules.
 
 ## Tests
 
@@ -374,6 +461,12 @@ The view tests run the real view without a window, a GPU, or a broker.
 ```bash
 cargo test -p mqtt-gui --features demo,test-harness
 ```
+
+- One suite sends random actions to the window, from fixed seeds. When it fails, it prints
+  `seed=<s> step=<i>` and the last ten actions. The same seed gives the same actions again.
+- `tests/secret_hygiene.rs` makes sure that a typed password does not reach the log, a notification,
+  or the accessibility tree.
+- `tests/logging.rs` makes sure that no log line at `info` or above holds a topic or a message body.
 
 The tests with the name `burst` that measure the time of each frame need a release build:
 
@@ -462,9 +555,75 @@ Template:
 2. Press Regenerate, and make sure that the sample changes.
 3. Press Edit…, and make sure that the sheet shows Done and not Connect.
 
+Speed:
+
+1. Set `RUNE_PERF_WARN=1` and `RUNE_COMMIT_BUDGET_MS=8`.
+2. Start the `burst` scenario as a release build, with `cargo run --release`.
+3. Connect, and select a message while the rows arrive.
+4. Make sure that Rune prints no update that takes more than 8 ms.
+
+## Manual checklist (per release)
+
+These checks need a broker on the local machine.
+
+Window:
+
+1. Start mqtt-gui on each operating system that you have.
+2. Change the system between light and dark while the window is open.
+3. Make sure that the colors of the window change too.
+4. Press the pill.
+5. Make sure that the log file exists at the path that the popover shows.
+
+Session:
+
+1. Connect to the broker with the topic filter `#`.
+2. In a terminal, run `mqtt publish -t demo/a -m hello`.
+3. Make sure that the list shows the message.
+4. Stop the broker, and make sure that the pill shows "Reconnecting".
+5. Start the broker, and make sure that the pill shows "Connected · 1 topic filter".
+6. Do steps 2 and 3 again.
+
+Broker that does not answer:
+
+1. Type a host that does not exist, and press Connect.
+2. Make sure that the Read section shows "Can't reach the broker yet" with the reason.
+3. Press Disconnect, and make sure that the pill shows "Not connected".
+
+Sign-in, with a broker that requires a user name and a password:
+
+1. Connect with a wrong password.
+2. Make sure that the pill shows "Failed", and that mqtt-gui does not try again.
+3. Type the correct password, and save the settings as a profile.
+4. Connect, and make sure that the session starts with the stored password.
+
+Publish while a session runs:
+
+1. Connect to the broker with the topic filter `#`.
+2. Publish a message 5 times in the Publish section.
+3. Make sure that the Read section shows the 5 messages, and that the session continues.
+
+Closing the window:
+
+1. Set the message files to At end, and connect.
+2. Close the window after some messages arrive.
+3. Make sure that mqtt-gui quits, and that `inbound` in the data folder holds the message files.
+
+Screen reader:
+
+1. Start the screen reader of the system.
+2. Start the `publish-paced` scenario.
+3. Make sure that the screen reader does not read each new count.
+
 ## Security notes
 
 - The stored password is not encrypted. Protect the profile folder as you protect a password file.
 - Without TLS, the password and every message cross the network as plain text.
 - Topics, messages, and error texts can come from other machines. mqtt-gui escapes control
   characters before it shows an error or a name.
+
+## Credits
+
+- [Rune](https://github.com/anomalyco/rune) (MIT) draws the window. It contains the fonts Inter and
+  IBM Plex Mono (SIL Open Font License).
+- The icons are from Lucide. The readme of
+  [common-gui-rune](../../libs/common-gui-rune/readme.md#credits) has their licenses.

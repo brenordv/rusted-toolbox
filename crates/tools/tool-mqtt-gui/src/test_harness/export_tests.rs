@@ -2,7 +2,9 @@
 //! export of every match.
 
 use super::builders::{archived, at, state};
-use super::scenes::{SEARCHED_TOPIC, cursor, long_error, searched, wheel_to_the_end};
+use super::scenes::{
+    SEARCHED_TOPIC, cursor, export_section, long_error, searched, wheel_to_the_end,
+};
 use super::services::ServiceCall;
 use super::{Harness, shared};
 use crate::archive::{ArchiveInput, BulkRequest};
@@ -30,12 +32,6 @@ const CLEAR_BUTTON: &str = "archive-clear";
 const SIDEBAR_SCROLL: &str = "archive-search-scroll";
 const RESULTS: &str = "archive-list";
 const TOPIC_ISSUE: &str = "The topic filter has a misplaced wildcard";
-
-fn export_section(size: (f32, f32)) -> Harness {
-    let mut h = Harness::new(state(), size);
-    h.section_chord(Section::Export);
-    h
-}
 
 /// The bulk export the services were last asked for.
 fn bulk_asked(h: &mut Harness) -> BulkRequest {
@@ -155,7 +151,7 @@ fn clear_empties_the_topic_filter_too() {
 }
 
 /// The search form at its tallest, every field with an issue.
-fn widest(s: &mut AppState) {
+pub(super) fn widest(s: &mut AppState) {
     let form = &mut s.archive.form;
     form.time_mode = TimeMode::Between;
     form.time_start.replace_text("yesterday");

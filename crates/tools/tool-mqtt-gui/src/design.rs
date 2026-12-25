@@ -41,3 +41,6 @@ pub const STATUS_TOPIC_CUT: usize = 38;
 /// The most characters of a topic in a toast: about one line of the card, so the sentence around
 /// it stays under the 140 characters after which a toast is cut.
 pub const TOAST_TOPIC_CUT: usize = 60;
+
+#[cfg(test)]
+mod tests;

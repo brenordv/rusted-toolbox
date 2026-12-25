@@ -1,56 +1,43 @@
 //! What mqtt-gui writes to its log: the start line, one session's start and end lines, the lines
 //! of a publish that completes, dies, is cancelled, cannot start, or does not stop, the lines of a
-//! session's failures, and the two lines of a close that waits past its bound. This is the only
-//! test in its binary, so a global subscriber sees every event.
+//! session's failures, and the two lines of a close that waits past its bound. No line at `info`
+//! or above, those of a bulk export included, holds a topic, a payload, a searched text, a
+//! password, or a user name. This is the only test in its binary, so a global subscriber sees
+//! every event.
+
+mod support;
 
 use chrono::{TimeDelta, Utc};
 use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
-use common_gui_capture::bridge::UiPort;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
-use mqtt_core::connection::Qos;
+use common_gui_capture::rules::TextMode;
+use common_gui_capture::runtime::{bulk_export, search_page};
 use mqtt_core::link::scripted::{ScriptedLink, Step};
-use mqtt_core::link::{IncomingPublish, LinkEvent};
 use mqtt_core::publisher::{PublishEnd, PublishSummary, publish_with};
-use mqtt_core::session::{Session, SessionEnd, SessionEvent, SessionSummary};
+use mqtt_core::session::{Session, SessionEnd};
+use mqtt_gui::archive::{ArchiveEffect, ArchiveInput};
 use mqtt_gui::log_start;
 use mqtt_gui::publish::{PublishInput, PublishRequest};
 use mqtt_gui::services::publishing::{PublishWork, spawn_run};
 use mqtt_gui::services::{log_done, session_parts, start_session};
-use mqtt_gui::state::{AppState, Effect, EngineDone, Input, UiDelivery};
+use mqtt_gui::state::{AppState, Effect, EngineDone, Input};
 use mqtt_gui::tasks::new_slot;
 use mqtt_gui::test_harness::builders::{compose, connect, summary};
-use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use support::{
+    ChannelPort, SharedBuffer, confirming_link, holds_a_message, info_and_above, one_message_link,
+};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
+use tracing_subscriber::fmt::writer::MakeWriterExt;
 
 const PASSWORD: &str = "marker-password";
 const BODY: &str = "marker-body";
 const TOPIC: &str = "marker/topic";
-
-#[derive(Clone, Default)]
-struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
-
-impl Write for SharedBuffer {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl SharedBuffer {
-    /// Removes and returns what was logged since the last call.
-    fn take(&self) -> String {
-        let bytes = std::mem::take(&mut *self.0.lock().unwrap());
-        String::from_utf8(bytes).unwrap()
-    }
-}
+const RECEIVED_TOPIC: &str = "home/kitchen/temperature";
+const USERNAME: &str = "reader";
 
 /// The one line of `logs` that holds `message`.
 fn line_with<'a>(logs: &'a str, message: &str) -> &'a str {
@@ -67,21 +54,6 @@ fn assert_holds(line: &str, fields: &[&str]) {
     }
 }
 
-/// Hands a session's output to the test as the app's port hands it to the window.
-struct ChannelPort(mpsc::UnboundedSender<Input>);
-
-impl UiPort<SessionEvent, SessionSummary> for ChannelPort {
-    fn deliver(&self, delivery: UiDelivery, ack: oneshot::Sender<()>) {
-        self.0.send(Input::Delivery(delivery)).unwrap();
-        ack.send(()).unwrap();
-    }
-
-    fn done(&self, done: EngineDone) {
-        log_done(&done);
-        self.0.send(Input::SessionDone(done)).unwrap();
-    }
-}
-
 /// Runs one session of `state` over a scripted broker that sends one message: Connect, the
 /// message, Disconnect, and the end.
 async fn run_a_session(state: &mut AppState) {
@@ -93,22 +65,7 @@ async fn run_a_session(state: &mut AppState) {
     };
     let slot = new_slot(request.paths.clone());
     let (config, sink) = session_parts(&request, &slot).await.unwrap();
-    let link = ScriptedLink::new([
-        Step::Event(LinkEvent::ConnAck {
-            session_present: false,
-        }),
-        Step::Event(LinkEvent::SubAck {
-            granted: vec![Some(Qos::AtMostOnce)],
-        }),
-        Step::Event(LinkEvent::Publish(IncomingPublish {
-            topic: "home/kitchen/temperature".to_owned(),
-            qos: Qos::AtMostOnce,
-            retain: false,
-            dup: false,
-            payload: BODY.as_bytes().to_vec(),
-        })),
-        Step::Pending,
-    ]);
+    let link = one_message_link(RECEIVED_TOPIC, BODY);
     let (channels, run) = Session::build_with(config, sink.clone(), link);
     let (posted, mut inputs) = mpsc::unbounded_channel();
     let (start, started) = oneshot::channel();
@@ -129,13 +86,7 @@ async fn run_a_session(state: &mut AppState) {
     loop {
         let input = inputs.recv().await.unwrap();
         let ended = matches!(input, Input::SessionDone(_));
-        let has_message = match &input {
-            Input::Delivery(delivery) => delivery
-                .events
-                .iter()
-                .any(|event| matches!(event, SessionEvent::Message { .. })),
-            _ => false,
-        };
+        let has_message = holds_a_message(&input);
         state.apply(input);
         if ended {
             break;
@@ -146,6 +97,43 @@ async fn run_a_session(state: &mut AppState) {
             state.connection.session().unwrap().stop();
         }
     }
+}
+
+/// Searches the archive of `state` for the received topic and body, and exports every match.
+/// Returns how the export ended.
+async fn run_an_export(state: &mut AppState) -> ExportOutcome {
+    let slot = new_slot(state.data_paths());
+    state.topic_search.replace_text(RECEIVED_TOPIC);
+    state.archive.form.text_mode = TextMode::Contains;
+    state.archive.form.text.replace_text(BODY);
+    let searching = state.apply(Input::Archive(ArchiveInput::SearchPressed));
+    let Ok([Effect::Archive(ArchiveEffect::Search(request))]) =
+        <[Effect; 1]>::try_from(searching.effects)
+    else {
+        panic!("Search did not ask for a page");
+    };
+    let generation = request.generation;
+    let page = search_page(&slot, request).await.unwrap();
+    state.apply(Input::Archive(ArchiveInput::PageLoaded {
+        generation,
+        elapsed_ms: 3,
+        result: Ok(page),
+    }));
+
+    let exporting = state.apply(Input::Archive(ArchiveInput::BulkExportPressed));
+    let Ok([Effect::Archive(ArchiveEffect::BulkExport(request))]) =
+        <[Effect; 1]>::try_from(exporting.effects)
+    else {
+        panic!("Export all matches did not ask for an export");
+    };
+    let export = request.export;
+    let outcome = bulk_export(&slot, request, |_| {}).await.unwrap();
+    state.apply(Input::Archive(ArchiveInput::BulkDone {
+        export,
+        elapsed_ms: 5,
+        result: Ok(outcome.clone()),
+    }));
+    outcome
 }
 
 /// Presses Publish in `state` and returns what the services were asked to publish.
@@ -181,18 +169,6 @@ where
         }
     }
     panic!("the run never ended");
-}
-
-/// A broker that takes one message at QoS 1 and confirms it.
-fn confirming_link() -> ScriptedLink {
-    ScriptedLink::new([
-        Step::Event(LinkEvent::ConnAck {
-            session_present: false,
-        }),
-        Step::Event(LinkEvent::PublishWritten),
-        Step::Event(LinkEvent::PubAck),
-        Step::Pending,
-    ])
 }
 
 /// Runs 4 and 5 of `state`, one that cannot start and one that does not stop after its cancel,
@@ -235,12 +211,13 @@ fn publishes_that_end_another_way(
 #[test]
 fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_waits() {
     let logs = SharedBuffer::default();
-    let writer = logs.clone();
+    let whole_run = SharedBuffer::default();
+    let (writer, keeper) = (logs.clone(), whole_run.clone());
     tracing::subscriber::set_global_default(
         tracing_subscriber::fmt()
             .with_max_level(tracing::Level::DEBUG)
             .with_ansi(false)
-            .with_writer(move || writer.clone())
+            .with_writer((move || writer.clone()).and(move || keeper.clone()))
             .finish(),
     )
     .unwrap();
@@ -268,7 +245,7 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
     let root = tempfile::tempdir().unwrap();
     let mut state = AppState::new(None, FileLogging::Off);
     state.form.host.replace_text("broker.example");
-    state.form.username.replace_text("reader");
+    state.form.username.replace_text(USERNAME);
     state.form.password_edit_mut().replace_text(PASSWORD);
     state.form.data_folder = root.path().join("data").display().to_string();
     let paused = tokio::runtime::Builder::new_current_thread()
@@ -291,6 +268,11 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
     for secret in [PASSWORD, BODY] {
         assert!(!session.contains(secret), "{secret} in:\n{session}");
     }
+
+    // A search of what it stored, and an export of every match.
+    let exported = paused.block_on(run_an_export(&mut state));
+    assert_eq!((exported.exported, exported.failed), (1, 0));
+    line_with(&logs.take(), "bulk export finished");
 
     // A publish, from the press to its end.
     state.form.password_edit_mut().replace_text(PASSWORD);
@@ -401,5 +383,12 @@ fn the_log_tells_the_start_a_session_a_publish_their_failures_and_a_close_that_w
         "force quit: stopped waiting for running work",
     ] {
         assert_holds(line_with(&quit, message), &["still_running=[Session]"]);
+    }
+
+    let whole_run = whole_run.take();
+    let lasting = info_and_above(&whole_run).join("\n");
+    assert!(lasting.contains("Session ended") && lasting.contains("force quit"));
+    for private in [RECEIVED_TOPIC, TOPIC, BODY, PASSWORD, USERNAME] {
+        assert!(!lasting.contains(private), "{private} in:\n{lasting}");
     }
 }
