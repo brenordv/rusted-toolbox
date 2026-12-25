@@ -80,7 +80,8 @@ fn replace(mut temp: TempPath, output_path: &Path) -> Result<(), PathPersistErro
 /// must not cross filesystems. A destination being replaced keeps its own
 /// permissions rather than inheriting the temp file's. On Windows, a destination
 /// that another program has open blocks the calling thread for up to half a
-/// second while the rename is tried again.
+/// second while the rename is tried again. A destination that can never be
+/// replaced, such as a folder, also fails only after that time.
 ///
 /// # Errors
 /// Fails when the temp file cannot be created, when `write` fails (its error
@@ -223,14 +224,18 @@ mod tests {
         );
     }
 
-    /// Runs `write_via_temp` over `dest` while another handle, opened just before the rename,
-    /// keeps the destination open for `held_for`.
+    /// Runs `write_via_temp` over `dest` while the handle that `open` gives for the temp file's
+    /// path, opened just before the rename, stays open for `held_for`.
     #[cfg(windows)]
-    fn replace_while_open(dest: &Path, held_for: Duration) -> Result<()> {
+    fn replace_while_open(
+        dest: &Path,
+        held_for: Duration,
+        open: impl FnOnce(&Path) -> io::Result<std::fs::File>,
+    ) -> Result<()> {
         let mut holder = None;
         let result = write_via_temp(dest, |temp_file| {
             std::fs::write(temp_file, b"new")?;
-            let open = std::fs::File::open(dest)?;
+            let open = open(temp_file)?;
             holder = Some(std::thread::spawn(move || {
                 std::thread::sleep(held_for);
                 drop(open);
@@ -248,7 +253,31 @@ mod tests {
         let dest = dir.path().join("out.bin");
         std::fs::write(&dest, b"old").unwrap();
 
-        replace_while_open(&dest, Duration::from_millis(100)).unwrap();
+        replace_while_open(&dest, Duration::from_millis(100), |_| {
+            std::fs::File::open(&dest)
+        })
+        .unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(directory_entry_count(dir.path()), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_temp_file_another_program_has_open_for_a_moment_still_replaces_the_destination() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.bin");
+        std::fs::write(&dest, b"old").unwrap();
+
+        replace_while_open(&dest, Duration::from_millis(100), |temp_file| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(temp_file)
+        })
+        .unwrap();
 
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
         assert_eq!(directory_entry_count(dir.path()), 1);
@@ -261,7 +290,8 @@ mod tests {
         let dest = dir.path().join("out.bin");
         std::fs::write(&dest, b"old").unwrap();
 
-        let error = replace_while_open(&dest, REPLACE_PATIENCE * 3).unwrap_err();
+        let error = replace_while_open(&dest, REPLACE_PATIENCE * 3, |_| std::fs::File::open(&dest))
+            .unwrap_err();
 
         assert!(format!("{error:#}").contains("out.bin"), "{error:#}");
         assert_eq!(std::fs::read(&dest).unwrap(), b"old");
