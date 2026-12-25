@@ -16,6 +16,7 @@ use common_gui_rune::parts::{
     BadgeTone, ListHeight, ListRows, action_row, badge, choice_switch, detail_row, field_label,
     issue, list_box, reveal, section_header, warning,
 };
+use common_gui_rune::text::breakable;
 use common_gui_rune::tokens::{
     CONTROL_HEIGHT, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_CAPTION, TYPE_LABEL,
     TYPE_MONO,
@@ -26,7 +27,6 @@ use rune_kit::{Button, ButtonVariant, Checkbox, Kit, RadioGroup, RadioItem, Scro
 use seal_crypto::Direction;
 use std::borrow::Cow;
 use std::path::PathBuf;
-use unicode_segmentation::UnicodeSegmentation;
 
 /// The Files tab's scroll viewport.
 pub const FILES_SCROLL_KEY: &str = "seal-files-scroll";
@@ -82,22 +82,6 @@ pub fn remove_key(index: usize) -> String {
 /// The key of the path text of the row at `index`.
 pub fn file_path_key(index: usize) -> String {
     format!("seal-files-path-{index}")
-}
-
-/// `text` with a zero-width space between each two graphemes, so a layout that breaks lines only
-/// between words can break it anywhere. A grapheme (a letter with its combining marks, an emoji
-/// sequence) is never split.
-pub(super) fn breakable(text: &str) -> String {
-    let mut graphemes = text.graphemes(true);
-    let mut out = String::with_capacity(text.len() * 2);
-    if let Some(first) = graphemes.next() {
-        out.push_str(first);
-    }
-    for grapheme in graphemes {
-        out.push('\u{200B}');
-        out.push_str(grapheme);
-    }
-    out
 }
 
 /// The Files tab.

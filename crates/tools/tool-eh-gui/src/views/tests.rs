@@ -3,7 +3,6 @@ use crate::archive::results::{More, Results};
 use crate::archive::{ArchiveEffect, ArchiveInput};
 use crate::bridge::UiDelivery;
 use crate::form::{AuthChoice, CredentialChoice};
-use crate::read::rows::ROW_CAP;
 use crate::state::{Effect, Input};
 use crate::test_harness::builders::{
     connected, export_results, export_state, open_sheet, record, send_running, send_state, state,
@@ -16,6 +15,7 @@ use crate::test_harness::{
 use common_capture::stats::StatsSnapshot;
 use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::list::ROW_CAP;
 use common_gui_rune::tokens::WORKSPACE_MIN;
 use eh_core::engine::EngineEvent;
 use rune::{Key, KeyEvent, Mods, Runtime};
@@ -320,7 +320,7 @@ fn a_stale_feed_shows_on_the_pill() {
         .build()
         .unwrap();
     let mut s = connected(&tokio);
-    s.read.feed_stale = true;
+    s.read.live.feed_stale = true;
 
     let rt = runtime(s);
 
@@ -354,7 +354,7 @@ fn the_find_shortcut_focuses_the_quick_search() {
     });
     settle(&mut rt);
 
-    assert!(rt.state.read.search_edit.focused);
+    assert!(rt.state.read.list.search_edit.focused);
 }
 
 #[test]

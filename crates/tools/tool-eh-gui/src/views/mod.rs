@@ -6,7 +6,6 @@ mod export;
 mod inspector;
 mod message_list;
 mod read;
-mod rules_form;
 mod sections;
 mod send;
 pub(crate) mod shell;
@@ -14,13 +13,14 @@ pub(crate) mod shell;
 pub use connect::{CONNECTION_STRING_EXAMPLE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES, hints};
 pub use export::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY};
 pub use inspector::{EXPORT_METADATA_KEY, READ_METADATA_KEY};
-pub use read::{PARTITIONS_SCROLL_KEY, SEARCH_KEY};
+pub use read::PARTITIONS_SCROLL_KEY;
 pub use send::sidebar::{CORRELATION_ID_KEY, COUNT_KEY, INTERVAL_KEY, PROPERTIES_KEY};
 pub use send::template::{PLACEHOLDERS_KEY, REGENERATE_KEY, SWITCH_KEY};
 pub use send::{BODY_KEY, SEND_BUTTON_KEY};
 pub use shell::PILL_SCROLL_KEY;
 
 use crate::state::AppState;
+use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::keys::is_chord;
 use common_gui_rune::notices::{details_sheet, fan_out_toasts, fold_toasts_on_escape, toast_stack};
 use rune::{Cx, El, KeyEvent, Tx};
@@ -49,7 +49,7 @@ pub fn window_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if is_chord("mod+f", key, tx) {
-        tx.focus(read::SEARCH_KEY, true);
+        tx.focus(SEARCH_KEY, true);
         return true;
     }
     if is_chord("alt+t", key, tx) {

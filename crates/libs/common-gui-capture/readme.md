@@ -11,15 +11,24 @@ The window parts that any tool can use (tokens, parts, toasts, and the error det
 | Module | Holds |
 |---|---|
 | `bridge` | `spawn_session`, `EngineSession`, `UiDelivery`, `EngineDone`, and the `UiPort` trait |
-| `store_slot` | `StoreSlot`, the one archive handle of an app, and the `SlotStore` trait |
-| `runtime` | the `ShellApp` trait, the ticker, and the helpers that post answers to the window |
+| `store_slot` | `StoreSlot`, the one archive handle of an app, and the `SlotStore` and `ArchiveAccess` traits |
+| `runtime` | the `ShellApp` and `ReadApp` traits, the ticker, and the helpers that post answers to the window |
 | `quit` | `QuitWatch`, the `QuitJob` trait, and `still_finishing_text` |
 | `session_log` | `SessionLog` and `LogLine` |
 | `profiles` | `Profiles`, the model of the profile picker, and `HomeChange` |
 | `new_profile` | `NewProfileRow`, the model of the Save as profile row |
+| `list` | `LiveList`, the live rows of a session, with `RowBuffer`, `RowSource`, `Selected`, and `TailState` |
+| `search` | the quick search of a list: `Matcher`, `SearchState`, and `RebuildRequest` |
+| `live` | `LiveStats`, the live statistics, with the quiet state and the stale feed |
+| `inspector` | `InspectorState`, the selected message, its copy feedback, and its export |
+| `rules` | `RulesForm`, the draft of a time rule and a text rule |
 | `views::connect` | `secret_field` and `storage_group` of the connect sheet |
 | `views::profiles` | `profile_group` and `PickerWords` |
 | `views::pill` | `session_log_section` and `log_file_row` of the connection popover |
+| `views::list` | `message_list`, its columns, and the pill for new messages |
+| `views::search` | `search_bar` and `evicted_caption`, above a live list |
+| `views::inspector` | `inspector_pane` and `TitleParts` |
+| `views::rules` | `rules_fields`, the fields of a rules form |
 
 ## What a tool supplies
 
@@ -36,6 +45,13 @@ A tool supplies its types through traits, and its sentences through words struct
 | `ProfilesHost`, `PickerWords` | its state, and the words of the Profile group |
 | `StorageSlot`, `StorageWords` | its data folder and message files, and the note about its archive |
 | `SecretFieldWords` | the key, the label, and the hint of a secret field |
+| `ListRecord` (in `common-capture`) | the key, the row key, and the search fields of its message type |
+| `ArchiveAccess` | how to write one archived message to a file |
+| `ReadApp` | the input that moves new rows onto the list |
+| `ListHost`, `ListSpec` | its lists and their inputs, and the columns, the keys, and the row labels of each list |
+| `LiveListSlot` | its live list, and the inputs of the quick search |
+| `InspectorHost`, `InspectorSpec` | its inspectors, and the title, the time line, the badge, and the metadata card of a message |
+| `RulesSlot`, `RulesSpec` | one rules form in its state, and whether the form has a time rule |
 
 `ProfilesHost` and `session_log_section` need a state that implements `NoticeHost` from
 `common-gui-rune`.
@@ -117,6 +133,44 @@ holds the data folder, and the reason shows under it.
 
 `SessionLog` counts the lines that the user did not see, for the count in the pill. The app passes
 `seen` with each line. Pass `true` while the popover is open, and for a line that needs no attention.
+
+## The live list
+
+`LiveList` keeps the messages of one session. It is generic over the message type (`ListRecord`).
+
+- `push` holds a new message back. `flush` moves the messages onto the list. `spawn_list_flush`
+  sends the flush input of the app four times a second.
+- The list keeps 5,000 rows and 256 MiB of body text at most. The oldest rows leave first.
+- The app calls `restart` when a session starts, and `end` when it ends. `restart` also makes sure
+  that no search result of an earlier session lands.
+- `search_edited` gives a `RebuildRequest`. Pass it to `spawn_rebuild`, and pass the answer to
+  `rebuilt`. The scan runs on a blocking thread.
+- `selection` and `step` give a `Selected`. Pass it to the `select` function of the inspector. The
+  selected message stays in the inspector after its row leaves the list.
+- `tick` updates the number in the pill for new messages. Call it once a second.
+
+A list that does not use `LiveList` implements `RowSource`, for example for the results of an
+archive search.
+
+## Columns
+
+A `ListSpec` is a `static` of the app. It names the columns, the keys, and the row label, and it
+says whether the list follows its last row.
+
+- `ColumnWidth::Fixed` gives a width in points. `ColumnWidth::Grow` gives a share of the free
+  width, and a minimum.
+- `time_column`, `size_column`, and `preview_column` make the columns that each tool has.
+- `Cut::Middle` keeps both ends of a value in view, and the value is then the tooltip. The tooltip
+  shows 500 characters at most (`TOOLTIP_MAX_CHARS`).
+
+## The inspector
+
+`inspector_pane` shows the selected message. `TitleParts` splits its title: `lead` is cut in the
+middle when the pane is too narrow, and `tail` is never cut.
+
+An export runs in two steps. `ExportPressed` starts the first step, and the pane opens the save
+dialog. The answer gives an `ExportOneRequest`, and `spawn_export_one` writes the file. An answer
+that arrives after the session ended writes nothing, and a toast says so.
 
 ## Log lines
 

@@ -4,11 +4,11 @@
 mod workspace;
 
 pub use workspace::{
-    LabelSide, Metric, SheetFrame, body_editor, body_text, column_header, empty_state,
-    empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
-    labeled_switch, list_cell, list_row, live_numbers, metadata_card, pill_face, popover_body,
-    sample_block, sheet, small_icon, stat_tile, status_dot, toolbar_reason, warning_badge,
-    warning_count,
+    LabelSide, Metric, SheetFrame, body_editor, body_text, column_header, column_label,
+    empty_state, empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
+    labeled_switch, list_cell, list_frame, list_icon, list_row, list_text, live_numbers,
+    metadata_card, pill_face, popover_body, sample_block, sheet, small_icon, stat_tile, status_dot,
+    toolbar_reason, warning_badge, warning_count,
 };
 
 use crate::motion::CONTROL_PAIR;

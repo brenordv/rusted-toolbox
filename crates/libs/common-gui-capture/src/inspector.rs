@@ -1,0 +1,479 @@
+//! An inspector's model: the selected message, what the body area shows, copy feedback, and
+//! exporting one message through the save dialog and a background write. Each section of an app
+//! owns one [`InspectorState`].
+
+use crate::list::{ListRecord, Selected};
+use chrono::{DateTime, Utc};
+use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_capture_store::paths::DataPaths;
+use common_gui_rune::notices::{FEEDBACK_FOR, ToastKind};
+use common_gui_rune::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH};
+use common_utils::string_utils::{cut_at_char_boundary, format_bytes_to_string};
+use rune_kit::PaneState;
+use std::fmt::Debug;
+use std::path::{Path, PathBuf};
+use tracing::{debug, info, warn};
+
+/// The most body bytes the inspector shows; copying takes the whole body.
+pub const BODY_DISPLAY_CAP: usize = 256 * 1024;
+
+/// Where exporting the selected message is. `owner` is the token of the rows the message came
+/// from (a session for live rows, a data folder for archived ones); a dialog answer or a result
+/// for another owner is not this export's.
+#[derive(Debug, Default)]
+pub enum ExportPhase<K> {
+    #[default]
+    Idle,
+    /// The save dialog is open for `key`.
+    Picking {
+        owner: u64,
+        key: K,
+        key_str: String,
+        paths: DataPaths,
+    },
+    /// The file is being written.
+    Running { owner: u64, key: K, key_str: String },
+}
+
+impl<K> ExportPhase<K> {
+    pub fn is_idle(&self) -> bool {
+        match self {
+            Self::Idle => true,
+            Self::Picking { .. } | Self::Running { .. } => false,
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        match self {
+            Self::Running { .. } => true,
+            Self::Idle | Self::Picking { .. } => false,
+        }
+    }
+
+    /// The phase if it is still writing a file, `Idle` otherwise.
+    fn running_only(self) -> Self {
+        match self {
+            running @ Self::Running { .. } => running,
+            Self::Idle | Self::Picking { .. } => Self::Idle,
+        }
+    }
+}
+
+/// What a feedback label says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedbackKind {
+    CopiedBody,
+    CopiedJson,
+    Exported,
+}
+
+/// A short-lived label on one message's action button.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Feedback<K> {
+    pub key: K,
+    pub kind: FeedbackKind,
+    pub until: DateTime<Utc>,
+}
+
+impl<K: Eq> Feedback<K> {
+    pub fn new(key: K, kind: FeedbackKind, now: DateTime<Utc>) -> Self {
+        Self {
+            key,
+            kind,
+            until: now + FEEDBACK_FOR,
+        }
+    }
+
+    /// Whether the label shows `kind` for `key`.
+    pub fn shows(&self, key: &K, kind: FeedbackKind) -> bool {
+        self.key == *key && self.kind == kind
+    }
+}
+
+/// Something that happened in an inspector.
+#[derive(Debug)]
+pub enum InspectorInput<K> {
+    /// The selected message's body or JSON reached the clipboard.
+    Copied {
+        kind: FeedbackKind,
+        now: DateTime<Utc>,
+    },
+    CopyFailed(String),
+    ExportPressed,
+    /// The save dialog opened for `key` of `owner` answered.
+    ExportAnswered {
+        owner: u64,
+        key: K,
+        answer: Result<Option<PathBuf>, String>,
+    },
+    ExportDone {
+        owner: u64,
+        key: K,
+        result: Result<(), String>,
+        now: DateTime<Utc>,
+    },
+}
+
+/// Write one archived message to a file the user chose; the result goes back to `section`.
+#[derive(Debug)]
+pub struct ExportOneRequest<R: ListRecord, Sec> {
+    pub section: Sec,
+    pub owner: u64,
+    pub key: R::Key,
+    pub key_str: String,
+    pub options: ExportOptions,
+    pub destination: PathBuf,
+    pub paths: DataPaths,
+}
+
+/// What an inspector transition did.
+#[derive(Debug)]
+pub struct InspectorOutcome<R: ListRecord, Sec> {
+    pub export: Option<ExportOneRequest<R, Sec>>,
+    pub changed: bool,
+    pub toasts: Vec<(ToastKind, String)>,
+}
+
+impl<R: ListRecord, Sec> Default for InspectorOutcome<R, Sec> {
+    fn default() -> Self {
+        Self {
+            export: None,
+            changed: false,
+            toasts: Vec::new(),
+        }
+    }
+}
+
+impl<R: ListRecord, Sec> InspectorOutcome<R, Sec> {
+    fn changed() -> Self {
+        Self {
+            changed: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// What the section an inspector belongs to tells each transition: which section it is, the
+/// token of the rows' current source (a session or a data folder; `None` when there is none),
+/// the data folder an export reads, and what to say when a file is picked after its export was
+/// dropped.
+#[derive(Clone, Copy, Debug)]
+pub struct InspectorContext<'a, Sec> {
+    pub section: Sec,
+    pub owner: Option<u64>,
+    pub paths: &'a DataPaths,
+    pub dropped_answer: &'static str,
+}
+
+/// One section's inspector: the selected message, its copy feedback, exporting it, the export
+/// picks, and the pane.
+#[derive(Debug)]
+pub struct InspectorState<R: ListRecord> {
+    pub selected: Option<Selected<R>>,
+    pub feedback: Option<Feedback<R::Key>>,
+    pub export: ExportPhase<R::Key>,
+    pub format: ExportFormat,
+    pub metadata: bool,
+    pub pane: PaneState,
+}
+
+impl<R: ListRecord> Default for InspectorState<R> {
+    fn default() -> Self {
+        Self::with_export(ExportFormat::Txt, true)
+    }
+}
+
+impl<R: ListRecord> InspectorState<R> {
+    /// A closed inspector whose exports start as `format`, with or without metadata.
+    pub fn with_export(format: ExportFormat, metadata: bool) -> Self {
+        Self {
+            selected: None,
+            feedback: None,
+            export: ExportPhase::Idle,
+            format,
+            metadata,
+            pane: PaneState::new(INSPECTOR_WIDTH)
+                .range(INSPECTOR_MIN, INSPECTOR_MAX)
+                .collapsed(),
+        }
+    }
+
+    /// The rows it showed are gone: no selection or feedback, the pane closed, an open save
+    /// dialog dropped. An export still writing a file stays, and so do the picks and the pane's
+    /// width.
+    pub fn reset(&mut self) {
+        self.selected = None;
+        self.feedback = None;
+        self.export = std::mem::take(&mut self.export).running_only();
+        self.pane.set_open(false);
+    }
+
+    pub fn select(&mut self, selected: Selected<R>) {
+        self.selected = Some(selected);
+        self.pane.set_open(true);
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected = None;
+        self.pane.set_open(false);
+    }
+
+    /// Ends feedback whose time is up; true when something shown changed.
+    pub fn tick(&mut self, now: DateTime<Utc>) -> bool {
+        if self.feedback.as_ref().is_some_and(|f| now >= f.until) {
+            self.feedback = None;
+            return true;
+        }
+        false
+    }
+
+    /// Applies `input` for the section `cx` describes.
+    pub fn apply<Sec: Copy + Debug>(
+        &mut self,
+        input: InspectorInput<R::Key>,
+        cx: InspectorContext<'_, Sec>,
+    ) -> InspectorOutcome<R, Sec> {
+        match input {
+            InspectorInput::Copied { kind, now } => {
+                if let Some(selected) = &self.selected {
+                    self.feedback = Some(Feedback::new(selected.key.clone(), kind, now));
+                }
+                InspectorOutcome::changed()
+            }
+            InspectorInput::CopyFailed(text) => InspectorOutcome {
+                toasts: vec![(ToastKind::Danger, text)],
+                ..InspectorOutcome::changed()
+            },
+            InspectorInput::ExportPressed => self.export_pressed(cx),
+            InspectorInput::ExportAnswered { owner, key, answer } => {
+                self.export_answered(owner, &key, answer, cx)
+            }
+            InspectorInput::ExportDone {
+                owner,
+                key,
+                result,
+                now,
+            } => self.export_done(owner, key, result, now, cx),
+        }
+    }
+
+    /// Export pressed: the save dialog opens for the selection, unless an export is under way.
+    fn export_pressed<Sec: Copy + Debug>(
+        &mut self,
+        cx: InspectorContext<'_, Sec>,
+    ) -> InspectorOutcome<R, Sec> {
+        let (Some(selected), Some(owner), true) = (&self.selected, cx.owner, self.export.is_idle())
+        else {
+            debug!(
+                section = ?cx.section,
+                "export ignored: no selection, no rows, or an export already runs"
+            );
+            return InspectorOutcome::default();
+        };
+        self.export = ExportPhase::Picking {
+            owner,
+            key: selected.key.clone(),
+            key_str: selected.key_str.clone(),
+            paths: cx.paths.clone(),
+        };
+        InspectorOutcome::changed()
+    }
+
+    /// The save dialog opened for `key` of `owner` answered; any other answer is dropped.
+    fn export_answered<Sec: Copy + Debug>(
+        &mut self,
+        owner: u64,
+        key: &R::Key,
+        answer: Result<Option<PathBuf>, String>,
+        cx: InspectorContext<'_, Sec>,
+    ) -> InspectorOutcome<R, Sec> {
+        let (picking_owner, picking_key, key_str, paths) = match std::mem::take(&mut self.export) {
+            ExportPhase::Picking {
+                owner,
+                key,
+                key_str,
+                paths,
+            } => (owner, key, key_str, paths),
+            phase @ (ExportPhase::Idle | ExportPhase::Running { .. }) => {
+                self.export = phase;
+                return late_answer(owner, &answer, cx);
+            }
+        };
+        if picking_owner != owner || picking_key != *key {
+            debug!(
+                section = ?cx.section,
+                owner, "a save dialog answer for another export was dropped"
+            );
+            self.export = ExportPhase::Picking {
+                owner: picking_owner,
+                key: picking_key,
+                key_str,
+                paths,
+            };
+            return InspectorOutcome::default();
+        }
+        match answer {
+            Ok(None) => InspectorOutcome::changed(),
+            Err(error) => dialog_failed(&error),
+            Ok(Some(destination)) => {
+                let options = export_options(self.format, self.metadata, &destination);
+                self.export = ExportPhase::Running {
+                    owner,
+                    key: picking_key.clone(),
+                    key_str: key_str.clone(),
+                };
+                InspectorOutcome {
+                    export: Some(ExportOneRequest {
+                        section: cx.section,
+                        owner,
+                        key: picking_key,
+                        key_str,
+                        options,
+                        destination,
+                        paths,
+                    }),
+                    ..InspectorOutcome::changed()
+                }
+            }
+        }
+    }
+
+    /// A background export ended. A failure always shows; "Exported" shows only on the message
+    /// it was for, while its rows are still the ones shown.
+    fn export_done<Sec: Copy + Debug>(
+        &mut self,
+        owner: u64,
+        key: R::Key,
+        result: Result<(), String>,
+        now: DateTime<Utc>,
+        cx: InspectorContext<'_, Sec>,
+    ) -> InspectorOutcome<R, Sec> {
+        let ours = match &self.export {
+            ExportPhase::Running {
+                owner: running_owner,
+                key: running_key,
+                key_str,
+            } if *running_owner == owner && *running_key == key => Some(key_str.clone()),
+            ExportPhase::Running { .. } | ExportPhase::Idle | ExportPhase::Picking { .. } => None,
+        };
+        if ours.is_some() {
+            self.export = ExportPhase::Idle;
+        }
+        // A result for an export this inspector no longer runs has no row key to name it by.
+        let key_str = ours.unwrap_or_else(|| format!("{key:?}"));
+        let format = self.format;
+        match result {
+            Ok(()) => {
+                info!(
+                    section = ?cx.section,
+                    owner,
+                    key = %key_str,
+                    format = ?format,
+                    metadata = self.metadata,
+                    "exported one message"
+                );
+                let selected = self.selected.as_ref().is_some_and(|s| s.key == key);
+                if selected && cx.owner == Some(owner) {
+                    self.feedback = Some(Feedback::new(key, FeedbackKind::Exported, now));
+                }
+                InspectorOutcome::changed()
+            }
+            Err(error) => {
+                warn!(
+                    section = ?cx.section,
+                    owner,
+                    key = %key_str,
+                    format = ?format,
+                    error = %error,
+                    "exporting one message failed"
+                );
+                InspectorOutcome {
+                    toasts: vec![(
+                        ToastKind::Danger,
+                        format!("Could not export the message: {error}"),
+                    )],
+                    ..InspectorOutcome::changed()
+                }
+            }
+        }
+    }
+}
+
+/// A save dialog answered after its export was dropped. A picked file is not written, and the
+/// user is told; a cancel needs nothing.
+fn late_answer<R: ListRecord, Sec: Copy + Debug>(
+    owner: u64,
+    answer: &Result<Option<PathBuf>, String>,
+    cx: InspectorContext<'_, Sec>,
+) -> InspectorOutcome<R, Sec> {
+    debug!(
+        section = ?cx.section,
+        owner, "a save dialog answer with no dialog open was dropped"
+    );
+    match answer {
+        Ok(Some(_)) => InspectorOutcome {
+            toasts: vec![(ToastKind::Info, cx.dropped_answer.to_owned())],
+            ..InspectorOutcome::changed()
+        },
+        Err(error) => dialog_failed(error),
+        Ok(None) => InspectorOutcome::default(),
+    }
+}
+
+/// The save dialog could not be shown: a danger toast with the reason.
+fn dialog_failed<R: ListRecord, Sec>(error: &str) -> InspectorOutcome<R, Sec> {
+    warn!(error = %error, "the save dialog failed");
+    InspectorOutcome {
+        toasts: vec![(
+            ToastKind::Danger,
+            format!("Could not open the save dialog: {error}"),
+        )],
+        ..InspectorOutcome::changed()
+    }
+}
+
+/// The part of `body` the inspector shows, and the caption saying it was cut.
+pub fn shown_body(body: &str) -> (&str, Option<String>) {
+    if body.len() <= BODY_DISPLAY_CAP {
+        return (body, None);
+    }
+    let caption = format!(
+        "Showing the first {}. Copy body copies all {}.",
+        format_bytes_to_string(BODY_DISPLAY_CAP as u64),
+        format_bytes_to_string(body.len() as u64)
+    );
+    (cut_at_char_boundary(body, BODY_DISPLAY_CAP), Some(caption))
+}
+
+/// `record` as pretty JSON, with its own field names.
+///
+/// # Errors
+/// Fails when serialization fails; the text is shown in a toast.
+pub fn record_json<R: ListRecord>(record: &R) -> Result<String, String> {
+    serde_json::to_string_pretty(record)
+        .map_err(|error| format!("Could not write the message as JSON: {error}"))
+}
+
+/// The suggested file name for exporting the message keyed `key_str` as `format`.
+pub fn export_file_name(key_str: &str, format: ExportFormat) -> String {
+    format!("{key_str}.{}", format.extension())
+}
+
+/// The options for writing one message to `destination`. The archive's export log is not
+/// touched by a single-message export, so the skip and condense settings stay off.
+pub fn export_options(format: ExportFormat, metadata: bool, destination: &Path) -> ExportOptions {
+    ExportOptions {
+        format,
+        include_metadata: metadata,
+        condense_output: false,
+        use_local_time: false,
+        export_folder: destination
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default(),
+        skip_already_exported: false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

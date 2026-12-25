@@ -1495,10 +1495,12 @@ dependencies = [
  "common-cli",
  "common-gui-rune",
  "common-utils",
+ "regex",
  "rstest",
  "rune",
  "rune-kit",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",
@@ -1517,6 +1519,7 @@ dependencies = [
  "rune-kit",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "windows 0.101.0",
 ]
 
@@ -1566,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "common-utils"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2501,7 +2504,6 @@ dependencies = [
  "eh-core",
  "eh-persistence",
  "rand 0.10.5",
- "regex",
  "rstest",
  "rune",
  "rune-kit",
@@ -7861,7 +7863,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
- "unicode-segmentation",
 ]
 
 [[package]]

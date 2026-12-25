@@ -1,17 +1,17 @@
-//! The Read list's quick search: an ephemeral view filter over the rows on screen.
+//! A live list's quick search: an ephemeral view filter over the rows on screen.
 //!
-//! It matches with phase 2's `contains_any_ci`, the same primitive capture filters use, so the
-//! two cannot drift on what "contains" means. It does not reuse `CaptureFilters` itself: capture
+//! It matches with [`contains_any_ci`], the same primitive capture filters use, so the two
+//! cannot drift on what "contains" means. It does not reuse `CaptureFilters` itself: capture
 //! filters decide what a run keeps and emits, this decides which rows the list shows, and it
-//! also looks at the message and correlation ids.
+//! also looks at the record's [`search_fields`](ListRecord::search_fields).
 
-use crate::read::rows::RowBuffer;
+use crate::list::{ListRecord, RowBuffer};
 use common_capture::filters::contains_any_ci;
-use eh_core::models::CapturedMessage;
 use regex::{Regex, RegexBuilder};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use tokio::task::JoinError;
 
 /// The longest pattern the search compiles.
 pub const MAX_PATTERN_CHARS: usize = 1_000;
@@ -59,20 +59,18 @@ impl Matcher {
             .map_err(|error| format!("Invalid regular expression: {error}"))
     }
 
-    /// Whether `message`'s body, message id, or correlation id matches.
-    pub fn matches(&self, message: &CapturedMessage) -> bool {
-        let ids = [&message.message_id, &message.correlation_id];
+    /// Whether `record`'s body matches, or the first of its search fields that does.
+    pub fn matches<R: ListRecord>(&self, record: &R) -> bool {
         match self {
             Self::Contains(needles) => {
-                contains_any_ci(&message.body, needles)
-                    || ids
-                        .into_iter()
-                        .flatten()
-                        .any(|id| contains_any_ci(id, needles))
+                contains_any_ci(record.body(), needles)
+                    || record
+                        .search_fields()
+                        .any(|field| contains_any_ci(field, needles))
             }
             Self::Regex(regex) => {
-                regex.is_match(&message.body)
-                    || ids.into_iter().flatten().any(|id| regex.is_match(id))
+                regex.is_match(record.body())
+                    || record.search_fields().any(|field| regex.is_match(field))
             }
         }
     }
@@ -103,18 +101,18 @@ pub enum SearchState {
 /// A rebuild to run off the UI thread: match `rows` with `matcher` unless `generation` moves on
 /// from `current`.
 #[derive(Debug)]
-pub struct RebuildRequest {
+pub struct RebuildRequest<R> {
     pub generation: Arc<AtomicU64>,
     pub current: u64,
     pub matcher: Matcher,
-    pub rows: Vec<(u64, Arc<CapturedMessage>)>,
+    pub rows: Vec<(u64, Arc<R>)>,
     /// The newest index in `rows`; rows after it arrived later.
     pub upto: Option<u64>,
     /// A follow-up appends to `visible` instead of replacing it.
     pub follow_up: bool,
 }
 
-impl RebuildRequest {
+impl<R: ListRecord> RebuildRequest<R> {
     /// Whether the search this request belongs to is still the current one.
     pub fn is_current(&self) -> bool {
         self.generation.load(Ordering::Acquire) == self.current
@@ -127,7 +125,7 @@ impl RebuildRequest {
             if scanned % SCAN_CHECK_EVERY == 0 && !self.is_current() {
                 return None;
             }
-            if self.matcher.matches(message) {
+            if self.matcher.matches(message.as_ref()) {
                 matches.push(*index);
             }
         }
@@ -150,7 +148,7 @@ pub struct Rebuilt {
 
 /// What landing a rebuild did.
 #[derive(Debug)]
-pub enum Landing {
+pub enum Landing<R> {
     /// Not the current rebuild; nothing changed.
     Dropped,
     /// `visible` changed.
@@ -159,7 +157,7 @@ pub enum Landing {
     Failed(String),
     /// `visible` holds the result up to `upto`; more rows arrived than the UI thread matches,
     /// so this rebuild covers them.
-    FollowUp(RebuildRequest),
+    FollowUp(RebuildRequest<R>),
 }
 
 impl SearchState {
@@ -180,13 +178,13 @@ impl SearchState {
     }
 
     /// Lands `rebuilt` when it is the rebuild in flight for `current`.
-    pub fn land(
+    pub fn land<R: ListRecord>(
         &mut self,
         rebuilt: Rebuilt,
         current: u64,
-        rows: &RowBuffer,
+        rows: &RowBuffer<R>,
         generation: &Arc<AtomicU64>,
-    ) -> Landing {
+    ) -> Landing<R> {
         let (visible, rebuilding) = match self {
             Self::Off => return Landing::Dropped,
             Self::Active {
@@ -218,7 +216,7 @@ impl SearchState {
         }
 
         let late = later_rows(rows, rebuilt.upto);
-        let late_bytes: usize = late.iter().map(|(_, message)| message.body.len()).sum();
+        let late_bytes: usize = late.iter().map(|(_, message)| message.body().len()).sum();
         if late_bytes > UI_MATCH_BYTES {
             let next = generation.fetch_add(1, Ordering::AcqRel) + 1;
             *rebuilding = Some(next);
@@ -233,7 +231,7 @@ impl SearchState {
         }
         visible.extend(
             late.iter()
-                .filter(|(_, message)| rebuilt.matcher.matches(message))
+                .filter(|(_, message)| rebuilt.matcher.matches(message.as_ref()))
                 .map(|(index, _)| *index),
         );
         *rebuilding = None;
@@ -242,7 +240,7 @@ impl SearchState {
 }
 
 /// The displayed rows after `upto` (all of them when `upto` is `None`).
-fn later_rows(rows: &RowBuffer, upto: Option<u64>) -> Vec<(u64, Arc<CapturedMessage>)> {
+fn later_rows<R: ListRecord>(rows: &RowBuffer<R>, upto: Option<u64>) -> Vec<(u64, Arc<R>)> {
     rows.displayed()
         .iter()
         .filter(|row| upto.is_none_or(|upto| row.index > upto))
@@ -251,8 +249,19 @@ fn later_rows(rows: &RowBuffer, upto: Option<u64>) -> Vec<(u64, Arc<CapturedMess
 }
 
 /// Every displayed row, for a rebuild's snapshot.
-pub fn snapshot(rows: &RowBuffer) -> Vec<(u64, Arc<CapturedMessage>)> {
+pub fn snapshot<R: ListRecord>(rows: &RowBuffer<R>) -> Vec<(u64, Arc<R>)> {
     later_rows(rows, None)
+}
+
+/// A scan's outcome: its matches, `None` when its search moved on, or why the scan task died.
+pub fn scan_result(
+    joined: Result<Option<Vec<u64>>, JoinError>,
+) -> Option<Result<Vec<u64>, String>> {
+    match joined {
+        Ok(Some(matches)) => Some(Ok(matches)),
+        Ok(None) => None,
+        Err(error) => Some(Err(format!("the search stopped unexpectedly: {error}"))),
+    }
 }
 
 #[cfg(test)]

@@ -1,8 +1,13 @@
 use super::*;
-use crate::read::test_support::{message, message_with_ids};
+use crate::test_records::{TestRecord, message, message_with_ids};
+use chrono::{DateTime, Utc};
+use common_capture::record::CaptureRecord;
+use rstest::rstest;
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 
-fn buffer(bodies: &[&str]) -> RowBuffer {
-    let mut rows = RowBuffer::default();
+fn buffer(bodies: &[&str]) -> RowBuffer<TestRecord> {
+    let mut rows = RowBuffer::new();
     for (sequence, body) in bodies.iter().enumerate() {
         rows.push(message("0", sequence as i64, body));
     }
@@ -45,23 +50,23 @@ fn visible(search: &SearchState) -> Vec<u64> {
 fn contains_ignores_case_and_finds_a_match_past_the_preview_cut() {
     let body = format!("{}BaCoN", "x".repeat(500));
 
-    assert!(contains("bacon").matches(&message("0", 1, &body)));
+    assert!(contains("bacon").matches(message("0", 1, &body).as_ref()));
 }
 
 #[test]
 fn contains_also_looks_at_the_message_and_correlation_ids() {
     let found = message_with_ids("0", 1, "eggs", Some("order-7"), Some("trace-bacon"));
 
-    assert!(contains("bacon").matches(&found));
-    assert!(contains("ORDER-7").matches(&found));
+    assert!(contains("bacon").matches(found.as_ref()));
+    assert!(contains("ORDER-7").matches(found.as_ref()));
 }
 
 #[test]
 fn a_regex_matches_case_insensitively() {
     let matcher = Matcher::build(r"order-\d+", true).unwrap().unwrap();
 
-    assert!(matcher.matches(&message("0", 1, "ORDER-42 placed")));
-    assert!(!matcher.matches(&message("0", 2, "order-x")));
+    assert!(matcher.matches(message("0", 1, "ORDER-42 placed").as_ref()));
+    assert!(!matcher.matches(message("0", 2, "order-x").as_ref()));
 }
 
 #[test]
@@ -249,4 +254,81 @@ fn a_follow_up_result_appends_without_duplicates() {
     search.land(follow_up, 2, &rows, &Arc::new(AtomicU64::new(2)));
 
     assert_eq!(visible(&search), [0, 1]);
+}
+
+/// A record that notes which of its search fields a matcher read.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Watched {
+    fields: Vec<String>,
+    #[serde(skip)]
+    read: Arc<Mutex<Vec<String>>>,
+}
+
+impl CaptureRecord for Watched {
+    fn key_parts(&self) -> (&str, i64) {
+        ("", 0)
+    }
+
+    fn filter_time(&self) -> Option<DateTime<Utc>> {
+        None
+    }
+
+    fn captured_at(&self) -> DateTime<Utc> {
+        DateTime::UNIX_EPOCH
+    }
+
+    fn body(&self) -> &str {
+        "eggs"
+    }
+}
+
+impl ListRecord for Watched {
+    type Key = ();
+
+    fn key(&self) {}
+
+    fn row_key(&self) -> String {
+        String::new()
+    }
+
+    fn search_fields(&self) -> impl Iterator<Item = &str> {
+        self.fields.iter().map(|field| {
+            self.read.lock().unwrap().push(field.clone());
+            field.as_str()
+        })
+    }
+}
+
+#[rstest]
+#[case::contains(false)]
+#[case::regex(true)]
+fn a_matcher_reads_the_search_fields_in_order_and_stops_at_the_first_match(#[case] regex: bool) {
+    let matcher = |text| Matcher::build(text, regex).unwrap().unwrap();
+    let record = || Watched {
+        fields: ["first", "bacon", "last"].map(str::to_owned).to_vec(),
+        ..Watched::default()
+    };
+    let (by_body, by_field, unmatched) = (record(), record(), record());
+
+    assert!(matcher("eggs").matches(&by_body));
+    assert!(matcher("bacon").matches(&by_field));
+    assert!(!matcher("ham").matches(&unmatched));
+
+    assert!(by_body.read.lock().unwrap().is_empty());
+    assert_eq!(*by_field.read.lock().unwrap(), ["first", "bacon"]);
+    assert_eq!(*unmatched.read.lock().unwrap(), ["first", "bacon", "last"]);
+}
+
+#[tokio::test]
+async fn a_scan_task_that_dies_is_reported_as_a_failed_search() {
+    let joined = tokio::task::spawn_blocking(|| -> Option<Vec<u64>> { panic!("scan bug") }).await;
+
+    let result = scan_result(joined);
+
+    assert!(matches!(result, Some(Err(text)) if text.contains("stopped unexpectedly")));
+}
+
+#[test]
+fn a_scan_whose_search_moved_on_posts_nothing() {
+    assert!(scan_result(Ok(None)).is_none());
 }

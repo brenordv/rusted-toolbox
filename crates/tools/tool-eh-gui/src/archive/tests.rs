@@ -1,8 +1,8 @@
 use super::test_support::{cursor, messages, page};
 use super::*;
-use crate::read::inspector::{ExportPhase, FeedbackKind};
-use crate::read::rules::{TextMode, TimeMode};
 use common_capture_store::export::ExportFormat;
+use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
+use common_gui_capture::rules::{TextMode, TimeMode};
 use eh_core::models::MessageKey;
 use rune::TextEdit;
 

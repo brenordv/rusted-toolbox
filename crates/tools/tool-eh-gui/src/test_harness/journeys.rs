@@ -119,7 +119,7 @@ pub fn connect_and_capture(connection_string: &str) -> Capturing {
     }));
     h.deliver(Input::Read(ReadInput::ListFlush));
     h.tick();
-    assert_eq!(h.state().read.rows.displayed().len(), CAPTURED);
+    assert_eq!(h.state().read.list.rows().displayed().len(), CAPTURED);
     assert!(h.has_key("p0-s0"), "the first row is mounted");
     assert_eq!(h.label_of("stat-received").as_deref(), Some("Received 50"));
     Capturing {

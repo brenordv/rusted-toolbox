@@ -473,20 +473,41 @@ pub fn warning_badge(k: &Kit, label: &str) -> El {
 
 /// A list column header cell, `width` wide or taking the rest.
 pub fn column_header(k: &Kit, label: &str, width: Option<f32>) -> El {
-    cell(text(label).font(TYPE_CAPTION).color(k.c.text_muted), width)
+    list_frame(column_label(k, label), width)
 }
 
-/// A list cell holding a copyable value, `width` wide or taking the rest.
+/// A list column's name, for a header cell the caller frames.
+pub fn column_label(k: &Kit, label: &str) -> El {
+    text(label).font(TYPE_CAPTION).color(k.c.text_muted)
+}
+
+/// A list cell holding a copyable value cut at its end, `width` wide or taking the rest.
 pub fn list_cell(k: &Kit, value: &str, width: Option<f32>, selected: bool) -> El {
-    let color = if selected {
+    list_frame(list_text(k, value, selected).truncate(), width)
+}
+
+/// A copyable value as a list row shows it, in the color the selection fill asks for when its
+/// row is `selected`. The caller says how a value that does not fit is cut.
+pub fn list_text(k: &Kit, value: &str, selected: bool) -> El {
+    text(value).font(TYPE_MONO).color(list_color(k, selected))
+}
+
+/// A 16 pt icon in a list row, in the color [`list_text`] has there.
+pub fn list_icon(k: &Kit, glyph: &'static Icon, selected: bool) -> El {
+    small_icon(k, glyph).color(list_color(k, selected))
+}
+
+fn list_color(k: &Kit, selected: bool) -> Color {
+    if selected {
         selected_secondary_text(k)
     } else {
         k.c.text_base
-    };
-    cell(text(value).font(TYPE_MONO).color(color).truncate(), width)
+    }
 }
 
-fn cell(content: El, width: Option<f32>) -> El {
+/// The frame every cell of a list has, headers included, with `content` inside its padding:
+/// `width` wide or taking the rest.
+pub fn list_frame(content: El, width: Option<f32>) -> El {
     let cell = row().center_y().min_w(0.0).px(SPACE_SM).child(content);
     match width {
         Some(width) => cell.w(width),

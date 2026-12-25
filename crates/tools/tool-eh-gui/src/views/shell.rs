@@ -1,10 +1,10 @@
 //! The window frame: toolbar with the section switch and the connection controls, the sidebar,
 //! and the content area.
 
-use super::{details, export, inspector, sections, send};
+use super::inspector::{EXPORT_INSPECTOR, READ_INSPECTOR};
+use super::{details, export, sections, send};
 use crate::app::dispatch;
 use crate::read::LogKind;
-use crate::read::rows::display_line;
 use crate::state::{
     AppState, ConnectionState, Input, ListSection, PICKER_WORDS, Pane, Section, SheetPurpose,
     error_preview,
@@ -12,11 +12,13 @@ use crate::state::{
 use common_gui_capture::profiles::home_label;
 use common_gui_capture::session_log::LogLine;
 use common_gui_capture::views::display_path;
+use common_gui_capture::views::inspector::inspector_pane;
 use common_gui_capture::views::pill::{log_file_row, session_log_section};
 use common_gui_rune::notices::details_button;
 use common_gui_rune::parts::choice_switch;
 use common_gui_rune::tokens::{FRAME_INSET, SPACE_LG, SPACE_SM, TYPE_HEADLINE};
 use common_gui_rune::{Surface, icons, parts, surface};
+use common_utils::string_utils::display_line;
 use rune::{Color, Cx, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, PaneState, Placement, Popover, SplitView, Toolbar};
 
@@ -97,12 +99,12 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
         Some(ListSection::Read) => split.inspector(
             &shown(&s.read.inspector.pane, inspector_shown),
             |s: &mut AppState| s.held_pane(Pane::Inspector(ListSection::Read)),
-            inspector::inspector(s, k, ListSection::Read),
+            inspector_pane(s, k, ListSection::Read, &READ_INSPECTOR),
         ),
         Some(ListSection::Export) => split.inspector(
             &shown(&s.archive.inspector.pane, inspector_shown),
             |s: &mut AppState| s.held_pane(Pane::Inspector(ListSection::Export)),
-            inspector::inspector(s, k, ListSection::Export),
+            inspector_pane(s, k, ListSection::Export, &EXPORT_INSPECTOR),
         ),
         None => split,
     };
@@ -142,7 +144,7 @@ fn pill_status(k: &Kit, connection: &ConnectionState, feed_stale: bool) -> (Colo
 
 /// The connection pill; pressing it shows the data folder, log file, version, and any error.
 fn pill(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
-    let (dot, label) = pill_status(k, &s.connection, s.read.feed_stale);
+    let (dot, label) = pill_status(k, &s.connection, s.read.live.feed_stale);
     let mut face = parts::pill_face(k, dot, &label);
     let unseen = s.read.log.unseen();
     if unseen > 0 {

@@ -6,13 +6,13 @@
 use super::profiles::ProfileNote;
 use super::{AppState, Effect, Outcome, SaveStatus, SaveTo, ToastKind};
 use crate::form::{AuthChoice, RecalledFields, SecretKind};
-use crate::read::rows::display_line;
 use crate::send::run::Names;
 use crate::services::CreateRequest;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::new_profile::{
     NewProfileRow, PressGate, PressOutcome, RowIssue, RowLine, RowState, new_profile_data_folder,
 };
+use common_utils::string_utils::display_line;
 use eh_persistence::DEFAULT_DATA_FOLDER;
 use eh_persistence::config::{SensitiveValues, ToolConfig, with_typed_names};
 use std::borrow::Cow;

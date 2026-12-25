@@ -15,14 +15,13 @@ use crate::archive::bulk::BulkRequest;
 use crate::archive::{ArchiveInput, PageRequest};
 use crate::bridge::{EngineSession, SessionPort, session_channels};
 use crate::form::ConnectForm;
-use crate::read::ExportOneRequest;
-use crate::read::search::RebuildRequest;
+use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::send::compose::PacingChoice;
 use crate::send::{SendInput, SendRequest};
 use crate::services::{
     AppPort, ConnectRequest, CreateRequest, SaveRequest, Services, created_profile, filter_hook,
-    listed_profiles, loaded_profile, open_secrets, spawn_bulk_export, spawn_export_one,
-    spawn_list_flush, spawn_rebuild, spawn_search_archive, spawn_tick,
+    listed_profiles, loaded_profile, open_secrets, spawn_bulk_export, spawn_search_archive,
+    spawn_tick,
 };
 use crate::state::{AppState, Input, Section, SheetPurpose};
 use crate::tasks::StoreSlot;
@@ -32,7 +31,9 @@ use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::bridge::{SessionSink, spawn_session};
-use common_gui_capture::runtime::{apply_from_runtime, gate, report_ready};
+use common_gui_capture::runtime::{
+    apply_from_runtime, gate, report_ready, spawn_export_one, spawn_list_flush, spawn_rebuild,
+};
 use common_gui_rune::notices::{ToastInput, ToastKind};
 use eh_persistence::config::save_config;
 use eh_persistence::export::WritingSink;
@@ -591,7 +592,9 @@ impl Services for DemoServices {
     }
 
     fn rebuild_search(&self, request: RebuildRequest) {
-        spawn_rebuild(&self.rt, self.handle.clone(), request);
+        spawn_rebuild(&self.rt, self.handle.clone(), request, |rebuilt| {
+            Input::Read(ReadInput::SearchRebuilt(rebuilt))
+        });
     }
 
     /// Reads the demo's own archive whatever the request names; the destination is the one
@@ -606,6 +609,7 @@ impl Services for DemoServices {
             self.handle.clone(),
             Arc::clone(&self.slot),
             request,
+            Input::inspector,
         );
     }
 

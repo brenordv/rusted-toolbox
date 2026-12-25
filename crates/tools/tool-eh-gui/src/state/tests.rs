@@ -2,12 +2,14 @@ use super::*;
 use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{messages as archive_messages, page as archive_page};
 use crate::form::SecretSource;
-use crate::read::inspector::ExportPhase;
+use crate::read::RULES_SPEC;
 use chrono::TimeDelta;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
+use common_gui_capture::rules::RulesForm;
 use eh_core::engine::{EngineCommand, PartitionEnd};
 use eh_core::models::MessageKey;
 use std::collections::BTreeMap;
@@ -1189,6 +1191,7 @@ fn stats_delivery(session: u64, received: u64, stored: u64) -> Input {
 fn shown_counts(state: &AppState) -> Option<(u64, u64)> {
     state
         .read
+        .live
         .shown
         .as_ref()
         .map(|shown| (shown.stats.received, shown.stats.stored))
@@ -1244,7 +1247,7 @@ fn a_new_session_starts_with_no_statistics() {
 
     f.preparing();
 
-    assert_eq!(f.state.read.stats, None);
+    assert_eq!(f.state.read.live.stats, None);
     assert_eq!(shown_counts(&f.state), None);
 }
 
@@ -1256,7 +1259,7 @@ fn another_sessions_statistics_are_ignored() {
     f.apply(stats_delivery(id + 1, 9, 9));
     f.apply(Input::Tick(base_time()));
 
-    assert_eq!(f.state.read.stats, None);
+    assert_eq!(f.state.read.live.stats, None);
 }
 
 #[test]
@@ -1328,7 +1331,7 @@ fn save_config_writes_the_applied_rules() {
 fn applied_rules_reach_the_running_session() {
     let mut f = fixture();
     let (_, mut commands) = f.connected();
-    f.state.read.rules = crate::read::rules::RulesForm::from_filters(&bacon_rules());
+    f.state.read.rules = RulesForm::from_filters(RULES_SPEC, &bacon_rules());
 
     let out = f.apply(Input::Read(ReadInput::ApplyRules));
     crate::app::run_effects(&mut f.state, out.effects);
@@ -1352,7 +1355,7 @@ fn a_delivered_message_waits_for_the_list_flush() {
 
     assert!(!delivered.changed);
     assert!(flushed.changed && flushed.motion == Motion::Instant);
-    assert_eq!(f.state.read.rows.displayed().len(), 1);
+    assert_eq!(f.state.read.list.rows().displayed().len(), 1);
 }
 
 #[test]
@@ -1389,7 +1392,7 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.read.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
         key_str: "p0-s1".to_owned(),
@@ -1544,7 +1547,7 @@ fn the_data_folder_lock_names_what_holds_the_folder() {
 const MESSAGE_EXPORT_LOCK: &str = "The data folder can change once the message export ends.";
 
 impl Fixture {
-    fn export_phase(&self, section: ListSection) -> &ExportPhase {
+    fn export_phase(&self, section: ListSection) -> &ExportPhase<MessageKey> {
         match section {
             ListSection::Read => &self.state.read.inspector.export,
             ListSection::Export => &self.state.archive.inspector.export,
@@ -1816,7 +1819,7 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.archive.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.archive.inspector.export = ExportPhase::Running {
         owner: 0,
         key: key.clone(),
         key_str: "p0-s1".to_owned(),
@@ -1844,7 +1847,7 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.read.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
         key_str: "p0-s1".to_owned(),
@@ -1872,7 +1875,7 @@ fn a_tick_ends_export_section_feedback() {
     f.apply(Input::inspector(
         ListSection::Export,
         InspectorInput::Copied {
-            kind: crate::read::inspector::FeedbackKind::CopiedBody,
+            kind: FeedbackKind::CopiedBody,
             now,
         },
     ));

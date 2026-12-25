@@ -1,6 +1,14 @@
 use super::*;
+use crate::inspector::export_options;
+use crate::search::Matcher;
+use crate::store_slot::SlotStore;
 use crate::test_log::LogCapture;
+use crate::test_records::{TestRecord, message};
+use common_capture_store::export::ExportFormat;
 use rune::{App, AppSpec, Cx, El, col};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -104,6 +112,132 @@ async fn the_ticker_runs_its_hook_once_a_second_until_it_breaks() {
     }
 
     assert_eq!(all, [(1, 0), (2, 1), (3, 2)]);
+}
+
+/// A rebuild of generation 1 over one message, under the generation `now` holds.
+fn rebuild(now: u64) -> RebuildRequest<TestRecord> {
+    RebuildRequest {
+        generation: Arc::new(AtomicU64::new(now)),
+        current: 1,
+        matcher: Matcher::Contains(vec!["bacon".to_owned()]),
+        rows: vec![(4, message("0", 4, "bacon"))],
+        upto: Some(4),
+        follow_up: false,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rebuild_waits_out_the_typing_pause_and_posts_its_matches() {
+    static POSTED: Mutex<Vec<Rebuilt>> = Mutex::new(Vec::new());
+    fn posted(rebuilt: Rebuilt) -> DateTime<Utc> {
+        POSTED.lock().unwrap().push(rebuilt);
+        Utc::now()
+    }
+
+    spawn_rebuild(&Handle::current(), handle(), rebuild(1), posted);
+    tokio::time::sleep(REBUILD_DEBOUNCE / 2).await;
+    let early = POSTED.lock().unwrap().len();
+    while POSTED.lock().unwrap().is_empty() {
+        tokio::time::sleep(REBUILD_DEBOUNCE).await;
+    }
+
+    let posted = POSTED.lock().unwrap();
+    assert_eq!(early, 0);
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].result, Ok(vec![4]));
+    assert_eq!((posted[0].generation, posted[0].upto), (1, Some(4)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rebuild_whose_search_moved_on_posts_nothing() {
+    static POSTS: AtomicU64 = AtomicU64::new(0);
+    fn posted(_: Rebuilt) -> DateTime<Utc> {
+        POSTS.fetch_add(1, Ordering::Relaxed);
+        Utc::now()
+    }
+
+    spawn_rebuild(&Handle::current(), handle(), rebuild(2), posted);
+    tokio::time::sleep(REBUILD_DEBOUNCE * 4).await;
+
+    assert_eq!(POSTS.load(Ordering::Relaxed), 0);
+}
+
+/// An archive that lacks every message.
+#[derive(Clone)]
+struct EmptyArchive;
+
+impl SlotStore for EmptyArchive {
+    fn open(_: &DataPaths) -> anyhow::Result<Self> {
+        Ok(Self)
+    }
+
+    fn write_failure(&self) -> Option<String> {
+        None
+    }
+
+    fn is_last_handle(&self) -> bool {
+        true
+    }
+
+    async fn close(self) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+impl ArchiveAccess<TestRecord> for EmptyArchive {
+    fn export_one(&self, key: &(String, i64), _: &ExportOptions, _: &Path) -> anyhow::Result<()> {
+        anyhow::bail!("No message is stored under {}", key.1)
+    }
+}
+
+#[tokio::test]
+async fn an_export_the_archive_refuses_posts_why_to_its_section() {
+    type Posted = (&'static str, InspectorInput<(String, i64)>);
+    static POSTED: Mutex<Vec<Posted>> = Mutex::new(Vec::new());
+    fn posted(section: &'static str, input: InspectorInput<(String, i64)>) -> DateTime<Utc> {
+        POSTED.lock().unwrap().push((section, input));
+        Utc::now()
+    }
+    let paths = DataPaths::new("captures");
+    let slot = Arc::new(StoreSlot::<EmptyArchive>::new(paths.clone(), "tool-gui"));
+    let destination = PathBuf::from("one.txt");
+    let request = ExportOneRequest::<TestRecord, _> {
+        section: "read",
+        owner: 3,
+        key: ("0".to_owned(), 7),
+        key_str: "p0-s7".to_owned(),
+        options: export_options(ExportFormat::Txt, true, &destination),
+        destination,
+        paths,
+    };
+
+    spawn_export_one(&Handle::current(), handle(), slot, request, posted);
+    while POSTED.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+
+    let posted = POSTED.lock().unwrap();
+    assert!(
+        matches!(
+            posted.as_slice(),
+            [("read", InspectorInput::ExportDone { owner: 3, key, result: Err(text), .. })]
+                if key.1 == 7 && text == "No message is stored under 7"
+        ),
+        "{posted:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_export_task_that_dies_is_reported_as_a_failure() {
+    let joined =
+        tokio::task::spawn_blocking(|| -> anyhow::Result<()> { panic!("export bug") }).await;
+
+    let error = export_result(joined).unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("stopped unexpectedly"),
+        "{error:#}"
+    );
 }
 
 #[tokio::test]
