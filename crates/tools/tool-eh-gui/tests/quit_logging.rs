@@ -1,6 +1,7 @@
 //! The log lines of a close that waits past its bound name the jobs still running: the reopen's
-//! line, and Force quit's line with a session started after the reopen. This is the only test
-//! in its binary, so a global subscriber sees every event without other tests' events mixed in.
+//! line, and Force quit's line with a session started after the reopen. The line of a send that
+//! Force quit cancels names that reason. This is the only test in its binary, so a global
+//! subscriber sees every event without other tests' events mixed in.
 
 use chrono::{TimeDelta, Utc};
 use common_cli::app_logger::FileLogging;
@@ -8,6 +9,7 @@ use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use eh_gui::form::{ConnectForm, SecretSource};
 use eh_gui::state::{AppState, Effect, Input};
+use eh_gui::test_harness::builders::{send_running, send_state};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -71,11 +73,22 @@ fn the_overdue_reopen_and_force_quit_log_the_jobs_still_running() {
 
     let forced = state.apply(Input::ForceQuit);
 
+    let (mut sending, _calls) = send_state();
+    sending.apply(Input::SavePressed);
+    sending.apply(Input::WindowClosed(closed));
+    sending.apply(Input::Tick(
+        closed + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    send_running(&mut sending, false);
+    sending.apply(Input::ForceQuit);
+
     let logs = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
     let reopened = line_with(&logs, "still finishing; reopening the window");
     let quit = line_with(&logs, "force quit: stopped waiting for running work");
+    let canceled = line_with(&logs, "send cancel requested");
     assert!(reopened.contains("still_running=[Save]"), "{reopened}");
     assert!(quit.contains("still_running=[Session, Save]"), "{quit}");
+    assert!(canceled.contains("reason=\"force_quit\""), "{canceled}");
     assert!(
         forced
             .effects

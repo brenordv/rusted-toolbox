@@ -27,6 +27,7 @@ pub static READ_INSPECTOR: InspectorSpec<CapturedMessage> = InspectorSpec {
     metadata,
     file_stem: ListRecord::row_key,
     metadata_switch_key: READ_METADATA_KEY,
+    scroll_key: "read-inspector-scroll",
 };
 
 /// The Export section's inspector.
@@ -37,6 +38,7 @@ pub static EXPORT_INSPECTOR: InspectorSpec<CapturedMessage> = InspectorSpec {
     metadata,
     file_stem: ListRecord::row_key,
     metadata_switch_key: EXPORT_METADATA_KEY,
+    scroll_key: "export-inspector-scroll",
 };
 
 impl InspectorHost<CapturedMessage> for AppState {

@@ -1,7 +1,8 @@
 use super::*;
 use crate::Ds;
 use crate::parts::{LineFieldSpec, line_field};
-use rune::{FileDialogOptions, FileDialogResult, TextEdit, col};
+use rstest::rstest;
+use rune::{FileDialogOptions, FileDialogResult, ScrollSpec, TextEdit, col, el, row};
 use rune_kit::{Button, ButtonVariant};
 use std::path::PathBuf;
 
@@ -147,6 +148,65 @@ fn bottom_is_where_the_element_ends() {
     let [_, y, _, height] = rect(&rt, OPEN_KEY);
 
     assert_eq!(bottom(&rt, OPEN_KEY), y + height);
+}
+
+/// A block `loose` tall, a block taller than the window inside a viewport `viewport` tall, and a
+/// pane at the right edge, `pane` wide, that holds a wider block.
+struct Tall {
+    loose: f32,
+    viewport: f32,
+    pane: f32,
+}
+
+fn tall_view(tall: &Tall, _: &mut Cx<Tall>) -> El {
+    let scroller = col()
+        .key("scroller")
+        .grow(1.0)
+        .min_w(0.0)
+        .h(tall.viewport)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(el().key("scrolled").w_full().h(1_000.0));
+    row()
+        .w_full()
+        .h_full()
+        .child(el().key("loose").w(10.0).h(tall.loose))
+        .child(scroller)
+        .child(
+            col()
+                .key("pane")
+                .w(tall.pane)
+                .h_full()
+                .child(el().key("held").w(50.0).h(20.0)),
+        )
+}
+
+#[rstest]
+#[case::all_inside(SIZE.1, SIZE.1, 0.0, &[])]
+#[case::a_loose_block(SIZE.1 + 10.0, SIZE.1, 0.0, &["loose"])]
+#[case::a_viewport(SIZE.1, SIZE.1 + 10.0, 0.0, &["scroller"])]
+#[case::a_part_of_an_open_pane(SIZE.1, SIZE.1, 20.0, &["held"])]
+fn past_the_window_names_what_no_scroll_can_bring_into_view(
+    #[case] loose: f32,
+    #[case] viewport: f32,
+    #[case] pane: f32,
+    #[case] expected: &[&str],
+) {
+    let state = Tall {
+        loose,
+        viewport,
+        pane,
+    };
+    let rt = runtime_at(state, tall_view, SIZE);
+
+    let past = past_the_window(&rt, SIZE);
+
+    let named: Vec<&str> = past
+        .iter()
+        .filter_map(|line| line.split_once(": ")?.0.rsplit('/').next())
+        .collect();
+    assert_eq!(named, expected, "{past:?}");
 }
 
 #[test]

@@ -55,14 +55,6 @@ impl PacingChoice {
     }
 }
 
-/// A part of the composer that can hold an issue, in the order focus visits them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BodyField {
-    Count,
-    Interval,
-    Body,
-}
-
 /// What is wrong with each part, for the parts the current choices show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BodyIssues {
@@ -74,36 +66,13 @@ pub struct BodyIssues {
 }
 
 impl BodyIssues {
-    fn in_order(&self) -> [(BodyField, &Option<String>); 3] {
+    fn is_empty(&self) -> bool {
         let BodyIssues {
             count,
             interval,
             body,
         } = self;
-        [
-            (BodyField::Count, count),
-            (BodyField::Interval, interval),
-            (BodyField::Body, body),
-        ]
-    }
-
-    /// How many parts have an issue.
-    fn len(&self) -> usize {
-        self.in_order()
-            .iter()
-            .filter(|(_, issue)| issue.is_some())
-            .count()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// The first part with an issue, in focus order.
-    pub fn first(&self) -> Option<BodyField> {
-        self.in_order()
-            .into_iter()
-            .find_map(|(field, issue)| issue.as_ref().map(|_| field))
+        count.is_none() && interval.is_none() && body.is_none()
     }
 }
 

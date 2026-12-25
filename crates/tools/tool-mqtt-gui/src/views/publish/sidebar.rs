@@ -2,16 +2,16 @@
 
 use super::{PublishComposer, field_keys};
 use crate::app::dispatch;
-use crate::form::QOS_LABELS;
+use crate::form::{QOS_CHOICES, QOS_LABELS};
 use crate::publish::Destination;
-use crate::publish::compose::{COMPOSE_WORDS, PublishIssues, QOS_CHOICES};
+use crate::publish::compose::{COMPOSE_WORDS, PublishIssues};
 use crate::state::{AppState, Input, SheetPurpose, broker_line};
 use crate::views::areas::named_control;
 use crate::views::connect::show_first_issue;
 use common_gui_capture::compose::BodyIssues;
 use common_gui_capture::views::compose::{PacingKeys, pacing_fields};
 use common_gui_rune::parts::{self, LabelSide, LineFieldSpec};
-use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use common_gui_rune::tokens::{ISSUE_ROOM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use rune::{El, ScrollSpec, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar};
 
@@ -75,6 +75,7 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(ISSUE_ROOM)
         .child(form);
     s.scroll.publish_form.watch(viewport).scroll_bar(k)
 }

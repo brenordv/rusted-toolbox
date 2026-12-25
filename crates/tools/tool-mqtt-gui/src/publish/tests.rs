@@ -122,6 +122,24 @@ fn a_press_with_issues_shows_them_and_asks_for_the_first_one_once() {
 }
 
 #[test]
+fn a_run_that_starts_hides_the_issues_until_the_next_refused_press() {
+    let mut s = composed("");
+    s.press(free());
+    let refused = s.shown_issues(None).len();
+    s.composer.common.count.replace_text("3");
+    s.press(free());
+
+    s.composer.topic.replace_text("");
+    let running = s.shown_issues(None).len();
+    s.finished(1, publish_summary(3, 3, PublishEnd::Completed));
+    let ended = s.shown_issues(None).len();
+    s.press(free());
+
+    assert_eq!((refused, running, ended), (1, 0, 0));
+    assert_eq!(s.shown_issues(None).len(), 1);
+}
+
+#[test]
 fn a_press_with_no_broker_names_the_broker() {
     let mut s = composed("1");
 

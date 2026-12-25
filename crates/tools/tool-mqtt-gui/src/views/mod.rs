@@ -23,7 +23,6 @@ pub use connect::{
 pub use export::TOPIC_FILTER_KEY;
 pub use inspector::{EXPORT_METADATA_KEY, READ_METADATA_KEY};
 pub use read::{REFUSED_KEY, TOPICS_SCROLL_KEY};
-pub use sections::sentence;
 pub use shell::{CONNECT_TOOLBAR_KEY, DISCONNECT_KEY, PILL_KEY, PILL_SCROLL_KEY};
 
 use crate::state::{AppState, Section, broker_line};
@@ -87,8 +86,7 @@ fn close_popover_on_escape(s: &mut AppState, key: &KeyEvent) -> bool {
 
 /// The broker the form describes, as one safe line.
 fn form_broker(s: &AppState) -> String {
-    let issues = s.form.issues();
-    if issues.host.is_some() || issues.port.is_some() {
+    if s.form.issues().no_broker() {
         return "Not set".to_owned();
     }
     broker_line(&s.form.target())

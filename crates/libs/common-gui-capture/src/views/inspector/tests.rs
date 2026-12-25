@@ -31,6 +31,7 @@ static LIVE: InspectorSpec<TestRecord> = InspectorSpec {
     },
     file_stem: ListRecord::row_key,
     metadata_switch_key: "live-metadata",
+    scroll_key: "live-inspector-scroll",
 };
 
 /// [`LIVE`] with file names of its own.
@@ -139,6 +140,22 @@ fn the_pane_shows_what_the_spec_gives_of_the_record() {
         assert!(has_text(&rt, shown), "{shown}");
     }
     assert!(has_key(&rt, "live-metadata"));
+}
+
+#[test]
+fn a_json_body_shows_indented_and_copies_as_it_came() {
+    const BODY: &str = "{\"b\":1.0,\"a\":[]}";
+    let mut rt = showing(captured("a", 7, BODY), WIDEST);
+    let clipboard = use_memory_clipboard(&mut rt);
+
+    press(&mut rt, "copy-body");
+
+    let shown: Vec<_> = children_of(&rt, &element(&rt, "inspector-body").path)
+        .into_iter()
+        .filter_map(|child| child.text)
+        .collect();
+    assert_eq!(shown, ["{\n  \"b\": 1.0,\n  \"a\": []\n}"]);
+    assert_eq!(clipboard_text(&clipboard).as_deref(), Some(BODY));
 }
 
 #[test]

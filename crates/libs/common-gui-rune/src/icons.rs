@@ -13,7 +13,6 @@ pub const fn lucide(name: &'static str, body: &'static str) -> Icon {
     }
 }
 
-pub static SIDEBAR: Icon = lucide("panel-left", include_str!("../assets/icons/panel-left.svg"));
 pub static CONNECT: Icon = lucide("plug", include_str!("../assets/icons/plug.svg"));
 pub static DISCONNECT: Icon = lucide("unplug", include_str!("../assets/icons/unplug.svg"));
 pub static ANTENNA: Icon = lucide(
@@ -21,8 +20,4 @@ pub static ANTENNA: Icon = lucide(
     include_str!("../assets/icons/radio-tower.svg"),
 );
 pub static ARCHIVE: Icon = lucide("archive", include_str!("../assets/icons/archive.svg"));
-pub static FOLDER: Icon = lucide(
-    "folder-open",
-    include_str!("../assets/icons/folder-open.svg"),
-);
 pub static PIN: Icon = lucide("pin", include_str!("../assets/icons/pin.svg"));

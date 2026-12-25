@@ -3,8 +3,8 @@ use super::builders::{
     test_workspace, with_profiles,
 };
 use super::scenes::{
-    PICKER, first_sheet, home_sheet, load_failed, locked_sheet, pick, picker_open, profiles_sheet,
-    sheet_over,
+    PICKER, first_sheet, home_sheet, load_failed, locked_sheet, pick, picker_open, picker_options,
+    profiles_sheet, sheet_over,
 };
 use super::services::ServiceCall;
 use super::{Harness, lists, shared};
@@ -23,16 +23,6 @@ use mqtt_core::config::MqttConfig;
 use rune::Key;
 
 const NOT_SAVED: &str = "Not saved. Save as profile… keeps these settings.";
-
-/// The options of the open picker's list.
-fn options(h: &Harness) -> Vec<String> {
-    let list = shared::element(&h.rt, "profile-picker-content").path;
-    h.rt.elements()
-        .into_iter()
-        .filter(|element| element.role == "option" && element.path.starts_with(&list))
-        .filter_map(|element| element.label)
-        .collect()
-}
 
 /// The texts drawn inside the element keyed `key`.
 fn texts_within(h: &Harness, key: &str) -> Vec<String> {
@@ -113,7 +103,10 @@ fn without_a_workspace_the_sheet_says_why_and_offers_no_save() {
 fn the_picker_lists_no_profile_and_the_profiles_that_load() {
     let h = picker_open(WORKSPACE_SIZE);
 
-    assert_eq!(options(&h), ["No profile", FACTORY_FLOOR, HOME_BROKER]);
+    assert_eq!(
+        picker_options(&h),
+        ["No profile", FACTORY_FLOOR, HOME_BROKER]
+    );
 }
 
 #[test]

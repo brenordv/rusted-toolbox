@@ -1,4 +1,5 @@
-use super::sidebar::{ACTIONS_KEY, EDGE_KEY, FORM_KEY, FORM_SCROLL_KEY};
+use super::bar::PHASE_KEY;
+use super::sidebar::{FORM_KEY, FORM_SCROLL_KEY};
 use super::*;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::archive::{ArchiveContext, ArchiveEffect};
@@ -11,9 +12,10 @@ use crate::views::test_support::children_of;
 use common_capture_store::export::ExportOutcome;
 use common_gui_rune::Ds;
 use common_gui_rune::notices::Notices;
+use common_gui_rune::parts::{FORM_ACTIONS_KEY as ACTIONS_KEY, FORM_EDGE_KEY as EDGE_KEY};
 use common_gui_rune::test_harness::{
-    bottom, command, deliver, element, focus_is_inside, has_key, has_text, is_disabled, press,
-    press_key, rect, runtime_at, settle, text_visible,
+    a11y_node, bottom, command, deliver, element, focus_is_inside, has_key, has_text, is_disabled,
+    press, press_key, rect, runtime_at, settle, text_visible,
 };
 use common_gui_rune::tokens::{
     INSPECTOR_MIN, SIDEBAR_WIDTH, SPACE_LG, SPACE_MD, TOOLBAR_HEIGHT, WORKSPACE_MIN,
@@ -608,6 +610,95 @@ fn export_with_failures(archive: &mut ArchiveState<TestRecord>) {
 /// An export stopped by an error that has no space to break a line at.
 fn export_stopped(archive: &mut ArchiveState<TestRecord>) {
     export_ended(archive, Err("exports".repeat(60)));
+}
+
+fn export_canceling(archive: &mut ArchiveState<TestRecord>) {
+    export_running(archive);
+    apply_all(archive, [ArchiveInput::CancelBulk]);
+}
+
+fn export_complete(archive: &mut ArchiveState<TestRecord>) {
+    let outcome = ExportOutcome {
+        failed: 0,
+        ..wide_counts()
+    };
+    export_ended(archive, Ok(outcome));
+}
+
+fn export_canceled(archive: &mut ArchiveState<TestRecord>) {
+    let outcome = ExportOutcome {
+        failed: 0,
+        cancelled: true,
+        ..wide_counts()
+    };
+    export_ended(archive, Ok(outcome));
+}
+
+fn export_canceled_with_failures(archive: &mut ArchiveState<TestRecord>) {
+    let outcome = ExportOutcome {
+        cancelled: true,
+        ..wide_counts()
+    };
+    export_ended(archive, Ok(outcome));
+}
+
+/// What a screen reader hears as the bulk export moves on: the name of the bar's live region,
+/// which holds nothing else that is read out.
+fn announced(rt: &Runtime<Host>) -> Option<String> {
+    let tree = rt.accessibility_json();
+    let node = a11y_node(&tree, PHASE_KEY)?;
+    let states = node["states"].as_array().unwrap();
+    assert!(
+        states.iter().any(|state| state == "live-polite"),
+        "{states:?}"
+    );
+    assert!(
+        node["children"].as_array().is_none_or(Vec::is_empty),
+        "{node}"
+    );
+    node["name"].as_str().map(ToOwned::to_owned)
+}
+
+#[rstest]
+#[case::at_rest(no_export, None)]
+#[case::running(export_running, Some("Exporting"))]
+#[case::canceling(export_canceling, Some("Canceling the export"))]
+#[case::complete(export_complete, Some("Export complete"))]
+#[case::canceled(export_canceled, Some("Export canceled"))]
+#[case::with_failures(export_with_failures, Some("Export ended with failures"))]
+#[case::canceled_with_failures(export_canceled_with_failures, Some("Export ended with failures"))]
+#[case::stopped(export_stopped, Some("Export stopped"))]
+fn a_screen_reader_hears_each_phase_of_the_export_and_none_of_its_counts(
+    #[case] bulk: fn(&mut ArchiveState<TestRecord>),
+    #[case] expected: Option<&str>,
+) {
+    let rt = showing(Extra::Absent, |archive| {
+        three_matches(archive);
+        bulk(archive);
+    });
+
+    assert_eq!(announced(&rt).as_deref(), expected);
+}
+
+#[test]
+fn the_live_region_of_a_running_export_is_the_one_that_says_how_it_ended() {
+    let mut rt = showing(Extra::Absent, |archive| {
+        three_matches(archive);
+        export_running(archive);
+    });
+    let running = element(&rt, PHASE_KEY).path;
+
+    deliver(&mut rt, |host, _| {
+        host.archive_input(ArchiveInput::BulkDone {
+            export: 1,
+            elapsed_ms: 1,
+            result: Ok(ExportOutcome::default()),
+        });
+        true
+    });
+
+    assert_eq!(element(&rt, PHASE_KEY).path, running);
+    assert_eq!(announced(&rt).as_deref(), Some("Export complete"));
 }
 
 fn open_the_inspector(rt: &mut Runtime<Host>) {

@@ -109,7 +109,7 @@ impl AppState {
             out.changed = false;
             return;
         }
-        self.send.request_cancel(CancelReason::WindowClosed);
+        self.send.request_cancel(CancelReason::ForceQuit);
         out.effects.push(Effect::Quit);
     }
 

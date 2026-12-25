@@ -12,7 +12,9 @@ use common_gui_capture::compose::BodyIssues;
 use common_gui_capture::views::compose::{PacingKeys, keyed_field, pacing_fields};
 use common_gui_rune::keys::type_newline;
 use common_gui_rune::parts::{self, EditorHeight, EditorSpec};
-use common_gui_rune::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO};
+use common_gui_rune::tokens::{
+    ISSUE_ROOM, SIDEBAR_FIELD_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO,
+};
 use rune::{El, KeyEvent, ScrollSpec, TextEdit, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, Select, SelectAppearance};
 
@@ -102,6 +104,7 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
             send_keys,
         ))
         .child(properties(k, &composer.properties, &issues.properties));
+    parts::show_focused_editor::<AppState>(PROPERTIES_KEY, &composer.properties, layer);
     col()
         .key("send-sidebar-scroll")
         .w_full()
@@ -110,6 +113,7 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(ISSUE_ROOM)
         .child(form)
         .scroll_bar(k)
 }

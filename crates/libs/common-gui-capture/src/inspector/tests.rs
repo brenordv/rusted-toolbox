@@ -4,6 +4,7 @@ use crate::test_log::LogCapture;
 use crate::test_records::{TestRecord, captured, message};
 use chrono::TimeDelta;
 use common_capture::record::CaptureRecord;
+use rstest::rstest;
 use serde::{Deserialize, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -60,6 +61,7 @@ fn done(owner: u64, result: Result<(), String>) -> InspectorInput<Key> {
         owner,
         key: key(),
         key_str: "p0-s0".to_owned(),
+        picks: ExportPicks::default(),
         result,
         now: Utc::now(),
     }
@@ -72,24 +74,6 @@ fn running() -> Fixture {
     f.apply(answered(Ok(Some(PathBuf::from("x.txt")))));
     assert!(f.inspector.export.is_running());
     f
-}
-
-#[test]
-fn a_small_body_is_shown_whole() {
-    assert_eq!(shown_body("hello"), ("hello", None));
-}
-
-#[test]
-fn a_large_body_is_cut_on_a_char_boundary_with_a_caption() {
-    let body = format!("{}é{}", "a".repeat(BODY_DISPLAY_CAP - 1), "b".repeat(10));
-
-    let (shown, caption) = shown_body(&body);
-
-    assert_eq!(shown.len(), BODY_DISPLAY_CAP - 1);
-    assert_eq!(
-        caption.as_deref(),
-        Some("Showing the first 256.00 KB. Copy body copies all 256.01 KB.")
-    );
 }
 
 #[test]
@@ -161,7 +145,11 @@ fn the_export_file_is_named_after_the_key_and_format() {
 fn export_options_write_one_file_without_touching_the_export_log() {
     let destination = Path::new("exports").join("one.json");
 
-    let options = export_options(ExportFormat::Json, true, &destination);
+    let picks = ExportPicks {
+        format: ExportFormat::Json,
+        metadata: true,
+    };
+    let options = export_options(picks, &destination);
 
     assert_eq!(
         options,
@@ -233,6 +221,47 @@ fn the_export_request_names_the_section_the_message_and_its_folder() {
     assert_eq!(request.key_str, "p0-s0");
     assert_eq!(request.destination, PathBuf::from("x.txt"));
     assert_eq!(request.paths, f.paths);
+}
+
+/// Changes both export picks, as their controls in the inspector do.
+fn pick_json_without_metadata(f: &mut Fixture) {
+    f.inspector.format = ExportFormat::Json;
+    f.inspector.metadata = false;
+}
+
+#[test]
+fn an_export_writes_what_was_picked_when_its_dialog_opened() {
+    let mut f = selected();
+    f.apply(InspectorInput::ExportPressed);
+    pick_json_without_metadata(&mut f);
+
+    let out = f.apply(answered(Ok(Some(PathBuf::from("x.txt")))));
+
+    let options = out.export.unwrap().options;
+    assert_eq!(
+        (options.format, options.include_metadata),
+        (ExportFormat::Txt, true)
+    );
+}
+
+#[rstest]
+#[case::written(Ok(()), "INFO", "exported one message")]
+#[case::failed(Err("disk full".to_owned()), "WARN", "exporting one message failed")]
+fn the_log_names_what_an_export_wrote_and_not_what_is_picked_when_it_ends(
+    #[case] result: Result<(), String>,
+    #[case] level: &str,
+    #[case] event: &str,
+) {
+    let logs = LogCapture::start();
+    let mut f = running();
+    pick_json_without_metadata(&mut f);
+
+    f.apply(done(1, result));
+
+    let logged = logs.at(level, event);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains("format=Txt"), "{logged:?}");
+    assert!(logged[0].contains("metadata=true"), "{logged:?}");
 }
 
 #[test]

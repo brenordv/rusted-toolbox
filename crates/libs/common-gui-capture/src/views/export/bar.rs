@@ -5,15 +5,17 @@ use super::{ArchiveHost, show_details};
 use crate::archive::{ArchiveInput, BulkExport, Results, counts_line, run_failed, stopped_text};
 use crate::list::ListRecord;
 use crate::views::inspector::{CSV_CAPTION, FORMAT_LABELS, FORMATS};
-use common_capture_store::export::ExportFormat;
+use common_capture_store::export::{ExportFormat, ExportOutcome};
 use common_gui_rune::notices::details_button;
 use common_gui_rune::parts::{self, LabelSide};
 use common_gui_rune::tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use common_utils::string_utils::error_preview;
-use rune::{El, FileDialogOptions, Tx, col, row};
+use rune::{El, FileDialogOptions, LiveRegion, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, SegmentedControl, Spinner, popover};
 
 pub(super) const BAR_KEY: &str = "bulk-bar";
+/// The live region that says which phase the export is in.
+pub(super) const PHASE_KEY: &str = "bulk-phase";
 
 /// The bar, when it shows: while an export runs or after it ended, and with results to export.
 /// Its text wraps in a parent too narrow for one line.
@@ -40,23 +42,27 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
             counts,
             cancel_requested,
             ..
-        } => vec![
-            Spinner::new().build(k),
-            parts::live_numbers(k, &counts_line(counts))
+        } => {
+            let (phrase, cancel) = if *cancel_requested {
+                ("Canceling the export", "Canceling")
+            } else {
+                ("Exporting", "Cancel")
+            };
+            let spinner = Spinner::new().build(k).a11y_hidden();
+            let counts = parts::live_numbers(k, &counts_line(counts))
                 .wrap()
                 .shrink()
-                .min_w(0.0),
-            Button::new(if *cancel_requested {
-                "Canceling"
-            } else {
-                "Cancel"
-            })
-            .variant(ButtonVariant::Outline)
-            .disabled(*cancel_requested)
-            .on_press(|s: &mut S| s.archive_input(ArchiveInput::CancelBulk))
-            .build(k)
-            .key("bulk-cancel"),
-        ],
+                .min_w(0.0);
+            vec![
+                status(phase(phrase).pr(SPACE_MD).child(spinner), counts),
+                Button::new(cancel)
+                    .variant(ButtonVariant::Outline)
+                    .disabled(*cancel_requested)
+                    .on_press(|s: &mut S| s.archive_input(ArchiveInput::CancelBulk))
+                    .build(k)
+                    .key("bulk-cancel"),
+            ]
+        }
         BulkExport::Done { result, .. } => {
             let mut summary = col().gap(SPACE_SM).shrink().min_w(0.0);
             let mut cut = false;
@@ -85,7 +91,7 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
                     summary = summary.child(error_line(k, &preview.shown));
                 }
             }
-            let mut children = vec![summary];
+            let mut children = vec![status(phase(ended_phrase(result)), summary)];
             if cut {
                 children.push(details_button(k, "bulk-details", open_bulk_error::<S, R>));
             }
@@ -104,6 +110,37 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
         .shrink()
         .min_w(0.0);
     Some(bar)
+}
+
+/// The live region that tells assistive technology `phrase`, a fixed one for each phase.
+fn phase(phrase: &str) -> El {
+    row()
+        .key(PHASE_KEY)
+        .role("status")
+        .label(phrase)
+        .live_region(LiveRegion::Polite)
+}
+
+/// `phase` with `text` beside it. The text stays out of the live region: it holds counts that
+/// go up, and a region reads out every change inside it.
+fn status(phase: El, text: El) -> El {
+    row()
+        .key("bulk-status")
+        .shrink()
+        .min_w(0.0)
+        .center_y()
+        .child(phase)
+        .child(text)
+}
+
+/// The phrase for an export that ended with `result`.
+fn ended_phrase(result: &Result<ExportOutcome, String>) -> &'static str {
+    match result {
+        Err(_) => "Export stopped",
+        Ok(_) if run_failed(result) => "Export ended with failures",
+        Ok(outcome) if outcome.cancelled => "Export canceled",
+        Ok(_) => "Export complete",
+    }
 }
 
 /// An error as a caption that breaks inside a word too, since a file path has no spaces.
