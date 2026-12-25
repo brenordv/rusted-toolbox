@@ -183,7 +183,7 @@ fn an_error_from_the_broker_shows_on_one_line_without_control_characters() {
 // A connected session.
 
 #[test]
-fn a_refused_topic_filter_is_counted_in_the_caption_and_named_in_the_log() {
+fn a_refused_topic_filter_is_counted_in_a_caption_and_not_in_the_pill() {
     let (mut h, id, _) = session(WORKSPACE_SIZE);
     h.session_events(id, vec![broker_up(false, 0)]);
     let subscribing = h.has_text("Subscribing to 1 topic filter.");
@@ -224,7 +224,7 @@ fn the_popover_names_the_broker_the_session_uses_and_lists_its_log() {
 
 #[test]
 fn opening_the_popover_clears_the_pills_count_of_new_log_lines() {
-    let mut h = connected(WORKSPACE_SIZE);
+    let mut h = retrying(WORKSPACE_SIZE);
     let unseen = h.state().session_log.unseen();
 
     h.press(PILL_KEY);

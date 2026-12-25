@@ -369,7 +369,7 @@ impl AppState {
                 ..
             } => {
                 let line = format!("Connected to {}", broker_address(&target.target));
-                self.log_line(LogKind::Connection, line, out);
+                self.log_progress(line, out);
                 self.connection = connected(session, target);
                 out.motion = Motion::Animated;
             }
@@ -380,12 +380,12 @@ impl AppState {
                     1 => "Reconnected after 1 attempt".to_owned(),
                     attempts => format!("Reconnected after {attempts} attempts"),
                 };
-                self.log_line(LogKind::Connection, line, out);
+                self.log_progress(line, out);
                 self.connection = connected(session, target);
             }
             ConnectionState::Stopping { session, target } => {
                 let line = format!("Connected to {}", broker_address(&target.target));
-                self.log_line(LogKind::Connection, line, out);
+                self.log_progress(line, out);
                 self.connection = ConnectionState::Stopping { session, target };
             }
             other @ (ConnectionState::Disconnected
@@ -459,7 +459,7 @@ impl AppState {
         };
         match session_failure(&done, &target.target) {
             None => {
-                self.log_line(LogKind::Connection, "Stopped".to_owned(), out);
+                self.log_progress("Stopped".to_owned(), out);
                 self.connection = ConnectionState::Disconnected;
             }
             Some(text) => self.fail(stage, text, out),
@@ -477,9 +477,17 @@ impl AppState {
         }
     }
 
+    /// Logs a loss or a failure, which the pill counts until its popover shows it.
     fn log_line(&mut self, kind: LogKind, text: String, out: &mut Outcome) {
         self.session_log
             .log(self.clock, kind, None, text, self.pill_open);
+        out.changed = true;
+    }
+
+    /// Logs a step that went as it should. The pill's count is a warning, so it leaves it out.
+    fn log_progress(&mut self, text: String, out: &mut Outcome) {
+        self.session_log
+            .log(self.clock, LogKind::Connection, None, text, true);
         out.changed = true;
     }
 

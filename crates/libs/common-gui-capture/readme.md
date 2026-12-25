@@ -106,11 +106,17 @@ profile when the answer is `PressOutcome::Start`.
 ## The connect sheet
 
 `secret_field` shows a typed secret with Show and Hide, its issue, its hint, and one extra row. For
-a stored secret it shows "Saved in local store" and Replace, and never the secret.
+a stored secret it shows "Saved in local store" and Replace, and never the secret. To move focus to
+the typed field, use the key that `typed_input_key` gives.
 
 `storage_group` shows the data folder with its Change button, and the mode of the message files. It
 also shows their folder, unless the mode is Off. The Change button is disabled while something
 holds the data folder, and the reason shows under it.
+
+## The session log
+
+`SessionLog` counts the lines that the user did not see, for the count in the pill. The app passes
+`seen` with each line. Pass `true` while the popover is open, and for a line that needs no attention.
 
 ## Log lines
 

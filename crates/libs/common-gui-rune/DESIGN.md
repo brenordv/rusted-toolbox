@@ -738,6 +738,8 @@ next changed there; none is copied by a new tool.
 | Field validation | appears with the state change | the caption fades in | shipped and reviewed; cosmetic |
 | Status swap | `Transition::opacity` | `blur_replace` on its small action-row block | shipped; a small element |
 | Disabled toolbar control | its reason shows under the toolbar (section 14) | Connect is disabled during a send and shows no reason | shipped before `parts::toolbar_reason` |
+| Focus after a press that finds issues | moves to the first field with an issue (section 9) | the connection sheet marks the fields and does not move focus | shipped before the rule |
+| Secret field | a label above the field, and its issue in the danger color (section 5) | the label is only the placeholder, and the issue is muted | shipped; the part is `secret_field` of `common-gui-capture`, so mqtt-gui shows it too |
 
 ## 14. The workspace window
 

@@ -14,7 +14,7 @@ fn main() {
             exit_error();
         }
         Err(error) => {
-            error!(step = "startup", error = %format!("{error:#}"), "mqtt-gui could not start");
+            error!(step = "startup", error = ?format!("{error:#}"), "mqtt-gui could not start");
             exit_error();
         }
     }

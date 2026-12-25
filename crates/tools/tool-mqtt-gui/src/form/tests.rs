@@ -314,6 +314,128 @@ fn a_save_with_no_typed_password_leaves_the_stored_one() {
     assert!(form.password_is_stored());
 }
 
+// A password the form had and no longer has.
+
+const ASKED_AGAIN: &str = "Type the password again, or clear the user name";
+
+/// A session took the password typed for [`HOME_BROKER`].
+fn used() -> ConnectForm {
+    let mut form = home_form();
+    typed_password(&mut form, "marker-7");
+    form.clear_password();
+    form
+}
+
+fn stored_for_another(edit: fn(&mut ConnectForm)) -> ConnectForm {
+    let mut form = home_form();
+    edit(&mut form);
+    form.broker_edited();
+    form
+}
+
+fn stored_in_another_folder() -> ConnectForm {
+    let mut form = home_form();
+    form.forget_stored_password();
+    form
+}
+
+fn host_edited_and_typed_back() -> ConnectForm {
+    let mut form = stored_for_another(edit_host);
+    form.host.replace_text(HOME_HOST);
+    form.broker_edited();
+    form
+}
+
+#[rstest]
+#[case::used_by_a_session(used())]
+#[case::stored_for_another_host(stored_for_another(edit_host))]
+#[case::stored_for_another_user_name(stored_for_another(edit_username))]
+#[case::host_typed_back(host_edited_and_typed_back())]
+#[case::stored_in_another_folder(stored_in_another_folder())]
+fn a_password_the_form_no_longer_has_is_asked_for_again(#[case] mut form: ConnectForm) {
+    let asked = form.issues().password;
+
+    typed_password(&mut form, "marker-8");
+
+    assert_eq!(asked.as_deref(), Some(ASKED_AGAIN));
+    assert!(form.issues().is_empty(), "{:?}", form.issues());
+    let (password, _) = form.to_config().1.password.unwrap();
+    assert_eq!(password.expose(), "marker-8");
+}
+
+#[test]
+fn showing_the_empty_field_does_not_answer_for_the_password() {
+    let mut form = used();
+
+    form.password_edit_mut().set_revealed(true);
+
+    assert_eq!(form.issues().password.as_deref(), Some(ASKED_AGAIN));
+}
+
+#[test]
+fn clearing_the_user_name_ends_the_question_for_the_next_one_too() {
+    let mut form = used();
+
+    form.username.replace_text("");
+    form.broker_edited();
+    let anonymous = form.issues();
+    form.username.replace_text("guest");
+    form.broker_edited();
+
+    assert!(anonymous.is_empty(), "{anonymous:?}");
+    assert!(form.issues().is_empty(), "{:?}", form.issues());
+}
+
+#[test]
+fn replacing_the_stored_password_with_nothing_removes_it() {
+    let mut form = home_form();
+
+    form.password_edit_mut();
+
+    assert!(form.issues().is_empty(), "{:?}", form.issues());
+    assert_eq!(form.to_config().0.target.auth.stored, None);
+}
+
+#[test]
+fn a_save_that_lands_after_a_session_took_the_password_marks_it_stored() {
+    let mut form = home_form();
+    typed_password(&mut form, "marker-7");
+    let saved = form.pending_save();
+
+    form.clear_password();
+    form.settle_after_save(&saved);
+
+    assert!(form.password_is_stored());
+    assert!(form.issues().is_empty(), "{:?}", form.issues());
+}
+
+#[test]
+fn a_save_for_another_broker_does_not_answer_for_the_password() {
+    let mut form = home_form();
+    typed_password(&mut form, "marker-7");
+    let saved = form.pending_save();
+    form.clear_password();
+
+    edit_host(&mut form);
+    form.broker_edited();
+    form.settle_after_save(&saved);
+
+    assert!(!form.password_is_stored());
+    assert_eq!(form.issues().password.as_deref(), Some(ASKED_AGAIN));
+}
+
+#[test]
+fn a_user_name_too_long_for_the_protocol_is_refused_with_the_engines_words() {
+    let mut form = ConnectForm::default();
+    let long = "u".repeat(65_536);
+    form.username.replace_text(&long);
+
+    let issue = form.issues().username;
+
+    assert!(issue.is_some());
+    assert_eq!(issue, check_username(&long).err());
+}
+
 #[test]
 fn debug_of_the_form_its_config_and_a_pending_save_shows_no_password() {
     let mut form = home_form();

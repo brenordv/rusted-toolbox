@@ -29,7 +29,7 @@ fn main() -> ExitCode {
     match run(scenario) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
-            error!(error = %format!("{failure:#}"), "mqtt-gui-demo failed");
+            error!(error = ?format!("{failure:#}"), "mqtt-gui-demo failed");
             eprintln!("mqtt-gui-demo: {failure:#}");
             ExitCode::FAILURE
         }

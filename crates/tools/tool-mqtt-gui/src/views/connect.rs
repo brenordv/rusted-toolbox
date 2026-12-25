@@ -11,7 +11,8 @@ use crate::state::{AppState, Input, SaveStatus, SaveTo};
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::views::connect::{
-    SecretFieldWords, StorageSlot, StorageWords, secret_field, storage_group,
+    CHANGE_FOLDER_KEY, RECEIVED_PATH_KEY, SecretFieldWords, StorageSlot, StorageWords,
+    secret_field, storage_group, typed_input_key,
 };
 use common_gui_capture::views::display_path;
 use common_gui_rune::keys::type_newline;
@@ -176,6 +177,7 @@ fn broker_field(
     edit: &TextEdit,
     access: fn(&mut AppState) -> &mut TextEdit,
 ) -> El {
+    let block = block_key(spec.key);
     parts::line_field(
         k,
         spec,
@@ -185,6 +187,12 @@ fn broker_field(
         |_: &mut AppState, _: &KeyEvent, _: &mut Tx| false,
         |s: &mut AppState, _: &mut Tx| s.form.broker_edited(),
     )
+    .key(block)
+}
+
+/// The key of the block that holds the field keyed `key`, its label, and its issue.
+fn block_key(key: &str) -> String {
+    format!("{key}-group")
 }
 
 fn broker_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
@@ -335,6 +343,7 @@ fn sign_in_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
 fn read_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
     let form = &s.form;
     let mut topics = col()
+        .key(block_key(TOPICS_KEY))
         .gap(SPACE_XS)
         .w_full()
         .child(parts::field_label(k, "Topic filters").a11y_hidden())
@@ -428,7 +437,7 @@ fn footer(s: &AppState, k: &Kit) -> El {
             Button::new("Save profile")
                 .variant(ButtonVariant::Outline)
                 .disabled(s.save_status.is_saving())
-                .on_press(|s: &mut AppState| dispatch(s, Input::SavePressed))
+                .on_press_tx(save_pressed)
                 .build(k)
                 .key(SAVE_PROFILE_KEY),
         );
@@ -450,5 +459,38 @@ fn connect_pressed(s: &mut AppState, tx: &mut Tx) {
     if s.connection.is_active() {
         let ring = tx.focus_visible();
         tx.focus(DISCONNECT_KEY, ring);
+    } else {
+        show_first_issue(s, tx);
+    }
+}
+
+fn save_pressed(s: &mut AppState, tx: &mut Tx) {
+    dispatch(s, Input::SavePressed);
+    show_first_issue(s, tx);
+}
+
+/// Moves focus to the first field with a shown issue, in the sheet's order, and scrolls the
+/// sheet until the field and its issue show.
+fn show_first_issue(s: &AppState, tx: &mut Tx) {
+    let issues = shown_issues(s);
+    let field = |key: &str| (key.to_owned(), block_key(key));
+    let whole = |key: &str| (key.to_owned(), key.to_owned());
+    let first = [
+        (&issues.host, field(HOST_KEY)),
+        (&issues.port, field(PORT_KEY)),
+        (&issues.username, field(USERNAME_KEY)),
+        (
+            &issues.password,
+            (typed_input_key(PASSWORD_KEY), PASSWORD_KEY.to_owned()),
+        ),
+        (&issues.topics, field(TOPICS_KEY)),
+        (&issues.data_folder, whole(CHANGE_FOLDER_KEY)),
+        (&issues.received_msg_path, whole(RECEIVED_PATH_KEY)),
+    ]
+    .into_iter()
+    .find_map(|(issue, keys)| issue.is_some().then_some(keys));
+    if let Some((control, block)) = first {
+        tx.focus(control, true);
+        tx.scroll_into_view(block);
     }
 }

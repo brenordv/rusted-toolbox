@@ -36,9 +36,10 @@ The sheet has these groups:
 - The default topic filter is `#`, which is every topic. On a shared broker, type a narrower
   filter.
 - mqtt-gui checks the fields when you press Connect. It uses the rules of the `mqtt` command, and
-  shows each problem under its field.
+  shows each problem under its field. The focus moves to the first field with a problem.
 - mqtt-gui removes a typed password from the sheet when the session starts, or when a profile
-  saves it.
+  saves it. To connect or save again without a stored password, type the password again. If the
+  broker needs no password, clear the user name first.
 - Without TLS, the password crosses the network as plain text. The sheet shows a warning when the
   host is not the local machine.
 - mqtt-gui generates a new client id for each connection.
@@ -46,6 +47,7 @@ The sheet has these groups:
 The pill in the toolbar shows the state of the connection. Press it to see the broker, the profile,
 the data folder, the log file, the version, and the session log. The session log lists each
 connect, each loss, and each failure since the last Connect. An error that repeats shows one time.
+The number in the pill counts the losses and the failures since you last opened it.
 
 | Pill | Meaning |
 |---|---|
@@ -83,8 +85,9 @@ from the folder that you start it in.
   when a profile is open.
 
 The stored password goes to a file in the data folder of the profile. That file is not encrypted.
-`config.json` never holds the password. The stored password belongs to one host, port, and user
-name. When you change one of them, type the password again.
+`config.json` never holds the password. The stored password belongs to one host, port, user name,
+and data folder. When you change one of them, type the password again. To remove the stored
+password, press **Replace**, leave the field empty, and press **Save profile**.
 
 ## Data folder
 

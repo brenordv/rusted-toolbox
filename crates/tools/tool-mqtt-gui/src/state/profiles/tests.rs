@@ -183,7 +183,7 @@ fn a_switch_clears_a_failure_the_old_form_caused() {
 }
 
 #[test]
-fn a_pick_during_a_session_is_refused_and_an_answer_that_lands_in_one_does_not_switch() {
+fn a_pick_during_a_save_is_refused_and_an_answer_that_lands_in_one_does_not_switch() {
     let mut s = with_profiles(state());
     let picked = s.apply(Input::ProfilePicked(profile_home(HOME_BROKER)));
     // Connect is refused while a profile loads, so only a save can take the lock here.

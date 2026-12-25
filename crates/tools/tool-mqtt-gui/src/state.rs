@@ -475,7 +475,7 @@ impl AppState {
     /// Points the archive slot at the folder the form names now.
     fn switch_data_folder(&mut self, out: &mut Outcome) {
         let paths = self.data_paths();
-        info!(folder = %paths.base().display(), "data folder changed");
+        info!(folder = ?paths.base(), "data folder changed");
         out.effects.push(Effect::SwitchDataFolder(paths));
     }
 

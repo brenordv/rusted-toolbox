@@ -1,12 +1,16 @@
-use super::builders::{state, with_profiles};
+use super::builders::{listing, state, with_profiles};
 use super::scenes::{first_sheet, home_sheet, issues_sheet, plain_password_sheet, sheet_over};
 use super::services::ServiceCall;
 use super::{Harness, shared};
+use crate::form::FieldIssues;
+use crate::state::AppState;
 use crate::views::{
     CA_FILE_KEY, CHOOSE_CA_KEY, CLEAR_CA_KEY, CONNECT_KEY, HOST_KEY, PASSWORD_KEY,
-    PASSWORD_NOTICE_KEY, PORT_KEY, QOS_KEY, TLS_KEY, USERNAME_KEY,
+    PASSWORD_NOTICE_KEY, PORT_KEY, QOS_KEY, SAVE_PROFILE_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY,
 };
-use common_gui_rune::tokens::WORKSPACE_SIZE;
+use common_capture_store::export::DiskWriteMode;
+use common_gui_capture::views::connect::RECEIVED_PATH_KEY;
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use rstest::rstest;
 use rune::FileDialogKind;
 use std::path::Path;
@@ -135,6 +139,89 @@ fn the_qos_of_the_switch_reaches_the_connect() {
         panic!("expected one PrepareSession, got {calls:?}");
     };
     assert_eq!(request.config.read.qos, 2);
+}
+
+fn bad_host(s: &mut AppState) {
+    s.form.host.replace_text("mqtt://broker.example");
+}
+
+fn bad_port(s: &mut AppState) {
+    s.form.port.replace_text("70000");
+}
+
+fn long_username(s: &mut AppState) {
+    s.form.username.replace_text("u".repeat(65_536));
+}
+
+fn password_alone(s: &mut AppState) {
+    s.form.password_edit_mut().replace_text("marker-7");
+}
+
+fn bad_topics(s: &mut AppState) {
+    s.form.topics.replace_text("home/#/kitchen");
+}
+
+fn no_message_folder(s: &mut AppState) {
+    s.form.disk_write = DiskWriteMode::AtEnd;
+    s.form.received_msg_path.replace_text("");
+}
+
+/// Whether the whole element holding `needle` is inside the sheet's scroller.
+fn shows_whole(h: &Harness, needle: &str) -> bool {
+    let [_, top, _, height] = shared::rect(&h.rt, "connect-scroll");
+    h.rt.elements().iter().any(|element| {
+        let [_, y, _, tall] = element.rect;
+        element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(needle))
+            && y >= top
+            && y + tall <= top + height
+    })
+}
+
+#[rstest]
+#[case::host(bad_host, HOST_KEY, |issues: FieldIssues| issues.host)]
+#[case::port(bad_port, PORT_KEY, |issues: FieldIssues| issues.port)]
+#[case::username(long_username, USERNAME_KEY, |issues: FieldIssues| issues.username)]
+#[case::password(password_alone, PASSWORD_KEY, |issues: FieldIssues| issues.password)]
+#[case::topics(bad_topics, TOPICS_KEY, |issues: FieldIssues| issues.topics)]
+#[case::message_files(
+    no_message_folder,
+    RECEIVED_PATH_KEY,
+    |issues: FieldIssues| issues.received_msg_path
+)]
+fn a_connect_that_finds_an_issue_moves_focus_to_its_field_and_shows_both(
+    #[case] spoil: fn(&mut AppState),
+    #[case] field: &str,
+    #[case] issue: fn(FieldIssues) -> Option<String>,
+) {
+    let mut s = with_profiles(state());
+    spoil(&mut s);
+    let mut h = sheet_over(s, WORKSPACE_MIN, Ok(listing()));
+
+    h.press(CONNECT_KEY);
+
+    let issue = issue(h.state().form.issues()).unwrap();
+    assert!(
+        shared::focus_is_inside(&h.rt, field),
+        "focus is on {:?}",
+        h.focused()
+    );
+    assert!(shows_whole(&h, &issue), "{issue} is not in view");
+}
+
+#[test]
+fn save_profile_moves_focus_to_the_first_of_two_issues() {
+    let mut h = home_sheet(WORKSPACE_MIN);
+    h.type_into(USERNAME_KEY, "writer");
+    h.type_into(TOPICS_KEY, "home/#/kitchen");
+
+    h.press(SAVE_PROFILE_KEY);
+
+    assert!(shared::focus_is_inside(&h.rt, PASSWORD_KEY));
+    assert!(shows_whole(&h, "Type the password again"));
+    assert!(h.take_calls().is_empty());
 }
 
 #[test]

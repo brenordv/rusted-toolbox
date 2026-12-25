@@ -111,10 +111,18 @@ fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
 fn closing_a_toast_with_the_keyboard_moves_focus_to_the_next_card() {
     let mut h = toasts(WORKSPACE_SIZE);
     h.alt_t();
+    h.focus(FRONT_CLOSE);
 
-    h.press(FRONT_CLOSE);
+    h.key(Key::Text(" ".into()));
 
+    let landed = h.focused();
     assert_eq!(h.state().notices().toasts().entries().len(), 2);
+    assert!(
+        landed
+            .as_deref()
+            .is_some_and(|key| key.starts_with("toast-2")),
+        "{landed:?}"
+    );
 }
 
 #[test]

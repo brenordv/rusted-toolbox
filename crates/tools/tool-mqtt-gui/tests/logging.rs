@@ -236,6 +236,7 @@ fn the_log_tells_the_start_a_session_its_failures_and_a_close_that_waits() {
     }
 
     // A close that waits past its bound, then Force quit.
+    state.form.password_edit_mut().replace_text(PASSWORD);
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _commands = connect(&mut state, &rt);
     let closed = Utc::now();

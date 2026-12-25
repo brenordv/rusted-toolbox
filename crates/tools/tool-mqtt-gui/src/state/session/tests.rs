@@ -1,8 +1,8 @@
 use super::*;
 use crate::state::{Input, Job};
 use crate::test_harness::builders::{
-    answered, at, broker_lost, broker_up, connect, delivery, done, message, prepare, state,
-    stopped, summary,
+    answered, at, broker_lost, broker_up, connect, delivery, done, home_open, message, prepare,
+    state, stopped, summary, with_profiles,
 };
 use chrono::TimeDelta;
 use common_gui_capture::bridge::test_support::detached_session;
@@ -192,6 +192,66 @@ fn a_prepared_session_connects_and_forgets_the_typed_password() {
 
     assert_eq!(s.connection.session().map(EngineSession::id), Some(0));
     assert!(!s.form.password_is_typed());
+}
+
+/// `s` after a session took the password typed for its user name and ended.
+fn after_a_session_with_a_typed_password(mut s: AppState) -> AppState {
+    s.form.username.replace_text("reader");
+    s.form.password_edit_mut().replace_text("marker-7");
+    let mut live = Live::over(s);
+    live.s.apply(stopped(live.id));
+    live.s
+}
+
+#[test]
+fn a_second_connect_asks_for_the_password_the_first_one_used() {
+    let mut s = after_a_session_with_a_typed_password(state());
+
+    let out = s.apply(Input::ConnectPressed);
+
+    assert!(out.effects.is_empty(), "{:?}", out.effects);
+    assert!(s.show_issues && s.form.issues().password.is_some());
+}
+
+#[test]
+fn save_profile_after_a_session_asks_for_the_password_instead_of_removing_the_stored_one() {
+    let mut s = after_a_session_with_a_typed_password(home_open());
+
+    let out = s.apply(Input::SavePressed);
+
+    assert!(out.effects.is_empty(), "{:?}", out.effects);
+    assert!(s.show_issues && !s.save_status.is_saving());
+}
+
+#[test]
+fn save_as_profile_after_a_session_makes_no_profile_without_the_password() {
+    let mut s = after_a_session_with_a_typed_password(with_profiles(state()));
+    s.apply(Input::OpenSheet);
+    s.apply(Input::NewProfileOpened);
+    s.new_profile_row_mut().name_mut().replace_text("second");
+
+    let out = s.apply(Input::CreateProfilePressed);
+
+    assert!(out.effects.is_empty(), "{:?}", out.effects);
+    assert!(s.show_issues && s.save_status.creating().is_none());
+}
+
+#[test]
+fn a_save_that_answers_after_the_session_started_keeps_the_password_stored() {
+    let mut s = home_open();
+    s.form.password_edit_mut().replace_text("marker-7");
+    s.apply(Input::SavePressed);
+    let mut live = Live::over(s);
+
+    live.s.apply(Input::ConfigSaved(Ok(())));
+    live.s.apply(stopped(live.id));
+    let out = live.s.apply(Input::SavePressed);
+
+    assert!(live.s.form.password_is_stored());
+    assert!(matches!(
+        out.effects.as_slice(),
+        [Effect::SaveConfig(request)] if request.config.target.auth.stored.is_some()
+    ));
 }
 
 #[test]
@@ -440,6 +500,35 @@ fn a_reconnect_with_no_loss_seen_before_it_stays_connected_and_is_logged() {
 
     assert_eq!(link(&live.s).1, None);
     assert_eq!(lines(&live.s)[1], "Reconnected after 1 attempt");
+}
+
+#[test]
+fn the_pill_counts_losses_and_failures_but_no_step_that_went_as_it_should() {
+    let mut live = Live::connected();
+    let connected = live.s.session_log.unseen();
+
+    live.events(vec![broker_lost("reset by peer")]);
+    let lost = live.s.session_log.unseen();
+    live.events(vec![broker_up(true, 1)]);
+    let back = live.s.session_log.unseen();
+    live.s.apply(done(
+        live.id,
+        SessionEnd::Failed("the archive is full".to_owned()),
+        2,
+    ));
+
+    assert_eq!((connected, lost, back), (0, 1, 1));
+    assert_eq!(live.s.session_log.unseen(), 2);
+}
+
+#[test]
+fn a_session_that_ran_and_stopped_cleanly_leaves_the_pill_without_a_count() {
+    let mut live = Live::stopping();
+
+    live.s.apply(stopped(live.id));
+
+    assert_eq!(lines(&live.s), ["Connected to localhost:1883", "Stopped"]);
+    assert_eq!(live.s.session_log.unseen(), 0);
 }
 
 #[test]

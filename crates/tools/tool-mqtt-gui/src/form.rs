@@ -1,7 +1,8 @@
 //! The connection sheet's fields and their mapping to the CLI's config model.
 //!
-//! The form holds no validation rules of its own: every value goes through the engine's checks,
-//! so the window refuses what `mqtt` refuses, with the same words.
+//! Every value goes through the engine's checks, so the window refuses what `mqtt` refuses, with
+//! the same words. The form adds only what a command line cannot run into: an empty field it needs,
+//! and a password it had and no longer has.
 
 use common_capture_store::config_file::StoredSecret;
 use common_capture_store::export::DiskWriteMode;
@@ -22,27 +23,32 @@ use std::path::Path;
 pub const QOS_LEVELS: [u8; 3] = [0, 1, 2];
 pub const QOS_LABELS: [&str; 3] = ["0", "1", "2"];
 
-/// The password the form either takes as typed text or knows is in the data folder's secrets
-/// file. A stored password's bytes never enter the form: while `stored_as` is set the edit stays
-/// empty, and the first edit switches the field to typed.
+/// What the password field says while the form no longer has the password it had.
+const PASSWORD_GONE: &str = "Type the password again, or clear the user name";
+
+/// Where the connection's password is.
+enum Held {
+    /// In the field as typed; an empty field is a connection with no password.
+    Field,
+    /// In the data folder's secrets file under this name, which changes with the broker and the
+    /// user name. Its bytes never enter the form, so the field stays empty.
+    Stored(String),
+    /// Not in the form any more: a session or a new profile took the typed text, or the stored
+    /// one belongs to another broker, user name, or data folder. Until the user types it again,
+    /// an empty field does not mean that the connection has no password.
+    Gone,
+}
+
 struct Password {
     edit: TextEdit,
-    /// The name the password is stored under, which changes with the broker and the user name.
-    stored_as: Option<String>,
+    held: Held,
 }
 
 impl Password {
-    fn typed() -> Self {
+    fn held(held: Held) -> Self {
         Self {
             edit: TextEdit::new("").secure(),
-            stored_as: None,
-        }
-    }
-
-    fn stored(name: String) -> Self {
-        Self {
-            stored_as: Some(name),
-            ..Self::typed()
+            held,
         }
     }
 }
@@ -140,9 +146,9 @@ impl ConnectForm {
         };
         let password = match (target.auth.stored, &target.auth.username) {
             (Some(StoredSecret::LocalDb), Some(username)) => {
-                Password::stored(password_secret_name(target, username))
+                Password::held(Held::Stored(password_secret_name(target, username)))
             }
-            (Some(StoredSecret::LocalDb), None) | (None, _) => Password::typed(),
+            (Some(StoredSecret::LocalDb), None) | (None, _) => Password::held(Held::Field),
         };
         let port = target.port.map(|port| port.to_string());
         Self {
@@ -172,7 +178,18 @@ impl ConnectForm {
 
     /// Whether the password is the one in the secrets file.
     pub fn password_is_stored(&self) -> bool {
-        self.password.stored_as.is_some()
+        match self.password.held {
+            Held::Stored(_) => true,
+            Held::Field | Held::Gone => false,
+        }
+    }
+
+    /// Whether the form had a password, no longer does, and has no new one typed.
+    fn password_is_gone(&self) -> bool {
+        match self.password.held {
+            Held::Gone => self.password.edit.text.is_empty(),
+            Held::Field | Held::Stored(_) => false,
+        }
     }
 
     /// Whether the password field holds typed text no save has stored yet.
@@ -185,9 +202,13 @@ impl ConnectForm {
         &self.password.edit
     }
 
-    /// The typed password field to edit; a stored password becomes typed (the user replaces it).
+    /// The typed password field to edit; a stored password gives way to it (the user replaces
+    /// it, or removes it by typing nothing).
     pub fn password_edit_mut(&mut self) -> &mut TextEdit {
-        self.password.stored_as = None;
+        match self.password.held {
+            Held::Stored(_) => self.password.held = Held::Field,
+            Held::Field | Held::Gone => {}
+        }
         &mut self.password.edit
     }
 
@@ -196,25 +217,35 @@ impl ConnectForm {
         self.password.edit.set_revealed(false);
     }
 
-    /// Wipes the typed password; a stored password stays marked stored.
+    /// Wipes the typed password once it was used; a stored password stays marked stored.
     pub fn clear_password(&mut self) {
-        self.password.edit.clear();
+        if self.password_is_typed() {
+            self.password.edit.clear();
+            self.password.held = Held::Gone;
+        }
     }
 
-    /// Forgets that the password is stored: it belongs to a data folder's secrets file, and the
-    /// data folder changed.
+    /// Forgets the stored password: it belongs to a data folder's secrets file, and the data
+    /// folder changed.
     pub fn forget_stored_password(&mut self) {
         if self.password_is_stored() {
-            self.password = Password::typed();
+            self.password.held = Held::Gone;
         }
     }
 
     /// Follows an edit of the host, the port, the TLS choice, or the user name: a password
-    /// stored for another broker or user name is not this connection's.
+    /// stored for another broker or user name is not this connection's, and with no user name
+    /// there is no password to ask for again.
     pub fn broker_edited(&mut self) {
-        if self.password_is_stored() && self.password.stored_as != self.password_name() {
-            self.password = Password::typed();
+        match &self.password.held {
+            Held::Field => return,
+            Held::Stored(name) if self.password_name().as_ref() == Some(name) => return,
+            Held::Stored(_) | Held::Gone => {}
         }
+        self.password.held = match self.given_username() {
+            Some(_) => Held::Gone,
+            None => Held::Field,
+        };
     }
 
     /// Turns TLS on or off; the CA file stays for the next time it is on.
@@ -230,17 +261,19 @@ impl ConnectForm {
         }
     }
 
-    /// Marks the typed password as stored once `saved` landed, and wipes its text. A password,
-    /// broker, or user name edited since the save began leaves the field typed.
+    /// Marks the password as stored once `saved` landed, and wipes its text, also when a session
+    /// took the text before the save answered. A password, broker, or user name edited since the
+    /// save began leaves the field as it is.
     pub fn settle_after_save(&mut self, saved: &PendingSave) {
         let Some((name, password)) = &saved.typed else {
             return;
         };
+        let same_password = self.password_is_gone() || self.password.edit.text == password.expose();
         let unchanged = !self.password_is_stored()
-            && self.password.edit.text == password.expose()
+            && same_password
             && self.password_name().as_ref() == Some(name);
         if unchanged {
-            self.password = Password::stored(name.clone());
+            self.password = Password::held(Held::Stored(name.clone()));
         }
     }
 
@@ -316,7 +349,7 @@ impl ConnectForm {
             username: username
                 .as_deref()
                 .and_then(|username| check_username(username).err()),
-            password: check_password_pairing(username.as_deref(), self.password_is_typed()).err(),
+            password: self.password_issue(username.as_deref()),
             topics: self.topics_issue(),
             data_folder: self
                 .data_folder
@@ -331,6 +364,14 @@ impl ConnectForm {
                 }
             },
         }
+    }
+
+    /// A password with no user name, or a user name whose password the form no longer has.
+    fn password_issue(&self, username: Option<&str>) -> Option<String> {
+        if username.is_some() && self.password_is_gone() {
+            return Some(PASSWORD_GONE.to_owned());
+        }
+        check_password_pairing(username, self.password_is_typed()).err()
     }
 
     /// The first line that is not a topic filter, by its number in the field.
