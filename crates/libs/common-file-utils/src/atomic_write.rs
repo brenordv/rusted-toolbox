@@ -3,8 +3,16 @@
 //! touches the destination, and no temp file survives either outcome.
 
 use anyhow::{Context, Result};
+use std::io;
 use std::path::{Path, PathBuf};
-use tracing::warn;
+use std::time::{Duration, Instant};
+use tempfile::{PathPersistError, TempPath};
+use tracing::{debug, warn};
+
+/// How long a refused replacement is tried again before it fails.
+const REPLACE_PATIENCE: Duration = Duration::from_millis(500);
+/// The pause between two tries of a refused replacement.
+const REPLACE_PAUSE: Duration = Duration::from_millis(20);
 
 /// Builds the temp-file builder used for the staged output. On Unix the mode
 /// is widened to 0o666 before the umask applies, matching what a plain
@@ -26,13 +34,53 @@ fn output_temp_builder() -> tempfile::Builder<'static, 'static> {
     tempfile::Builder::new()
 }
 
+/// Whether `error` can mean that another program has the destination (access denied, 5) or the
+/// temp file (sharing violation, 32) open. Windows gives the first one for a destination that can
+/// never be replaced too, such as a folder.
+#[cfg(windows)]
+fn may_be_open_elsewhere(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+/// Whether `error` can mean that another program has a file of the replacement open, which
+/// refuses no rename on this system.
+#[cfg(not(windows))]
+fn may_be_open_elsewhere(_error: &io::Error) -> bool {
+    false
+}
+
+/// Renames `temp` over `output_path`. Windows refuses the rename while another program, such as a
+/// virus scanner, has one of the two files open. That often lasts only a moment, so a refusal that
+/// can mean an open file is tried again for [`REPLACE_PATIENCE`].
+fn replace(mut temp: TempPath, output_path: &Path) -> Result<(), PathPersistError> {
+    let started = Instant::now();
+    loop {
+        let refused = match temp.persist(output_path) {
+            Ok(()) => return Ok(()),
+            Err(refused) => refused,
+        };
+        if !may_be_open_elsewhere(&refused.error) || started.elapsed() >= REPLACE_PATIENCE {
+            return Err(refused);
+        }
+        debug!(
+            path = %output_path.display(),
+            error = %refused.error,
+            "The destination could not be replaced; trying again"
+        );
+        std::thread::sleep(REPLACE_PAUSE);
+        temp = refused.path;
+    }
+}
+
 /// Runs `write` against a temporary file in the destination's directory, then
 /// renames it over `output_path`. A failed `write` leaves the destination
 /// untouched and removes the temp file, which matters most when the
 /// destination is also the input: a truncating write there would destroy the
 /// only copy. The temp file lives next to the destination because the rename
 /// must not cross filesystems. A destination being replaced keeps its own
-/// permissions rather than inheriting the temp file's.
+/// permissions rather than inheriting the temp file's. On Windows, a destination
+/// that another program has open blocks the calling thread for up to half a
+/// second while the rename is tried again.
 ///
 /// # Errors
 /// Fails when the temp file cannot be created, when `write` fails (its error
@@ -84,7 +132,7 @@ pub fn write_via_temp(
     // The failed-rename arm removes the temp file itself: callers exit
     // through process::exit paths that skip Drop, so deletion-on-drop
     // cannot be relied on, and the staged file may hold plaintext.
-    if let Err(persist_error) = temp.persist(output_path) {
+    if let Err(persist_error) = replace(temp, output_path) {
         if let Err(close_error) = persist_error.path.close() {
             warn!(
                 path = %temp_file.display(),
@@ -173,5 +221,50 @@ mod tests {
             1,
             "the failed rename must not leave a temp file behind"
         );
+    }
+
+    /// Runs `write_via_temp` over `dest` while another handle, opened just before the rename,
+    /// keeps the destination open for `held_for`.
+    #[cfg(windows)]
+    fn replace_while_open(dest: &Path, held_for: Duration) -> Result<()> {
+        let mut holder = None;
+        let result = write_via_temp(dest, |temp_file| {
+            std::fs::write(temp_file, b"new")?;
+            let open = std::fs::File::open(dest)?;
+            holder = Some(std::thread::spawn(move || {
+                std::thread::sleep(held_for);
+                drop(open);
+            }));
+            Ok(())
+        });
+        holder.unwrap().join().unwrap();
+        result
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_destination_another_program_has_open_for_a_moment_is_still_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.bin");
+        std::fs::write(&dest, b"old").unwrap();
+
+        replace_while_open(&dest, Duration::from_millis(100)).unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(directory_entry_count(dir.path()), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_destination_that_stays_open_fails_with_its_content_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.bin");
+        std::fs::write(&dest, b"old").unwrap();
+
+        let error = replace_while_open(&dest, REPLACE_PATIENCE * 3).unwrap_err();
+
+        assert!(format!("{error:#}").contains("out.bin"), "{error:#}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert_eq!(directory_entry_count(dir.path()), 1);
     }
 }
