@@ -33,6 +33,13 @@
   change.
 - `common-capture-cli`: a render error of a template dry run names the render with the unit word
   of the tool (`event 0` for `eh`, `message 0` for `mqtt`). The text of `eh` does not change.
+- New general lib `common-gui-capture` 1.0.0 holds the GUI shell that `eh-gui` had and other
+  capture tools need: the bridge from the engine to the window, the archive slot, the quit rule,
+  the session log, the profile picker, and the shared groups of the connect sheet.
+- `common-gui-rune` 1.5.0 holds the design parts of a workspace window that `eh-gui` had: the
+  tokens, the parts, the pane rule, the toasts, the error details sheet, and the Lucide icons.
+  Its `DESIGN.md` has a section with the rules of a workspace window. The window of `eh-gui` does
+  not change. Some of its log lines have new targets, which its changelog lists.
 - `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
   of `eh send` and of `mqtt publish` shows the new line.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to

@@ -1,8 +1,10 @@
 //! The two kits (dark and light) with the shared overrides, and the surface ladder.
 
 use crate::tokens::{
-    DARK_ACCENT, DARK_BG, DARK_FG, DROP_FILL_ALPHA, LIGHT_ACCENT, LIGHT_BG, LIGHT_FG, LIGHT_MUTED,
-    SUBMIT_FILL, SUBMIT_HOVER_ALPHA, SUBMIT_LABEL, SUBMIT_PRESSED_ALPHA, SUBMIT_SHEEN_ALPHA, rgb,
+    DARK_ACCENT, DARK_BG, DARK_FG, DROP_FILL_ALPHA, FLOATING_TINT_ALPHA_DARK,
+    FLOATING_TINT_ALPHA_LIGHT, LIGHT_ACCENT, LIGHT_BG, LIGHT_FG, LIGHT_MUTED, SELECTION_ALPHA_DARK,
+    SELECTION_ALPHA_LIGHT, SUBMIT_FILL, SUBMIT_HOVER_ALPHA, SUBMIT_LABEL, SUBMIT_PRESSED_ALPHA,
+    SUBMIT_SHEEN_ALPHA, rgb,
 };
 use rune::Color;
 use rune_kit::{Kit, PaletteSeed};
@@ -62,6 +64,32 @@ pub fn surface(k: &Kit, level: Surface) -> Color {
 /// drawn over Content.
 pub fn drop_fill(k: &Kit) -> Color {
     k.c.text_accent.alpha(DROP_FILL_ALPHA)
+}
+
+/// The floating material's tint: the content surface at the appearance's alpha.
+pub fn floating_tint(k: &Kit) -> Color {
+    let alpha = if k.dark {
+        FLOATING_TINT_ALPHA_DARK
+    } else {
+        FLOATING_TINT_ALPHA_LIGHT
+    };
+    surface(k, Surface::Content).alpha(alpha)
+}
+
+/// The fill behind a selected list row: the accent at the kit table's selection alpha.
+pub fn selection_fill(k: &Kit) -> Color {
+    let alpha = if k.dark {
+        SELECTION_ALPHA_DARK
+    } else {
+        SELECTION_ALPHA_LIGHT
+    };
+    k.c.text_accent.alpha(alpha)
+}
+
+/// Secondary text on a selected row. Muted text sits at its 4.5:1 floor on the content
+/// surface, so any selection tint pushes it under; selected rows draw it in `fg`.
+pub fn selected_secondary_text(k: &Kit) -> Color {
+    k.c.text_base
 }
 
 fn dark_kit() -> Kit {
@@ -229,6 +257,85 @@ mod tests {
                 over(k.c.border_focus, fill),
                 fill,
                 NON_TEXT,
+            );
+        }
+
+        contract.assert_met();
+    }
+
+    #[test]
+    fn every_workspace_contract_pair_meets_its_minimum_in_both_appearances() {
+        let ds = Ds::new();
+        let mut contract = Contract::default();
+
+        for dark in [true, false] {
+            let k = ds.kit(dark);
+            let mode = appearance_name(dark);
+            for level in LEVELS {
+                contract.check(
+                    &format!("{mode} muted icon on {level:?}"),
+                    k.c.icon_muted,
+                    surface(k, level),
+                    NON_TEXT,
+                );
+            }
+
+            for (name, fg) in [("fg", k.c.text_base), ("muted", k.c.text_muted)] {
+                contract.check(
+                    &format!("{mode} {name} on the popover fill"),
+                    fg,
+                    k.c.surface_raised,
+                    TEXT,
+                );
+            }
+            for (name, fg) in [("danger", k.c.danger.fg), ("warning", k.c.warning.fg)] {
+                contract.check(
+                    &format!("{mode} {name} caption on the sheet"),
+                    fg,
+                    k.c.layer_01,
+                    TEXT,
+                );
+            }
+
+            let content = surface(k, Surface::Content);
+            for (fill_name, fill) in [
+                ("selection", k.selection()),
+                ("the selection fill", selection_fill(k)),
+            ] {
+                let selected = over(fill, content);
+                for (name, fg) in [
+                    ("fg", k.c.text_base),
+                    ("secondary", selected_secondary_text(k)),
+                ] {
+                    contract.check(&format!("{mode} {name} on {fill_name}"), fg, selected, TEXT);
+                }
+            }
+
+            let tint = floating_tint(k);
+            for (name, backdrop) in [
+                ("white", Color::WHITE),
+                ("black", Color::BLACK),
+                ("Content", content),
+            ] {
+                contract.check(
+                    &format!("{mode} fg on floating over {name}"),
+                    k.c.text_base,
+                    over(tint, backdrop),
+                    TEXT,
+                );
+            }
+
+            contract.check(
+                &format!("{mode} the count on a warning count"),
+                k.c.bg_base,
+                k.c.warning.fg,
+                TEXT,
+            );
+            contract.check(
+                &format!("{mode} the label of a warning badge on Content"),
+                k.c.warning.fg,
+                content,
+                TEXT,
             );
         }
 

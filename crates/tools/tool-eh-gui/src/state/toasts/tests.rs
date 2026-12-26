@@ -3,6 +3,7 @@ use crate::form::ConnectForm;
 use crate::state::Input;
 use chrono::Utc;
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::notices::{INFO_TOAST_SECS, ToastInput};
 use rune_kit::{ToastStackState, ToastTimer};
 
 fn state() -> AppState {

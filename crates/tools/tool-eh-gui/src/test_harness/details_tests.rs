@@ -4,15 +4,14 @@ use super::services::ServiceCall;
 use super::sweep_tests::{failed_with, orders_form, send_done, send_sending_run, sheet};
 use super::worst_cases::{long_archive_error, long_bulk_failure, long_text};
 use crate::bridge::UiDelivery;
-use crate::design::tokens::WINDOW_SIZE;
 use crate::form::AuthChoice;
-use crate::read::inspector::FEEDBACK_FOR;
 use crate::send::SendInput;
 use crate::state::{ConnectionState, Input, Section, SheetPurpose, error_preview};
-use crate::views::details::{COPY_KEY, DONE_KEY, FAILURE_KEY};
-use crate::views::shell::open_log_line;
+use crate::views::details::FAILURE_KEY;
 use chrono::Utc;
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::notices::{COPY_KEY, DONE_KEY, FEEDBACK_FOR};
+use common_gui_rune::tokens::WORKSPACE_SIZE;
 use eh_core::engine::EngineEvent;
 use eh_core::producer::{SendEnd, SendSummary};
 use rune::accesskit::Action;
@@ -22,12 +21,12 @@ use std::time::Duration;
 const DIALOG: &str = "details-dialog";
 
 fn long_failure() -> Harness {
-    failed_with(WINDOW_SIZE, &long_text())
+    failed_with(WORKSPACE_SIZE, &long_text())
 }
 
 /// A connect failure with `text` that lands while the Export section shows, so it toasts.
 fn toasted_failure_with(text: &str) -> Harness {
-    let mut h = Harness::new(orders_form(), WINDOW_SIZE);
+    let mut h = Harness::new(orders_form(), WORKSPACE_SIZE);
     h.deliver(Input::SectionPicked(Section::Export));
     h.deliver(Input::ConnectPressed);
     let attempt = match &h.state().connection {
@@ -166,14 +165,14 @@ fn a_click_outside_the_panel_closes_the_modal() {
     let mut h = long_failure();
     h.press(FAILURE_KEY);
 
-    h.press_at(4.0, WINDOW_SIZE.1 - 4.0);
+    h.press_at(4.0, WORKSPACE_SIZE.1 - 4.0);
 
     assert!(h.state().details().is_none());
 }
 
 #[test]
 fn a_short_failure_shows_whole_in_the_empty_state_and_the_pill_with_no_details_button() {
-    let mut h = failed_with(WINDOW_SIZE, SHORT);
+    let mut h = failed_with(WORKSPACE_SIZE, SHORT);
 
     let in_empty_state = h.has_text(SHORT) && !h.has_key(FAILURE_KEY);
     h.press("pill");
@@ -216,7 +215,7 @@ fn the_pill_popovers_error_button_replaces_the_popover_and_focus_returns_to_the_
 
 /// A session over four partitions whose log holds two long errors, older first.
 fn logged_errors() -> (Harness, u64, Vec<u64>) {
-    let mut h = Harness::new(orders_form(), WINDOW_SIZE);
+    let mut h = Harness::new(orders_form(), WORKSPACE_SIZE);
     let (session, _) = h.start_session(4);
     let errors = ["older", "newer"]
         .into_iter()
@@ -234,13 +233,7 @@ fn logged_errors() -> (Harness, u64, Vec<u64>) {
         events: errors,
         stats: None,
     }));
-    let ids = h
-        .state()
-        .read
-        .session_log
-        .iter()
-        .map(|line| line.id)
-        .collect();
+    let ids = h.state().read.log.lines().map(|line| line.id).collect();
     (h, session, ids)
 }
 
@@ -273,29 +266,8 @@ fn a_log_lines_button_opens_its_own_line_after_a_newer_one_arrives() {
     assert_eq!(super::focused_key(&h.rt).as_deref(), Some("pill"));
 }
 
-#[test]
-fn a_log_line_that_left_the_log_opens_nothing_and_moves_no_focus() {
-    let (mut h, _, ids) = logged_errors();
-    h.press("pill");
-    let older = format!("log-details-{}", ids[0]);
-    assert!(h.rt.accessibility_action(&older, Action::Focus, None));
-    h.settle();
-    let focus_before = super::focused_key(&h.rt);
-
-    h.rt.update_if(|s, tx| {
-        open_log_line(s, tx, u64::MAX);
-        true
-    });
-    h.settle();
-
-    assert_eq!(focus_before.as_deref(), Some(older.as_str()));
-    assert!(h.state().details().is_none());
-    assert!(h.state().pill_open);
-    assert_eq!(super::focused_key(&h.rt), focus_before);
-}
-
 fn finished_with_close_error(close_error: String) -> Harness {
-    let (mut h, run) = send_sending_run(WINDOW_SIZE);
+    let (mut h, run) = send_sending_run(WORKSPACE_SIZE);
     h.deliver(Input::Send(SendInput::Finished {
         run,
         summary: SendSummary {
@@ -311,7 +283,7 @@ fn finished_with_close_error(close_error: String) -> Harness {
 
 #[test]
 fn a_long_send_failure_shows_its_preview_and_opens_the_whole_line() {
-    let mut h = send_done(WINDOW_SIZE, SendEnd::Failed(long_text()));
+    let mut h = send_done(WORKSPACE_SIZE, SendEnd::Failed(long_text()));
     let line = h.state().send.run.outcome_line().unwrap();
     let status = h.label_of("send-status-done-failed");
 
@@ -340,7 +312,7 @@ fn a_long_close_error_after_a_completed_send_opens_with_its_prefix() {
 
 #[test]
 fn a_long_bulk_failure_opens_its_first_error() {
-    let mut h = long_bulk_failure(WINDOW_SIZE);
+    let mut h = long_bulk_failure(WORKSPACE_SIZE);
     h.rt.state.file_logging = FileLogging::Writing("eh-gui.log".into());
     h.rt.invalidate();
     h.settle();
@@ -355,7 +327,7 @@ fn a_long_bulk_failure_opens_its_first_error() {
 
 #[test]
 fn a_long_archive_error_opens_from_the_export_empty_state() {
-    let mut h = long_archive_error(WINDOW_SIZE);
+    let mut h = long_archive_error(WORKSPACE_SIZE);
 
     h.press("archive-error-details");
 
@@ -368,7 +340,7 @@ fn a_long_config_caption_opens_over_the_sheet_and_focus_returns_to_its_button() 
     let mut s = state();
     s.config_caption = Some(format!("config.json was not loaded: {}", long_text()));
     s.sheet = Some(SheetPurpose::Connect);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
 
     h.press("config-details");
     let opened = h.has_key(DIALOG) && h.has_key("connect-dialog");
@@ -382,7 +354,7 @@ fn a_long_config_caption_opens_over_the_sheet_and_focus_returns_to_its_button() 
 #[test]
 fn the_send_shortcuts_do_nothing_while_the_modal_is_open() {
     let (s, _) = send_state();
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.deliver(Input::ShowDetails {
         title: "Error details".to_owned(),
         text: long_text(),
@@ -402,7 +374,7 @@ fn the_send_shortcuts_do_nothing_while_the_modal_is_open() {
 
 #[test]
 fn a_failed_save_opens_over_the_sheet_and_return_closes_only_the_modal() {
-    let mut h = sheet(WINDOW_SIZE, AuthChoice::ConnectionString);
+    let mut h = sheet(WORKSPACE_SIZE, AuthChoice::ConnectionString);
     h.rt.state
         .form
         .connection_string

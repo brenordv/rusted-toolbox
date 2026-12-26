@@ -1,22 +1,10 @@
-//! Quitting: the jobs a closed window waits for, the reopen when they run past
-//! [`STILL_FINISHING_AFTER`], and Force quit.
-//!
-//! | State | Fields |
-//! |---|---|
-//! | Open | window open, `waited` none |
-//! | ClosedWaiting | window closed, `closed_at` set, `waited` none |
-//! | Reopened | window open, `waited` some |
-//! | Quitting | `quit_requested` (final) |
-//!
-//! A close with nothing running quits; with a job running it waits, and quits when the last job
-//! ends. A wait past the bound reopens the window with the jobs it waited for in `waited`. From
-//! there Force quit quits, the end of every waited job returns to Open, and a second close
-//! waits again from zero.
+//! eh's side of quitting: the jobs a closed window waits for, and what the transitions of
+//! [`common_gui_capture::quit::QuitWatch`] do to the rest of the state.
 
-use super::{AppState, Effect, Outcome, STILL_FINISHING_AFTER, Section};
+use super::{AppState, Effect, Outcome, Section};
 use crate::archive::bulk::CancelReason;
 use chrono::{DateTime, Utc};
-use tracing::{debug, info, warn};
+use common_gui_capture::quit::{self, QuitJob, QuitReopen};
 
 /// Work a closed window waits for before the app quits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +23,7 @@ pub enum Job {
     Send,
 }
 
-impl Job {
-    /// What the job is doing, as the words after "Still ".
+impl QuitJob for Job {
     fn doing(self) -> &'static str {
         match self {
             Self::Session => "writing the session's message files",
@@ -48,7 +35,6 @@ impl Job {
         }
     }
 
-    /// What ending the app costs while the job runs.
     fn at_risk(self) -> &'static str {
         match self {
             Self::Session => {
@@ -66,18 +52,7 @@ impl Job {
 
 /// The still-finishing notice for `waited`: what still runs, and what Force quit does and costs.
 pub fn still_finishing_text(waited: &[Job]) -> String {
-    let doing: Vec<&str> = waited.iter().map(|job| job.doing()).collect();
-    let mut risks: Vec<&str> = Vec::new();
-    for job in waited {
-        if !risks.contains(&job.at_risk()) {
-            risks.push(job.at_risk());
-        }
-    }
-    format!(
-        "Still {}. Force quit ends eh-gui now and everything it is running; {}.",
-        doing.join(" and "),
-        risks.join("; ")
-    )
+    quit::still_finishing_text("eh-gui", waited)
 }
 
 impl AppState {
@@ -106,103 +81,61 @@ impl AppState {
     }
 
     /// The jobs the window reopened for that still run; `None` unless it reopened because a
-    /// close waited past [`STILL_FINISHING_AFTER`]. While it is some, the Read section shows
-    /// the still-finishing notice and Force quit is accepted.
+    /// close waited too long for them. While it is some, the Read section shows the
+    /// still-finishing notice and Force quit is accepted.
     pub fn waited(&self) -> Option<&[Job]> {
-        self.waited.as_deref()
+        self.quit.waited()
     }
 
-    /// Reopens a window closed for longer than [`STILL_FINISHING_AFTER`] while a job still
-    /// runs, on the Read section, which shows the notice and its Force quit.
+    /// Reopens a window closed for too long while a job still runs, on the Read section, which
+    /// shows the notice and its Force quit.
     pub(super) fn reopen_when_overdue(&mut self, now: DateTime<Utc>, out: &mut Outcome) {
-        let overdue = self.window_closed
-            && self
-                .closed_at
-                .is_some_and(|closed| now - closed > STILL_FINISHING_AFTER);
-        if !overdue {
-            return;
-        }
         let running = self.running_jobs();
-        if running.is_empty() {
-            return;
+        match self.quit.reopen_when_overdue(now, running) {
+            QuitReopen::NotDue => {}
+            QuitReopen::Reopen(_) => {
+                out.effects.push(Effect::ReopenWindow);
+                self.section = Section::Read;
+                out.changed = true;
+            }
         }
-        info!(still_running = ?running, "still finishing; reopening the window");
-        self.reopen(out);
-        self.waited = Some(running);
-        self.section = Section::Read;
-        out.changed = true;
     }
 
     /// Quits without waiting for anything that runs; accepted only while the window is
-    /// reopened for jobs that ran past the bound.
+    /// reopened for jobs that ran too long.
     pub(super) fn force_quit(&mut self, out: &mut Outcome) {
-        if self.waited.is_none() {
-            debug!("Force quit ignored: nothing is still finishing");
+        let running = self.running_jobs();
+        if !self.quit.force_quit(&running) {
             out.changed = false;
             return;
         }
-        let still_running = self.running_jobs();
         self.send.request_cancel(CancelReason::WindowClosed);
-        warn!(
-            still_running = ?still_running,
-            "force quit: stopped waiting for running work"
-        );
-        self.request_quit(out);
+        out.effects.push(Effect::Quit);
     }
 
     /// Drops the waited jobs that ended; with none left, the notice and Force quit go.
     pub(super) fn settle_waited(&mut self, out: &mut Outcome) {
-        let Some(mut waited) = self.waited.take() else {
-            return;
-        };
-        let before = waited.len();
         let running = self.running_jobs();
-        waited.retain(|job| running.contains(job));
-        out.changed |= waited.len() != before;
-        if waited.is_empty() {
-            debug!("every job the window reopened for ended");
-        } else {
-            self.waited = Some(waited);
-        }
+        out.changed |= self.quit.settle_waited(&running);
     }
 
     /// Whether the Read section shows the still-finishing notice in place of its own content.
     pub(super) fn still_finishing_shows(&self) -> bool {
-        let Some(waited) = &self.waited else {
-            return false;
-        };
-        let running = self.running_jobs();
-        waited.iter().any(|job| running.contains(job))
+        self.quit.still_finishing_shows(&self.running_jobs())
     }
 
-    /// Quits once the window is closed and no job runs. Asks for the quit once; the quit path
-    /// then runs to the end on its own.
+    /// Quits once the window is closed and no job runs.
     pub(super) fn quit_rule(&mut self, out: &mut Outcome) {
-        if self.quit_requested || !self.window_closed || !self.running_jobs().is_empty() {
-            return;
+        let running = self.running_jobs();
+        if self.quit.quit_due(&running) {
+            out.effects.push(Effect::Quit);
         }
-        info!("window closed and nothing runs; quitting");
-        self.request_quit(out);
-    }
-
-    fn request_quit(&mut self, out: &mut Outcome) {
-        self.quit_requested = true;
-        out.effects.push(Effect::Quit);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_notice_for_one_job_names_it_and_what_force_quit_costs() {
-        assert_eq!(
-            still_finishing_text(&[Job::BulkExport]),
-            "Still writing the export. Force quit ends eh-gui now and everything it is running; \
-             the file may be incomplete."
-        );
-    }
 
     #[test]
     fn the_notice_for_several_jobs_names_each_job_and_each_cost_once() {

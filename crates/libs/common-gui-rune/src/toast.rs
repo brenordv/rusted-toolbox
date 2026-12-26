@@ -3,8 +3,8 @@
 //! own `Toast` can't take a height from outside or fade and clip its contents apart from its
 //! card, which a folded stack needs.
 
-use super::tokens::{HAIRLINE, RADIUS_TILE, SPACE_MD, SPACE_SM, SPACE_XS, SPACE_XXL};
-use super::{Surface, motion, surface};
+use crate::tokens::{HAIRLINE, RADIUS_TILE, SPACE_MD, SPACE_SM, SPACE_XS, SPACE_XXL};
+use crate::{Surface, motion, surface};
 use rune::text::{RichLayoutOptions, measure_with};
 use rune::{El, MotionIntent, Sequence, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::toast_stack::ToastPlacement;

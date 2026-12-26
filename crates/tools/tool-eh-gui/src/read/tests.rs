@@ -1,9 +1,10 @@
 use super::*;
-use crate::bridge::test_support::detached_session;
 use crate::read::inspector::{ExportPhase, FeedbackKind, InspectorInput};
 use crate::read::search::Matcher;
 use crate::read::test_support::captured;
 use common_capture::filters::TextFilter;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::session_log::SESSION_LOG_CAP;
 use std::path::{Path, PathBuf};
 
 struct Fixture {
@@ -520,7 +521,8 @@ fn copied_feedback_shows_on_its_message_and_clears_after_its_time() {
     let feedback = f.read.inspector.feedback.clone().unwrap();
     let other = f.read.rows.by_key("p0-s1").unwrap().message.key.clone();
 
-    f.read.tick(now + inspector::FEEDBACK_FOR, true);
+    f.read
+        .tick(now + common_gui_rune::notices::FEEDBACK_FOR, true);
 
     assert!(feedback.shows(
         &f.read.inspector.selected.as_ref().unwrap().key,
@@ -724,7 +726,7 @@ fn the_read_state_is_a_row_source_over_the_displayed_or_matching_rows() {
 }
 
 fn log_error(read: &mut ReadState, text: &str, popover_open: bool) {
-    read.log(
+    read.log.log(
         Utc::now(),
         LogKind::Error,
         Some("2".to_owned()),
@@ -741,11 +743,11 @@ fn the_session_log_caps_and_counts_unseen_lines_while_its_popover_is_closed() {
     }
     log_error(&mut f.read, "seen", true);
 
-    assert_eq!(f.read.session_log.len(), SESSION_LOG_CAP);
-    assert_eq!(f.read.session_log.front().unwrap().text, "6");
-    assert_eq!(f.read.session_log_unseen, (SESSION_LOG_CAP + 5) as u32);
-    f.read.log_seen();
-    assert_eq!(f.read.session_log_unseen, 0);
+    assert_eq!(f.read.log.lines().len(), SESSION_LOG_CAP);
+    assert_eq!(f.read.log.lines().next().unwrap().text, "6");
+    assert_eq!(f.read.log.unseen(), SESSION_LOG_CAP + 5);
+    f.read.log.seen();
+    assert_eq!(f.read.log.unseen(), 0);
 }
 
 #[test]
@@ -754,13 +756,13 @@ fn log_ids_increase_past_the_cap_and_across_a_new_session() {
     for index in 0..SESSION_LOG_CAP + 2 {
         log_error(&mut f.read, &index.to_string(), false);
     }
-    let before: Vec<u64> = f.read.session_log.iter().map(|line| line.id).collect();
+    let before: Vec<u64> = f.read.log.lines().map(|line| line.id).collect();
     f.read.start_session(2, Duration::from_secs(1));
     log_error(&mut f.read, "next session", false);
 
     assert!(before.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(before.last(), Some(&((SESSION_LOG_CAP + 1) as u64)));
-    let after = f.read.session_log.back().unwrap().id;
+    let after = f.read.log.lines().next_back().unwrap().id;
     assert!(
         before.iter().all(|id| *id < after),
         "{after} after {before:?}"
@@ -783,7 +785,7 @@ fn a_new_session_clears_the_list_and_keeps_the_rules_and_generation() {
 
     assert!(f.read.rows.displayed().is_empty());
     assert!(matches!(f.read.search, SearchState::Off));
-    assert!(f.read.session_log.is_empty());
+    assert_eq!(f.read.log.lines().len(), 0);
     assert_eq!(rules::rule_count(&f.read.rules_applied), 1);
     assert!(f.read.generation.load(Ordering::Acquire) > generation);
     assert_eq!(f.read.feedback_interval, Duration::from_secs(3));
@@ -802,5 +804,5 @@ fn an_ended_session_drops_its_rows_and_keeps_its_log() {
     assert!(f.read.rows.displayed().is_empty());
     assert!(f.read.inspector.selected.is_none());
     assert!(f.read.search_edit.text.is_empty());
-    assert_eq!(f.read.session_log.len(), 1);
+    assert_eq!(f.read.log.lines().len(), 1);
 }

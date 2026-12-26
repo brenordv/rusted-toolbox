@@ -5,15 +5,15 @@
 use super::inspector::inspector_of;
 use crate::app::{dispatch, run_effects};
 use crate::archive::ArchiveInput;
-use crate::design::parts;
-use crate::design::tokens::{
-    COLUMN_ENQUEUED, COLUMN_PARTITION, COLUMN_SEQUENCE, COLUMN_SIZE, EDGE_FADE, LIST_HEADER_HEIGHT,
-    LIST_ROW_HEIGHT, SELECTION_INSET, SPACE_LG,
-};
+use crate::design::{COLUMN_ENQUEUED, COLUMN_PARTITION, COLUMN_SEQUENCE};
 use crate::read::inspector::{FeedbackKind, InspectorInput};
 use crate::read::rows::{RowSource, RowSummary};
 use crate::read::{ReadInput, Step};
 use crate::state::{AppState, Input, ListSection};
+use common_gui_rune::parts;
+use common_gui_rune::tokens::{
+    COLUMN_SIZE, EDGE_FADE, LIST_HEADER_HEIGHT, LIST_ROW_HEIGHT, SELECTION_INSET, SPACE_LG,
+};
 use common_utils::string_utils::{format_bytes_to_string, format_thousands};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, row};
 use rune_kit::{Kit, ScrollBar};

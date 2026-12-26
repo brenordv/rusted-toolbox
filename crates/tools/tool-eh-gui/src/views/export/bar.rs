@@ -5,13 +5,14 @@ use crate::app::dispatch;
 use crate::archive::ArchiveInput;
 use crate::archive::bulk::{BulkExport, counts_line, run_failed, stopped_text};
 use crate::archive::results::Results;
-use crate::design::parts::{self, LabelSide};
-use crate::design::tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::state::{AppState, Input, error_preview};
 use crate::views::details;
 use crate::views::inspector::{CSV_CAPTION, FORMAT_LABELS, FORMATS};
 use common_capture_store::export::ExportFormat;
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::notices::details_button;
+use common_gui_rune::parts::{self, LabelSide};
+use common_gui_rune::tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use rune::{El, FileDialogOptions, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, SegmentedControl, Spinner, popover};
 
@@ -81,7 +82,7 @@ pub fn bar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             }
             let mut children = vec![summary];
             if cut {
-                children.push(details::button(k, "bulk-details", open_bulk_error));
+                children.push(details_button(k, "bulk-details", open_bulk_error));
             }
             children.push(
                 Button::new("Done")

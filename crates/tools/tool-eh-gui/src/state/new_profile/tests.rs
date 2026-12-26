@@ -1,6 +1,5 @@
 use super::*;
 use crate::archive::bulk::BulkExport;
-use crate::bridge::test_support::detached_session;
 use crate::form::{AuthChoice, CredentialChoice, SecretSource};
 use crate::read::inspector::ExportPhase;
 use crate::send::Destination;
@@ -16,6 +15,8 @@ use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::pacing::Pacing;
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::paths::DataPaths;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::new_profile::ProfileFocus;
 use eh_core::models::MessageKey;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use rune::TextEdit;
@@ -49,7 +50,7 @@ fn create_request(out: &Outcome) -> &CreateRequest {
 
 fn load_request(out: &Outcome) -> (u64, PathBuf) {
     only(out, |effect| match effect {
-        Effect::LoadProfile { request, dir } => Some((*request, dir.clone())),
+        Effect::LoadProfile { request, home } => Some((*request, home.dir().to_path_buf())),
         _ => None,
     })
 }
@@ -84,13 +85,13 @@ fn listed() -> AppState {
 fn open_row() -> AppState {
     let mut s = listed();
     s.apply(Input::NewProfileOpened);
-    s.take_profile_focus();
+    s.new_profile.take_focus();
     s
 }
 
 /// A name typed into the row the way the user types it.
 fn typed(mut s: AppState, name: &str) -> AppState {
-    s.new_profile_name.insert(name);
+    s.new_profile.name_mut().insert(name);
     s
 }
 
@@ -103,23 +104,23 @@ fn creating() -> (AppState, u64) {
 }
 
 fn name_issue(s: &AppState) -> Option<&str> {
-    match s.new_profile_row() {
-        NewProfileRow::Open { name_issue, .. } => name_issue.as_deref(),
-        NewProfileRow::Closed => None,
+    match s.new_profile_row().state() {
+        RowState::Open { name_issue, .. } => name_issue.as_deref(),
+        RowState::Closed => None,
     }
 }
 
 fn row_issue(s: &AppState) -> Option<RowIssue> {
-    match s.new_profile_row() {
-        NewProfileRow::Open { row_issue, .. } => *row_issue,
-        NewProfileRow::Closed => None,
+    match s.new_profile_row().state() {
+        RowState::Open { row_issue, .. } => *row_issue,
+        RowState::Closed => None,
     }
 }
 
 fn is_open(s: &AppState) -> bool {
-    match s.new_profile_row() {
-        NewProfileRow::Open { .. } => true,
-        NewProfileRow::Closed => false,
+    match s.new_profile_row().state() {
+        RowState::Open { .. } => true,
+        RowState::Closed => false,
     }
 }
 
@@ -164,19 +165,19 @@ fn a_profile_saved_after_a_launch_folder_config_named_folders_outside_it_holds_n
 #[test]
 fn opening_the_row_empties_the_name_and_asks_for_focus_in_it() {
     let mut s = listed();
-    s.new_profile_name = TextEdit::new("left over");
+    *s.new_profile.name_mut() = TextEdit::new("left over");
 
     s.apply(Input::NewProfileOpened);
 
     assert_eq!(
-        s.new_profile_row(),
-        &NewProfileRow::Open {
+        s.new_profile_row().state(),
+        &RowState::Open {
             name_issue: None,
             row_issue: None
         }
     );
-    assert!(s.new_profile_name.text.is_empty());
-    assert_eq!(s.take_profile_focus(), Some(ProfileFocus::NameField));
+    assert!(s.new_profile.name().text.is_empty());
+    assert_eq!(s.new_profile.take_focus(), Some(ProfileFocus::NameField));
 }
 
 #[rstest::rstest]
@@ -205,8 +206,8 @@ fn a_valid_press_saves_the_form_with_its_rules_into_the_named_profile(
     assert_eq!(s.save_status.creating().map(ProfileName::as_str), Some(NEW));
     assert_eq!(s.data_folder_lock(), Some(SAVE_LOCK));
     assert_eq!(
-        s.new_profile_row(),
-        &NewProfileRow::Open {
+        s.new_profile_row().state(),
+        &RowState::Open {
             name_issue: None,
             row_issue: None
         }
@@ -266,14 +267,14 @@ fn a_name_that_cannot_be_saved_refuses_the_press_on_the_name_line(
     assert_eq!(name_issue(&s), Some(issue));
     assert_eq!(row_issue(&s), None);
     assert_eq!(s.save_status, SaveStatus::Idle);
-    assert_eq!(s.take_profile_focus(), Some(ProfileFocus::NameField));
+    assert_eq!(s.new_profile.take_focus(), Some(ProfileFocus::NameField));
 }
 
 #[test]
 fn a_name_issue_keeps_the_confirm_of_an_earlier_press() {
     let mut s = recalled_row();
     s.apply(Input::CreateProfilePressed);
-    s.new_profile_name.clear();
+    s.new_profile.name_mut().clear();
 
     let out = s.apply(Input::CreateProfilePressed);
 
@@ -439,7 +440,7 @@ fn return_while_the_confirm_shows_saves_nothing_and_asks_for_save_anyway() {
 
     assert!(out.effects.is_empty() && !out.changed);
     assert_eq!(
-        s.take_profile_focus(),
+        s.new_profile.take_focus(),
         Some(ProfileFocus::SaveProfileButton)
     );
     assert_eq!(row_issue(&s), Some(RowIssue::RecalledNames));
@@ -453,7 +454,7 @@ fn return_with_recalled_names_and_no_confirm_yet_asks_to_confirm() {
 
     assert!(out.effects.is_empty());
     assert_eq!(row_issue(&s), Some(RowIssue::RecalledNames));
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -475,7 +476,7 @@ fn return_while_the_data_folder_is_held_leaves_focus_in_the_field() {
     let out = s.apply(Input::NewProfileNameSubmitted);
 
     assert!(out.effects.is_empty() && !out.changed);
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -656,7 +657,7 @@ fn after_a_fill_failure_return_still_only_moves_focus_to_save_anyway() {
 
     assert!(out.effects.is_empty());
     assert_eq!(
-        s.take_profile_focus(),
+        s.new_profile.take_focus(),
         Some(ProfileFocus::SaveProfileButton)
     );
     assert_eq!(row_issue(&s), Some(RowIssue::RecalledNames));
@@ -996,10 +997,7 @@ fn a_press_while_the_data_folder_is_held_changes_nothing(#[case] holder: Holder)
 fn a_press_without_a_workspace_changes_nothing() {
     let mut s = typed(open_row(), NEW);
     s.set_launch(launch_folder(), Err("No home folder".to_owned()));
-    s.new_profile = NewProfileRow::Open {
-        name_issue: None,
-        row_issue: None,
-    };
+    assert!(is_open(&s), "the press reaches an open row");
 
     let out = s.apply(Input::CreateProfilePressed);
 
@@ -1017,7 +1015,7 @@ fn the_row_does_not_open_without_a_workspace() {
 
     assert!(!out.changed);
     assert!(!is_open(&s));
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[rstest::rstest]
@@ -1043,7 +1041,7 @@ fn a_name_edit_clears_the_name_issue() {
     let mut s = open_row();
     s.apply(Input::CreateProfilePressed);
 
-    s.new_profile_name.insert("o");
+    s.new_profile.name_mut().insert("o");
     s.apply(Input::NewProfileNameEdited);
 
     assert_eq!(name_issue(&s), None);
@@ -1052,11 +1050,12 @@ fn a_name_edit_clears_the_name_issue() {
 
 #[test]
 fn a_load_clears_both_issues() {
-    let mut s = open_row();
-    s.new_profile = NewProfileRow::Open {
-        name_issue: Some("Type a name for the new profile.".to_owned()),
-        row_issue: Some(RowIssue::RecalledNames),
-    };
+    let mut s = recalled_row();
+    s.apply(Input::CreateProfilePressed);
+    s.new_profile.name_mut().clear();
+    s.apply(Input::CreateProfilePressed);
+    assert_eq!(name_issue(&s), Some("Type a name for the new profile."));
+    assert_eq!(row_issue(&s), Some(RowIssue::RecalledNames));
 
     let request = load_request(&s.apply(Input::ProfilePicked(profile_home(BILLING)))).0;
     s.apply(Input::ProfileLoaded {
@@ -1065,8 +1064,8 @@ fn a_load_clears_both_issues() {
     });
 
     assert_eq!(
-        s.new_profile_row(),
-        &NewProfileRow::Open {
+        s.new_profile_row().state(),
+        &RowState::Open {
             name_issue: None,
             row_issue: None
         }
@@ -1088,14 +1087,14 @@ fn a_saved_profile_wipes_the_typed_secrets_closes_the_row_lists_again_and_opens_
     assert_eq!(s.send.destination, Destination::Missing);
     assert_eq!(s.save_status, SaveStatus::Idle);
     assert!(!is_open(&s));
-    assert!(s.new_profile_name.text.is_empty());
+    assert!(s.new_profile.name().text.is_empty());
     list_request(&out);
     assert_eq!(load_request(&out).1, new.dir());
     assert_eq!(
         s.profile_note(),
         Some(&ProfileNote::Created(NEW.to_owned()))
     );
-    assert_eq!(s.take_profile_focus(), Some(ProfileFocus::SaveAsButton));
+    assert_eq!(s.new_profile.take_focus(), Some(ProfileFocus::SaveAsButton));
 }
 
 #[test]
@@ -1180,7 +1179,7 @@ fn a_saved_profile_while_a_bulk_export_runs_is_not_opened_and_the_list_refreshes
             reason: BULK_LOCK
         })
     );
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1215,7 +1214,7 @@ fn a_failed_save_toasts_marks_the_footer_and_keeps_the_row_and_home() {
     );
     assert_eq!(s.save_status, SaveStatus::Failed("disk full".to_owned()));
     assert!(is_open(&s));
-    assert_eq!(s.new_profile_name.text, NEW);
+    assert_eq!(s.new_profile.name().text, NEW);
     assert_eq!(s.home(), &ConfigHome::CurrentFolder(launch_folder()));
     assert_eq!(s.form.connection_string.edit().text, ORDERS);
 }
@@ -1278,7 +1277,7 @@ fn cancel_closes_the_row_and_asks_for_focus_on_save_as_profile() {
     s.apply(Input::NewProfileCancelled);
 
     assert!(!is_open(&s));
-    assert_eq!(s.take_profile_focus(), Some(ProfileFocus::SaveAsButton));
+    assert_eq!(s.new_profile.take_focus(), Some(ProfileFocus::SaveAsButton));
 }
 
 #[test]
@@ -1289,7 +1288,7 @@ fn cancel_while_the_profile_saves_changes_nothing_and_moves_no_focus() {
 
     assert!(!out.changed);
     assert!(is_open(&s));
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1299,7 +1298,7 @@ fn cancel_with_the_row_closed_changes_nothing() {
     let out = s.apply(Input::NewProfileCancelled);
 
     assert!(!out.changed);
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1352,7 +1351,7 @@ fn an_answer_with_the_sheet_closed_toasts_its_note(#[case] held: bool, #[case] t
     assert_eq!(toasts[0].options.kind, ToastKind::Info);
     assert_eq!(toasts[0].options.title, Some(title));
     assert!(s.profile_note().is_none());
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1362,8 +1361,8 @@ fn opening_the_row_again_keeps_the_typed_name() {
     let out = s.apply(Input::NewProfileOpened);
 
     assert!(!out.changed);
-    assert_eq!(s.new_profile_name.text, NEW);
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.name().text, NEW);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1374,7 +1373,7 @@ fn the_row_does_not_open_with_the_sheet_closed() {
 
     assert!(!out.changed);
     assert!(!is_open(&s));
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
@@ -1419,13 +1418,13 @@ fn a_sheet_reopened_during_the_save_gets_no_focus_request_when_it_lands() {
         result: Ok(profile(NEW)),
     });
 
-    assert_eq!(s.take_profile_focus(), None);
+    assert_eq!(s.new_profile.take_focus(), None);
 }
 
 #[test]
 fn a_press_goes_out_only_once_at_a_time() {
     let (mut s, _) = creating();
-    s.new_profile_name.insert("2");
+    s.new_profile.name_mut().insert("2");
 
     let again = s.apply(Input::CreateProfilePressed);
 

@@ -10,17 +10,19 @@ use super::{Harness, a11y_node, a11y_nodes, lists};
 use crate::archive::ArchiveInput;
 use crate::archive::results::Results;
 use crate::archive::test_support::{messages, page};
-use crate::design::tokens::{
-    CONTENT_MIN, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM, TOOLBAR_HEIGHT, WINDOW_MIN,
-    WINDOW_SIZE,
-};
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::test_support::captured;
 use crate::send::SendInput;
-use crate::state::{AppState, Input, SaveStatus, SheetPurpose, ToastInput, ToastKind};
-use crate::views::details::{COPY_KEY, DONE_KEY, FAILURE_KEY};
+use crate::state::{AppState, Input, SaveStatus, SheetPurpose};
+use crate::views::details::FAILURE_KEY;
 use crate::views::{READ_METADATA_KEY, SAVE_STATUS_KEY, SEND_BUTTON_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_rune::notices::{COPY_KEY, DONE_KEY};
+use common_gui_rune::notices::{ToastInput, ToastKind};
+use common_gui_rune::tokens::{
+    CONTENT_MIN, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM, TOOLBAR_HEIGHT,
+    WORKSPACE_MIN, WORKSPACE_SIZE,
+};
 use eh_core::producer::{SendEnd, SendSummary};
 use rune::Runtime;
 use rune::accesskit::Action;
@@ -463,7 +465,7 @@ const ROWS: &[Row] = &[
         build: profiles_sheet,
         reachable: &[
             "profile-picker-trigger",
-            crate::views::NEW_PROFILE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_KEY,
             "sheet-connect",
             "save-config",
             "cancel",
@@ -475,8 +477,8 @@ const ROWS: &[Row] = &[
         name: "the Save as profile row with a name issue and the confirm",
         build: new_profile_issues,
         reachable: &[
-            crate::views::NEW_PROFILE_CANCEL_KEY,
-            crate::views::NEW_PROFILE_SAVE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_CANCEL_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_SAVE_KEY,
             "sheet-connect",
             "save-config",
             "cancel",
@@ -501,7 +503,7 @@ const ROWS: &[Row] = &[
         reachable: &["sheet-connect", "save-config", "cancel"],
         disabled: &[
             "profile-picker-trigger",
-            crate::views::NEW_PROFILE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_KEY,
             "change-folder",
         ],
         covered: &["empty-connect", "connect"],
@@ -793,7 +795,7 @@ fn shard<'a>(rows: impl Iterator<Item = &'a Row>, shard: usize) -> impl Iterator
 fn every_state_names_its_controls_and_marks_what_it_disables(#[values(0, 1, 2, 3)] part: usize) {
     let mut problems = Vec::new();
     for row in shard(ROWS.iter(), part) {
-        let mut h = (row.build)(WINDOW_SIZE);
+        let mut h = (row.build)(WORKSPACE_SIZE);
         for problem in accessibility_problems(row, &mut h) {
             problems.push(format!("{}: {problem}", row.name));
         }
@@ -803,8 +805,8 @@ fn every_state_names_its_controls_and_marks_what_it_disables(#[values(0, 1, 2, 3
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn a_long_connect_failure_keeps_connect_reachable(#[case] size: (f32, f32)) {
     let row = Row {
         name: "a long connect failure",
@@ -821,8 +823,8 @@ fn a_long_connect_failure_keeps_connect_reachable(#[case] size: (f32, f32)) {
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn every_state_keeps_its_actions_on_screen_and_uncovered(
     #[case] size: (f32, f32),
     #[values(0, 1, 2, 3)] part: usize,

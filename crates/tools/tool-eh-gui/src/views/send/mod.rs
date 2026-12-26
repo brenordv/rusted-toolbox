@@ -5,19 +5,20 @@ pub mod template;
 
 use super::details;
 use crate::app::dispatch;
-use crate::design::tokens::{
-    CAPTION_ROW_HEIGHT, ICON_SIZE, SPACE_LG, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_BODY_NUM,
-    TYPE_CAPTION, TYPE_LABEL,
-};
-use crate::design::{motion, parts};
 use crate::read::rows::display_line;
 use crate::send::SendInput;
 use crate::send::compose::{BODY_CAP, SendField};
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, Section, error_preview};
-use crate::views::read::short_duration;
 use common_gui_rune::keys::{area_chord, is_chord, type_newline};
+use common_gui_rune::metrics::short_duration;
+use common_gui_rune::notices::details_button;
 use common_gui_rune::parts::action_row as fixed_action_row;
+use common_gui_rune::tokens::{
+    CAPTION_ROW_HEIGHT, ICON_SIZE, SPACE_LG, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_BODY_NUM,
+    TYPE_CAPTION, TYPE_LABEL,
+};
+use common_gui_rune::{motion, parts};
 use common_utils::string_utils::{format_bytes_to_string, format_thousands};
 use eh_core::producer::SendEnd;
 use rune::{El, KeyEvent, LiveRegion, Transition, Tx, col, icon, row, spacer, text};
@@ -130,7 +131,7 @@ pub fn content(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(size);
     let editor = parts::body_editor(
         k,
-        BODY_KEY,
+        (BODY_KEY, "Event body"),
         &send.composer.body,
         issues.body.is_some(),
         |s: &mut AppState| &mut s.send.composer.body,
@@ -178,7 +179,7 @@ fn action_row(s: &AppState, k: &Kit) -> El {
         );
     }
     if run_failure_cut(run) {
-        buttons.push(details::button(k, "send-details", open_send_failure));
+        buttons.push(details_button(k, "send-details", open_send_failure));
     }
     buttons.push(
         Button::new("Send")

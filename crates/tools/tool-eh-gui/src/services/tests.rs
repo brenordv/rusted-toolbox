@@ -1,6 +1,7 @@
 use super::*;
 use crate::form::ConnectForm;
 use crate::state::{Effect, Outcome, SheetPurpose};
+use crate::tasks::new_slot;
 use common_azure::auth::AuthMethod;
 use common_capture_store::config_file::StoredSecret;
 use common_cli::app_logger::FileLogging;
@@ -132,7 +133,7 @@ fn unknown_key() -> MessageKey {
 async fn exporting_a_message_the_archive_lacks_fails_and_writes_nothing() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path().join("data"));
-    let slot = StoreSlot::new(paths.clone());
+    let slot = new_slot(paths.clone());
     let destination = root.path().join("one.txt");
 
     let error = export_one(
@@ -180,43 +181,6 @@ async fn an_export_task_that_dies_is_reported_as_a_failure() {
 }
 
 #[tokio::test]
-async fn a_blocking_task_that_dies_is_reported_with_what_stopped() {
-    let joined = tokio::task::spawn_blocking(|| -> anyhow::Result<SearchPage<CapturedMessage>> {
-        panic!("search bug")
-    })
-    .await;
-
-    let error = blocking_result(joined, "Searching the archive stopped unexpectedly").unwrap_err();
-
-    assert!(
-        format!("{error:#}").contains("Searching the archive stopped unexpectedly"),
-        "{error:#}"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_close_that_never_ends_is_given_up_on_at_the_bound() {
-    let folder = DataPaths::new("data");
-    let started = tokio::time::Instant::now();
-
-    let finished = closed_within(std::future::pending::<()>(), ARCHIVE_CLOSE_BOUND, &folder).await;
-
-    assert!(!finished);
-    assert_eq!(started.elapsed(), ARCHIVE_CLOSE_BOUND);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_close_that_ends_is_not_waited_for_any_longer() {
-    let folder = DataPaths::new("data");
-    let started = tokio::time::Instant::now();
-
-    let finished = closed_within(std::future::ready(()), ARCHIVE_CLOSE_BOUND, &folder).await;
-
-    assert!(finished);
-    assert_eq!(started.elapsed(), Duration::ZERO);
-}
-
-#[tokio::test]
 async fn a_slot_closed_for_quit_within_the_bound_refuses_the_next_open() {
     let root = tempfile::tempdir().unwrap();
     let (slot, paths) = seeded_slot(root.path(), 1).await;
@@ -233,8 +197,8 @@ async fn seeded_slot(root: &std::path::Path, count: i64) -> (StoreSlot, DataPath
     use eh_core::engine::{Checkpoint, MessageSink};
 
     let paths = DataPaths::new(root.join("data"));
-    let slot = StoreSlot::new(paths.clone());
-    let store = slot.acquire(&paths).await.unwrap();
+    let slot = new_slot(paths.clone());
+    let store = slot.acquire(&paths).await.unwrap().0;
     store
         .bind(&EventHubIdentity {
             fully_qualified_namespace: "orders.servicebus.windows.net".to_owned(),
@@ -311,7 +275,7 @@ async fn a_bulk_export_writes_every_match_and_reports_progress() {
 async fn exporting_matches_from_a_previous_data_folder_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let old = DataPaths::new(root.path().join("old"));
-    let slot = StoreSlot::new(DataPaths::new(root.path().join("new")));
+    let slot = new_slot(DataPaths::new(root.path().join("new")));
     let folder = root.path().join("exports");
 
     let error = bulk_export(&slot, bulk_request(old, folder.clone()), |_| {})
@@ -329,7 +293,7 @@ async fn exporting_matches_from_a_previous_data_folder_is_refused() {
 async fn searching_a_previous_data_folder_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let old = DataPaths::new(root.path().join("old"));
-    let slot = StoreSlot::new(DataPaths::new(root.path().join("new")));
+    let slot = new_slot(DataPaths::new(root.path().join("new")));
 
     let error = search_page(&slot, &old, SearchQuery::default())
         .await
@@ -345,7 +309,7 @@ async fn searching_a_previous_data_folder_is_refused() {
 async fn exporting_from_a_previous_data_folder_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let old = DataPaths::new(root.path().join("old"));
-    let slot = StoreSlot::new(DataPaths::new(root.path().join("new")));
+    let slot = new_slot(DataPaths::new(root.path().join("new")));
     let destination = root.path().join("one.txt");
 
     let error = export_one(
@@ -371,10 +335,10 @@ async fn preparing_a_session_reports_a_store_that_cannot_open() {
     let request = request(connection_string_auth(), SensitiveValues::default(), &root);
     std::fs::create_dir_all(request.paths.base()).unwrap();
     std::fs::write(request.paths.base().join("notes.txt"), "not eh's").unwrap();
-    let slot = StoreSlot::new(request.paths.clone());
+    let slot = new_slot(request.paths.clone());
 
     struct Unused;
-    impl UiPort for Unused {
+    impl UiPort<EngineEvent, RunSummary> for Unused {
         fn deliver(&self, _delivery: UiDelivery, _ack: oneshot::Sender<()>) {}
         fn done(&self, _done: EngineDone) {}
     }
@@ -401,7 +365,7 @@ async fn preparing_a_session_reports_a_store_that_cannot_open() {
 /// Sends the session's end to the test; acks every delivery.
 struct EndOnly(tokio::sync::mpsc::UnboundedSender<EngineDone>);
 
-impl UiPort for EndOnly {
+impl UiPort<EngineEvent, RunSummary> for EndOnly {
     fn deliver(&self, _delivery: UiDelivery, ack: oneshot::Sender<()>) {
         ack.send(()).unwrap();
     }
@@ -426,7 +390,7 @@ async fn a_crafted_connection_string_reaches_no_error_surface() {
         &root,
     );
     request.config.target.namespace = None;
-    let slot = StoreSlot::new(request.paths.clone());
+    let slot = new_slot(request.paths.clone());
     let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel();
     let (start, started) = oneshot::channel();
 
@@ -906,14 +870,14 @@ async fn a_launch_folder_in_the_workspace_saved_once_opens_as_a_profile_that_con
     );
     state.apply(listed_profiles(request, workspace).await);
     let home = state.home_for_label("orders-new").unwrap();
-    let (request, dir) = only(
+    let (request, home) = only(
         state.apply(Input::ProfilePicked(home)),
         |effect| match effect {
-            Effect::LoadProfile { request, dir } => Some((request, dir)),
+            Effect::LoadProfile { request, home } => Some((request, home)),
             _ => None,
         },
     );
-    state.apply(loaded_profile(request, &dir).await);
+    state.apply(loaded_profile(request, home.dir()).await);
     let connect = only(state.apply(Input::ConnectPressed), |effect| match effect {
         Effect::PrepareSession { request, .. } => Some(request),
         _ => None,

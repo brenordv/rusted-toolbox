@@ -4,11 +4,12 @@
 
 use super::{details, export, read, send};
 use crate::app::dispatch;
-use crate::design::{icons, parts};
 use crate::state::{
     AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, SheetPurpose,
     error_preview, still_finishing_text,
 };
+use common_gui_rune::notices::details_button;
+use common_gui_rune::{icons, parts};
 use rune::{El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
 
@@ -82,7 +83,7 @@ pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
 fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
     let preview = error_preview(&failure.text);
     let note = preview.cut.then(|| {
-        details::button(k, details::FAILURE_KEY, |s: &mut AppState, _: &mut Tx| {
+        details_button(k, details::FAILURE_KEY, |s: &mut AppState, _: &mut Tx| {
             details::open_failure(s);
         })
     });

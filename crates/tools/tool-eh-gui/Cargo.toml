@@ -11,10 +11,10 @@ default-run = "eh-gui"
 [features]
 # Dev-only demo mode: the `eh-gui-demo` binary with a generated event hub. Release builds
 # (`cargo build --release --workspace`) leave it out.
-demo = ["dep:tempfile"]
+demo = ["dep:tempfile", "common-gui-capture/demo"]
 # Dev-only headless test harness: the test support modules and the drivers the integration
 # tests share with the unit tests. Release builds leave it out.
-test-harness = ["dep:tempfile", "common-gui-rune/test-harness"]
+test-harness = ["dep:tempfile", "common-gui-capture/test-harness", "common-gui-rune/test-harness"]
 
 [[bin]]
 name = "eh-gui-demo"
@@ -36,6 +36,7 @@ required-features = ["test-harness"]
 common-capture = { workspace = true }
 common-capture-store = { workspace = true }
 common-cli = { workspace = true }
+common-gui-capture = { workspace = true }
 common-gui-rune = { workspace = true }
 common-mock-data = { workspace = true }
 common-utils = { workspace = true }
@@ -56,6 +57,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 common-azure = { workspace = true }
+common-gui-capture = { workspace = true, features = ["test-harness"] }
 common-gui-rune = { workspace = true, features = ["test-harness"] }
 eh-persistence = { workspace = true, features = ["test-support"] }
 

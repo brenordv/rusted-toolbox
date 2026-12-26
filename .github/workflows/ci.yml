@@ -35,6 +35,12 @@ jobs:
       # never build them; the harness feature also runs the secret-hygiene test binary.
       - run: cargo clippy -p eh-gui --features demo,test-harness --all-targets --locked -- -D warnings
       - run: cargo test -p eh-gui --features demo,test-harness --locked
+      # The shared GUI libs put their test helpers and demo entry points behind the same two
+      # features.
+      - run: cargo clippy -p common-gui-rune --features demo,test-harness --all-targets --locked -- -D warnings
+      - run: cargo test -p common-gui-rune --features demo,test-harness --locked
+      - run: cargo clippy -p common-gui-capture --features demo,test-harness --all-targets --locked -- -D warnings
+      - run: cargo test -p common-gui-capture --features demo,test-harness --locked
       # The speak, alert, seal-gui, and dep-check-gui demo binaries are feature-gated the same
       # way; speak's demo module has tests of its own.
       - run: cargo clippy -p speak --features demo --all-targets --locked -- -D warnings

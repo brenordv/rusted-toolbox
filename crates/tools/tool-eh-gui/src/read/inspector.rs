@@ -3,11 +3,12 @@
 
 use super::Selected;
 use super::rows::{cut_at_char_boundary, key_string};
-use crate::design::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH};
-use crate::state::{ListSection, ToastKind};
-use chrono::{DateTime, TimeDelta, Utc};
+use crate::state::ListSection;
+use chrono::{DateTime, Utc};
 use common_capture_store::export::{ExportFormat, ExportOptions};
 use common_capture_store::paths::DataPaths;
+use common_gui_rune::notices::{FEEDBACK_FOR, ToastKind};
+use common_gui_rune::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH};
 use common_utils::string_utils::format_bytes_to_string;
 use eh_core::models::{CapturedMessage, MessageKey};
 use rune_kit::PaneState;
@@ -15,8 +16,6 @@ use std::path::{Path, PathBuf};
 
 /// The most body bytes the inspector shows; copying takes the whole body.
 pub const BODY_DISPLAY_CAP: usize = 256 * 1024;
-/// How long a "Copied" or "Exported" label stays.
-pub const FEEDBACK_FOR: TimeDelta = TimeDelta::milliseconds(1_500);
 
 /// Where exporting the selected message is. `owner` is the token of the rows the message came
 /// from (a session in the Read section, a data folder in the Export section); a dialog answer

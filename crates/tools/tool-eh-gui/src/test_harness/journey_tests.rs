@@ -8,7 +8,6 @@ use crate::archive::ArchiveInput;
 use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
-use crate::design::tokens::{WINDOW_MIN, WINDOW_SIZE};
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::inspector::{InspectorInput, export_file_name};
 use crate::read::rows::RowSource;
@@ -17,6 +16,7 @@ use crate::send::compose::PacingChoice;
 use crate::state::{Input, ListSection};
 use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEARCH_KEY, SEND_BUTTON_KEY, SWITCH_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_core::engine::EngineCommand;
 use eh_core::producer::{SendEnd, SendSummary};
 use rune::{FileDialogKind, Key};
@@ -128,7 +128,7 @@ fn a_cancelled_save_dialog_exports_nothing() {
 
 /// The Export section with a first page of 300 results and more to come.
 fn export_with_results() -> Harness {
-    let mut h = Harness::new(state(), WINDOW_SIZE);
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
     h.command(Key::Command('2'));
     h.press("archive-search-button");
     let calls = h.take_calls();
@@ -207,7 +207,7 @@ fn a_batched_send_walks_connecting_sending_and_sent() {
 fn paced_send() -> (Harness, u64, Arc<AtomicBool>) {
     let (mut s, _) = send_state();
     s.send.composer.pacing = PacingChoice::Paced;
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.type_into(INTERVAL_KEY, "1000");
     h.type_into(COUNT_KEY, "10");
     h.press(SEND_BUTTON_KEY);
@@ -248,7 +248,7 @@ fn cancel_during_a_paced_wait_sets_the_flag_the_worker_polls() {
 #[test]
 fn the_template_switch_decides_whether_a_send_carries_a_template() {
     let (s, _) = send_state();
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.press(SWITCH_KEY);
     h.type_into(BODY_KEY, "{{random.integer min=4 max=4}}");
     let sample = h.rt.elements().into_iter().any(|element| {
@@ -281,7 +281,7 @@ fn send_and_finish(h: &mut Harness) -> crate::send::SendRequest {
 #[test]
 fn an_invalid_template_blocks_the_send_and_moves_focus_into_the_body() {
     let (s, _) = send_state();
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.press(SWITCH_KEY);
     h.type_into(BODY_KEY, "{{person.fullname}}");
     let named_before_press = has_text(&h.rt, "Line 1, column 1");
@@ -297,7 +297,7 @@ fn an_invalid_template_blocks_the_send_and_moves_focus_into_the_body() {
 fn field_issues_block_the_send_and_the_interval_issue_is_reachable_at_the_smallest_size() {
     let (mut s, _) = send_state();
     s.send.composer.pacing = PacingChoice::Paced;
-    let mut h = Harness::new(s, WINDOW_MIN);
+    let mut h = Harness::new(s, WORKSPACE_MIN);
     h.type_into(COUNT_KEY, "0");
     h.type_into(INTERVAL_KEY, "0");
 
@@ -338,7 +338,7 @@ fn busy(session: bool, bulk: bool, send: bool) -> Busy {
         .replace_text("orders.servicebus.windows.net");
     s.form.event_hub.replace_text("orders");
     s.send.refresh_destination(&s.form);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     let (mut session_job, mut bulk_job, mut send_job) = (None, None, None);
     if session {
         session_job = Some(h.start_session(1));
@@ -473,7 +473,7 @@ fn a_send_that_fails_with_the_window_closed_reopens_it_with_a_toast() {
 
 #[test]
 fn return_in_a_sheet_field_presses_connect() {
-    let mut h = Harness::new(state(), WINDOW_SIZE);
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
     h.press("empty-connect");
     h.type_into("connection-string", ORDERS);
 
@@ -491,7 +491,7 @@ fn return_in_a_sheet_field_presses_connect() {
 fn return_in_the_send_target_sheet_presses_done() {
     let (mut s, _) = send_state();
     s.sheet = Some(crate::state::SheetPurpose::SendTarget);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.press("connection-string");
 
     h.key(Key::Enter);
@@ -504,7 +504,7 @@ fn return_in_the_send_target_sheet_presses_done() {
 fn a_failed_connect_offers_connect_again_with_the_form_intact() {
     let mut s = state();
     s.form.connection_string.edit_mut().replace_text(ORDERS);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.deliver(Input::ConnectPressed);
     let Some(ServiceCall::PrepareSession { attempt, .. }) = h.take_calls().pop() else {
         panic!("Connect did not prepare a session");

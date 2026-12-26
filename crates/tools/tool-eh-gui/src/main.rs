@@ -7,7 +7,7 @@ use common_cli::tool_exit_helpers::{exit_error, exit_success};
 use eh_core::tls::install_crypto_provider;
 use eh_gui::app::{build_app, preload_config};
 use eh_gui::services::{ProdServices, gpu_hint};
-use eh_gui::tasks::StoreSlot;
+use eh_gui::tasks::new_slot;
 use eh_persistence::EH_WORKSPACE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,7 +57,7 @@ fn run(file_logging: FileLogging) -> anyhow::Result<()> {
             reason
         });
     let preload = runtime.block_on(preload_config(&working_dir, workspace, file_logging));
-    let slot = Arc::new(StoreSlot::new(preload.data_paths()));
+    let slot = Arc::new(new_slot(preload.data_paths()));
     let window_failed = Arc::new(AtomicBool::new(false));
 
     let rt = runtime.handle().clone();

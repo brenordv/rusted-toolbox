@@ -2,12 +2,12 @@
 //! message files hold.
 
 use crate::app::dispatch;
-use crate::design::parts;
-use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::read::rules::rule_count;
 use crate::read::{ReadInput, rules_editable};
 use crate::state::{AppState, ConnectionState, Input, ListSection};
 use crate::views::rules_form;
+use common_gui_rune::parts;
+use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use rune::{El, col, row};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Kit};
 

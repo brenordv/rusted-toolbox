@@ -3,8 +3,6 @@
 
 use super::message_list::{clear_selection_input, copy_selected_body};
 use crate::app::dispatch;
-use crate::design::parts::{self, LabelSide};
-use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO, TYPE_TITLE};
 use crate::read::Selected;
 use crate::read::inspector::{
     ExportPhase, FeedbackKind, InspectorInput, InspectorState, export_file_name, message_json,
@@ -14,6 +12,8 @@ use crate::read::rows::display_line;
 use crate::state::{AppState, Input, ListSection};
 use chrono::Local;
 use common_capture_store::export::ExportFormat;
+use common_gui_rune::parts::{self, LabelSide};
+use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO, TYPE_TITLE};
 use eh_core::models::BodyKind;
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{

@@ -2,7 +2,7 @@
 //! with a bounded stop after a cancel. The work runs against a [`SendPort`], so tests drive
 //! every exit without an event hub.
 
-use super::{apply_from_runtime, resolve_target};
+use super::resolve_target;
 use crate::archive::bulk::progress_due;
 use crate::send::compose::BODY_CAP;
 use crate::send::run::Names;
@@ -12,6 +12,7 @@ use crate::services::ConnectRequest;
 use crate::state::{AppState, Input, SEND_STOP_BOUND};
 use chrono::Utc;
 use common_capture::cancel::{CANCEL_POLL, flag_set};
+use common_gui_capture::runtime::apply_from_runtime;
 use eh_core::connection::EventHubTarget;
 use eh_core::producer::{
     EventHubProducer, OutgoingEvent, SendEnd, SendPlan, SendProgress, SendSummary, next_event,

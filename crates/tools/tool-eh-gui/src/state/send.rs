@@ -34,7 +34,7 @@ impl AppState {
         self.sheet = None;
         self.profile_picker_open = false;
         self.clear_profile_note();
-        self.close_new_profile_row();
+        self.new_profile.close();
         self.form.hide_secrets();
         self.send.refresh_destination(&self.form);
     }
@@ -42,7 +42,7 @@ impl AppState {
     pub(super) fn send_input(&mut self, input: SendInput, out: &mut Outcome) {
         let cx = PressContext {
             sheet_open: self.sheet.is_some(),
-            window_closed: self.window_closed,
+            window_closed: self.quit.window_closed(),
             form: &self.form,
             paths: self.data_paths(),
         };
@@ -53,7 +53,7 @@ impl AppState {
         let Some((failed, line)) = send.ended else {
             return;
         };
-        let closed = self.window_closed;
+        let closed = self.quit.window_closed();
         if failed && closed {
             info!("a send failed with the window closed; reopening it");
             self.reopen(out);

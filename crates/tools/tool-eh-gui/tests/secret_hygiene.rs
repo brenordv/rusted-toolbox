@@ -5,15 +5,21 @@
 
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::Workspace;
+use common_gui_capture::bridge::UiPort;
+use common_gui_capture::views::profiles::{
+    NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY,
+};
+use common_gui_rune::notices::{COPY_KEY, ToastKind};
+use common_gui_rune::tokens::WORKSPACE_SIZE;
 use common_utils::string_utils::SecretString;
-use eh_gui::bridge::{EngineDone, UiDelivery, UiPort};
-use eh_gui::design::tokens::WINDOW_SIZE;
+use eh_core::engine::{EngineEvent, RunSummary};
+use eh_gui::bridge::{EngineDone, SessionPort, UiDelivery};
 use eh_gui::form::{AuthChoice, CredentialChoice};
 use eh_gui::services::{ConnectRequest, created_profile, open_secrets, prepare_session};
 use eh_gui::state::{
-    AppState, ConnectionState, ERROR_PREVIEW_CHARS, Input, Section, ToastKind, error_preview,
+    AppState, ConnectionState, ERROR_PREVIEW_CHARS, Input, Section, error_preview,
 };
-use eh_gui::tasks::StoreSlot;
+use eh_gui::tasks::new_slot;
 use eh_gui::test_harness::Harness;
 use eh_gui::test_harness::builders::{state, with_profiles};
 use eh_gui::test_harness::journeys::{
@@ -21,8 +27,7 @@ use eh_gui::test_harness::journeys::{
     switch_dropping_a_typed_secret,
 };
 use eh_gui::test_harness::services::ServiceCall;
-use eh_gui::views::details::{COPY_KEY, FAILURE_KEY};
-use eh_gui::views::{NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY};
+use eh_gui::views::details::FAILURE_KEY;
 use eh_persistence::config::SensitiveValues;
 use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
 use std::io::Write;
@@ -63,7 +68,7 @@ enum Posted {
 
 struct ChannelPort(Mutex<mpsc::Sender<Posted>>);
 
-impl UiPort for ChannelPort {
+impl UiPort<EngineEvent, RunSummary> for ChannelPort {
     fn deliver(&self, delivery: UiDelivery, ack: oneshot::Sender<()>) {
         self.0
             .lock()
@@ -102,9 +107,9 @@ fn run_refused(h: &mut Harness, attempt: u64, request: ConnectRequest) -> String
         .enable_all()
         .build()
         .unwrap();
-    let slot = StoreSlot::new(request.paths.clone());
+    let slot = new_slot(request.paths.clone());
     let (posts, posted) = mpsc::channel();
-    let port: Arc<dyn UiPort> = Arc::new(ChannelPort(Mutex::new(posts)));
+    let port: Arc<SessionPort> = Arc::new(ChannelPort(Mutex::new(posts)));
     let (start, started) = oneshot::channel();
     let session = tokio
         .block_on(prepare_session(
@@ -197,7 +202,7 @@ fn off_allowlist_with_a_typed_key(data: &std::path::Path) -> (Harness, u64, Conn
         .connection_string
         .edit_mut()
         .replace_text(connection_string("example.invalid"));
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     let (attempt, request) = connect(&mut h);
     (h, attempt, request)
 }
@@ -215,7 +220,7 @@ fn off_allowlist_with_a_typed_client_secret(
     s.form.tenant_id.replace_text("tenant");
     s.form.client_id.replace_text("client");
     s.form.client_secret.edit_mut().replace_text(CLIENT_MARKER);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     let (attempt, mut request) = connect(&mut h);
     request.config.target.namespace = Some("example.invalid".to_owned());
     (h, attempt, request)
@@ -248,7 +253,7 @@ fn create_from_stored(root: &Path, stored: &str, fail: bool) -> StoredCreate {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(".eh-data"), "").unwrap();
     }
-    let mut h = Harness::new(with_profiles(state()), WINDOW_SIZE);
+    let mut h = Harness::new(with_profiles(state()), WORKSPACE_SIZE);
     open_listed_sheet(&mut h);
     h.type_into("connection-string", stored);
     h.press(NEW_PROFILE_KEY);

@@ -6,7 +6,7 @@ use super::search::{
     Landing, Matcher, RebuildRequest, Rebuilt, SearchState, UI_MATCH_BYTES, snapshot,
 };
 use super::{ReadEffect, ReadOutcome, ReadState, Selected, Step};
-use crate::state::ToastKind;
+use common_gui_rune::notices::ToastKind;
 use rune::TextEdit;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

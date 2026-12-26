@@ -2,15 +2,16 @@
 //! use, the config preload, and the effect runner.
 
 use crate::archive::ArchiveEffect;
-use crate::design::tokens::{WINDOW_MIN, WINDOW_SIZE};
 use crate::read::ReadEffect;
 use crate::send::SendEffect;
 use crate::services::Services;
-use crate::state::{AppState, Effect, Input, Motion, Outcome, Recalled, ToastKind, recalled};
+use crate::state::{AppState, Effect, Input, Motion, Outcome, Recalled, recalled};
 use crate::views;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::notices::{NoticeHost, NoticeInput, Notices, ToastKind, return_toast_focus};
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_persistence::config::load_config;
 use rune::{App, AppHandle, AppSpec, Tx};
 use std::path::{Path, PathBuf};
@@ -56,14 +57,14 @@ impl Preload {
 
 /// Builds the app. Rune reads the arguments in `rune_args` instead of the process's when
 /// given (the shipped app passes none), closing the window keeps the process for a session's
-/// at-end pass, the window never gets smaller than [`WINDOW_MIN`], and `make_state` builds the
+/// at-end pass, the window never gets smaller than [`WORKSPACE_MIN`], and `make_state` builds the
 /// first state, services included, before the first frame.
 pub fn build_app(
     make_state: impl FnOnce(AppHandle<AppState>) -> AppState + 'static,
     rune_args: Option<Vec<String>>,
 ) -> App<AppState> {
-    let mut spec = AppSpec::new("eh", WINDOW_SIZE, AppState::detached, views::view);
-    spec.min_size = Some(WINDOW_MIN);
+    let mut spec = AppSpec::new("eh", WORKSPACE_SIZE, AppState::detached, views::view);
+    spec.min_size = Some(WORKSPACE_MIN);
     spec.on_key = Some(views::window_key);
     let app = App::new(spec);
     let handle = app.handle();
@@ -80,7 +81,7 @@ pub fn build_app(
 /// macOS: the toolbar is the titlebar, with the traffic lights over it.
 #[cfg(target_os = "macos")]
 fn with_frame(app: App<AppState>) -> App<AppState> {
-    use crate::design::tokens::TOOLBAR_HEIGHT;
+    use common_gui_rune::tokens::TOOLBAR_HEIGHT;
     use rune::Titlebar;
     debug!("window frame: the toolbar is the titlebar");
     app.titlebar(Titlebar::new(TOOLBAR_HEIGHT))
@@ -97,7 +98,25 @@ fn with_frame(app: App<AppState>) -> App<AppState> {
 pub(crate) fn on_close(state: &mut AppState, tx: &mut Tx) {
     let opener = state.toast_hold();
     dispatch(state, Input::WindowClosed(chrono::Utc::now()));
-    views::shell::return_toast_focus(state, tx, opener);
+    return_toast_focus(state, tx, opener);
+}
+
+impl NoticeHost for AppState {
+    fn notices(&self) -> &Notices {
+        AppState::notices(self)
+    }
+
+    fn notice(&mut self, input: NoticeInput) {
+        let input = match input {
+            NoticeInput::Toast(input) => Input::Toast(input),
+            NoticeInput::ShowDetails { title, text, toast } => {
+                Input::ShowDetails { title, text, toast }
+            }
+            NoticeInput::CloseDetails => Input::CloseDetails,
+            NoticeInput::DetailsCopied(at) => Input::DetailsCopied(at),
+        };
+        dispatch(self, input);
+    }
 }
 
 /// Reads `config.json` from `launch_folder` into the form, with a caption that never quotes a
@@ -152,8 +171,8 @@ pub fn run_effects(state: &mut AppState, effects: Vec<Effect>) {
                 Some(services) => services.list_profiles(request, workspace),
                 None => services_missing(state, "list the profiles"),
             },
-            Effect::LoadProfile { request, dir } => match &state.services {
-                Some(services) => services.load_profile(request, dir),
+            Effect::LoadProfile { request, home } => match &state.services {
+                Some(services) => services.load_profile(request, home),
                 None => services_missing(state, "open the profile"),
             },
             Effect::CreateProfile(request) => match &state.services {
