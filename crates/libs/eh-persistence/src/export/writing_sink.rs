@@ -6,11 +6,12 @@ use crate::export::ExportOutcome;
 use crate::export::render::format_full_message;
 use crate::store::MessageStore;
 use anyhow::{Context, anyhow};
+use common_capture::filters::CaptureFilters;
+use common_capture::record::StoreOutcome;
 use common_file_utils::permissions::{create_dir_all_owner_only, open_owner_only};
 use common_utils::string_utils::sanitize_string_for_filename;
 use eh_core::connection::EventHubIdentity;
-use eh_core::engine::{Checkpoint, MessageSink, StoreOutcome};
-use eh_core::filters::CaptureFilters;
+use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{CapturedMessage, MessageKey};
 use serde::{Deserialize, Serialize};
 use std::fs::OpenOptions;
@@ -223,7 +224,7 @@ mod tests {
     use super::*;
     use crate::paths::DataPaths;
     use crate::store::schema::test_messages::{checkpoint_for, message};
-    use eh_core::filters::TextFilter;
+    use common_capture::filters::TextFilter;
 
     struct Fixture {
         root: tempfile::TempDir,

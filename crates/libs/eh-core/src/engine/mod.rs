@@ -8,12 +8,14 @@ mod start;
 use crate::connection::{
     EventHubConnection, EventHubIdentity, EventHubTarget, close_client_quietly, open_client,
 };
-use crate::filters::CaptureFilters;
 use crate::models::CapturedMessage;
-use crate::stats::{StatsSnapshot, StatsTracker};
 use anyhow::Context;
 use azure_messaging_eventhubs::ConsumerClient;
 use chrono::{DateTime, Utc};
+use common_capture::command::CaptureCommand;
+use common_capture::filters::CaptureFilters;
+use common_capture::record::StoreOutcome;
+use common_capture::stats::{StatsSnapshot, StatsTracker};
 use partition::{PartitionContext, run_partition};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -45,6 +47,16 @@ pub enum EngineCommand {
     /// [`RunEnd::Stopped`]. While the run is still connecting, it ends the
     /// run before any partition starts.
     Stop,
+}
+
+impl CaptureCommand for EngineCommand {
+    fn stop() -> Self {
+        Self::Stop
+    }
+
+    fn update_filters(filters: CaptureFilters) -> Self {
+        Self::UpdateFilters(filters)
+    }
 }
 
 /// Why an event was not emitted as [`EngineEvent::Message`].
@@ -125,13 +137,6 @@ pub struct Checkpoint {
     pub enqueued_time: Option<DateTime<Utc>>,
     /// Local time the checkpoint was written.
     pub updated_at: DateTime<Utc>,
-}
-
-/// Result of [`MessageSink::store`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoreOutcome {
-    /// `false` when the sink already held the message (dedup on).
-    pub newly_stored: bool,
 }
 
 /// Durable storage for captured events and their checkpoints.
@@ -582,7 +587,21 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::filters::TextFilter;
+    use common_capture::filters::TextFilter;
+
+    #[test]
+    fn engine_commands_are_capture_commands() {
+        let filters = CaptureFilters {
+            time: None,
+            text: Some(TextFilter::Contains(vec!["bacon".to_owned()])),
+        };
+
+        let stop = <EngineCommand as CaptureCommand>::stop();
+        let update = <EngineCommand as CaptureCommand>::update_filters(filters.clone());
+
+        assert!(matches!(stop, EngineCommand::Stop));
+        assert!(matches!(update, EngineCommand::UpdateFilters(sent) if sent == filters));
+    }
 
     fn summary_with(ends: &[(&str, PartitionEnd)]) -> RunSummary {
         RunSummary {

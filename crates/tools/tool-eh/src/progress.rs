@@ -5,15 +5,15 @@
 //! terminal.
 
 use chrono::{DateTime, Local, Utc};
+use common_capture::filters::{TextFilter, TimeFilter};
+use common_capture::stats::StatsSnapshot;
 use common_utils::string_utils::{escape_for_terminal_display, format_duration_to_string};
 use crossterm::cursor::MoveToColumn;
 use crossterm::queue;
 use crossterm::style::{Print, Stylize};
 use crossterm::terminal::{Clear, ClearType};
 use eh_core::engine::{EngineEvent, PartitionEnd, RunEnd, RunSummary};
-use eh_core::filters::{TextFilter, TimeFilter};
 use eh_core::models::CapturedMessage;
-use eh_core::stats::StatsSnapshot;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig};
 use eh_persistence::export::ExportOutcome;
 use std::io::{self, IsTerminal, Stderr, Stdout, Write};

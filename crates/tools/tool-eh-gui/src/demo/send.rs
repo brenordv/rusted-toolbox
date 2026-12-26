@@ -7,7 +7,7 @@ use crate::send::run::Names;
 use crate::send::template::take_sequence;
 use crate::send::{SendInput, SendRequest};
 use chrono::Utc;
-use eh_core::cancel::flag_set;
+use common_capture::cancel::flag_set;
 use eh_core::producer::{SendEnd, SendSummary};
 use std::sync::atomic::Ordering;
 use std::time::Duration;

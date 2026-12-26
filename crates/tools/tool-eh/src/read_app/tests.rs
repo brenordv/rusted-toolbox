@@ -1,6 +1,6 @@
 use super::*;
+use common_capture::stats::StatsSnapshot;
 use eh_core::engine::{PartitionEnd, RunSummary};
-use eh_core::stats::StatsSnapshot;
 use eh_persistence::export::DiskWriteConfig;
 use eh_persistence::paths::DataPaths;
 use std::collections::BTreeMap;

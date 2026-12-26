@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0
+- Breaking: `cancel`, `filters`, `stats`, `Pacing`, `MAX_SEND_COUNT`, `MAX_SEND_INTERVAL_MS`,
+  `MAX_SEND_INTERVAL`, and `engine::StoreOutcome` moved to `common-capture`.
+  `StatsSnapshot::per_partition` is `per_source` and `PartitionStats` is `SourceStats` there.
+  `CapturedMessage` implements `CaptureRecord` and `ListRecord`. `EngineCommand` implements
+  `CaptureCommand`.
+
 ## 1.0.0
 - Initial release: captured-message model with SDK conversion, time and text
   capture filters, validated connection for connection-string, credential, and

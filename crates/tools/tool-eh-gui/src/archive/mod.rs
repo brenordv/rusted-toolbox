@@ -14,7 +14,7 @@ use crate::read::{Selected, Step};
 use crate::state::{ListSection, ToastKind};
 use bulk::{BulkExport, BulkOptions, BulkRequest, CancelReason};
 use chrono::{DateTime, Utc};
-use eh_core::filters::{CaptureFilters, TextFilter};
+use common_capture::filters::{CaptureFilters, TextFilter};
 use eh_persistence::config::ExportSettings;
 use eh_persistence::export::ExportOutcome;
 use eh_persistence::paths::DataPaths;

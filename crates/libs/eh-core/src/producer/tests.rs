@@ -2,6 +2,7 @@ use super::*;
 use crate::connection::DEFAULT_CONSUMER_GROUP;
 use azure_messaging_eventhubs::models::{AmqpSimpleValue, MessageId};
 use common_azure::auth::{AuthMethod, CredentialKind};
+use common_capture::pacing::MAX_SEND_COUNT;
 use rstest::rstest;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -524,26 +525,6 @@ async fn cancel_during_a_paced_wait_stops_within_one_poll() {
 }
 
 #[rstest]
-#[case::zero(Duration::ZERO)]
-#[case::under_a_millisecond(Duration::from_micros(999))]
-#[case::over_the_maximum(MAX_SEND_INTERVAL + Duration::from_millis(1))]
-fn intervals_outside_the_bounds_are_refused(#[case] interval: Duration) {
-    let error = Pacing::interval(interval).unwrap_err();
-
-    assert!(
-        error.to_string().contains("between 1 ms and 3600000 ms"),
-        "{error:#}"
-    );
-}
-
-#[rstest]
-#[case::one_millisecond(Duration::from_millis(1))]
-#[case::the_maximum(MAX_SEND_INTERVAL)]
-fn intervals_on_the_bounds_are_accepted(#[case] interval: Duration) {
-    assert_eq!(Pacing::interval(interval).unwrap().get(), Some(interval));
-}
-
-#[rstest]
 #[case::zero(0)]
 #[case::over_the_maximum(MAX_SEND_COUNT + 1)]
 fn counts_outside_the_bounds_are_refused(#[case] count: u64) {
@@ -570,17 +551,6 @@ fn routing_maps_to_batch_options() {
     assert_eq!(keyed.partition_key.as_deref(), Some("customer-17"));
     assert_eq!(automatic.partition_key, None);
     assert_eq!((keyed.partition_id, keyed.max_size_in_bytes), (None, None));
-}
-
-#[test]
-fn pacing_describes_itself_for_logs_and_headers() {
-    assert_eq!(Pacing::batched().describe(), "batched");
-    assert_eq!(
-        Pacing::interval(Duration::from_millis(250))
-            .unwrap()
-            .describe(),
-        "every 250 ms"
-    );
 }
 
 #[test]

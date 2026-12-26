@@ -5,8 +5,8 @@ use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::read::ShownStats;
 use crate::state::AppState;
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture::stats::StatsSnapshot;
 use common_utils::string_utils::format_thousands;
-use eh_core::stats::StatsSnapshot;
 use rune::{El, row};
 use rune_kit::{Kit, Placement, Popover};
 
@@ -90,7 +90,7 @@ fn received(s: &AppState, k: &Kit, stats: &StatsSnapshot, layer: &mut Vec<El>) -
         .label(format!("Received {}", format_thousands(stats.received)))
         .on_press(|s: &mut AppState| s.read.partitions_open = !s.read.partitions_open);
     let rows = stats
-        .per_partition
+        .per_source
         .iter()
         .map(|(partition, progress)| {
             parts::detail_row(

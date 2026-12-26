@@ -1,16 +1,16 @@
-//! Capture filters: time windows over the broker's enqueue time and text
-//! matching over the message body.
+//! Capture filters: time windows over the record's time (`filter_time`) and
+//! text matching over its body.
 
-use crate::models::CapturedMessage;
+use crate::record::CaptureRecord;
 use anyhow::Context;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SubsecRound, Timelike, Utc};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
-/// A condition on a message's broker-assigned enqueue time.
+/// A condition on the record's time (`filter_time`).
 ///
-/// Every variant fails for a message without an enqueue time: guessing a
-/// time would silently include or drop messages.
+/// Every variant fails for a record without that time: guessing a
+/// time would silently include or drop records.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TimeFilter {
     OlderThan(DateTime<Utc>),
@@ -132,41 +132,41 @@ pub struct CaptureFilters {
 }
 
 impl CaptureFilters {
-    /// Returns `true` when `msg` passes every configured condition.
-    pub fn matches(&self, msg: &CapturedMessage) -> bool {
-        self.matches_time(msg) && self.matches_text(msg)
+    /// Returns `true` when `record` passes every configured condition.
+    pub fn matches<R: CaptureRecord>(&self, record: &R) -> bool {
+        self.matches_time(record) && self.matches_text(record)
     }
 
-    /// Returns `true` when `msg` passes the time condition, or none is set.
-    pub fn matches_time(&self, msg: &CapturedMessage) -> bool {
+    /// Returns `true` when `record` passes the time condition, or none is set.
+    pub fn matches_time<R: CaptureRecord>(&self, record: &R) -> bool {
         let Some(filter) = &self.time else {
             return true;
         };
-        let Some(enqueued) = msg.enqueued_time else {
+        let Some(time) = record.filter_time() else {
             return false;
         };
 
         match *filter {
-            TimeFilter::OlderThan(bound) => enqueued < bound,
-            TimeFilter::OlderOrEqual(bound) => enqueued <= bound,
-            TimeFilter::NewerThan(bound) => enqueued > bound,
-            TimeFilter::NewerOrEqual(bound) => enqueued >= bound,
+            TimeFilter::OlderThan(bound) => time < bound,
+            TimeFilter::OlderOrEqual(bound) => time <= bound,
+            TimeFilter::NewerThan(bound) => time > bound,
+            TimeFilter::NewerOrEqual(bound) => time >= bound,
             TimeFilter::During(timestamp) => {
                 let (start, end) = during_window(timestamp);
-                enqueued >= start && enqueued < end
+                time >= start && time < end
             }
-            TimeFilter::Between { start, end } => enqueued >= start && enqueued <= end,
+            TimeFilter::Between { start, end } => time >= start && time <= end,
         }
     }
 
-    /// Returns `true` when `msg` passes the text condition, or none is set.
-    pub fn matches_text(&self, msg: &CapturedMessage) -> bool {
+    /// Returns `true` when `record` passes the text condition, or none is set.
+    pub fn matches_text<R: CaptureRecord>(&self, record: &R) -> bool {
         self.text
             .as_ref()
-            .is_none_or(|filter| filter.is_match(&msg.body))
+            .is_none_or(|filter| filter.is_match(record.body()))
     }
 
-    /// The earliest enqueue time the time condition can accept, if it has a
+    /// The earliest record time (`filter_time`) the time condition can accept, if it has a
     /// lower bound. For `NewerThan` the bound itself is excluded by
     /// [`matches`](Self::matches), not by this value.
     pub fn lower_time_bound(&self) -> Option<DateTime<Utc>> {
@@ -178,7 +178,7 @@ impl CaptureFilters {
         }
     }
 
-    /// The latest enqueue time the time condition can accept, if it has an
+    /// The latest record time (`filter_time`) the time condition can accept, if it has an
     /// upper bound. For `During` this is the exclusive end of its window.
     pub fn upper_time_bound(&self) -> Option<DateTime<Utc>> {
         match self.time.as_ref()? {
@@ -227,7 +227,7 @@ pub fn contains_any_ci(haystack: &str, needles: &[String]) -> bool {
 pub const TIME_SHAPES: &str = "an RFC3339 timestamp such as 2026-07-02T12:34:56Z, or a date such \
                                as 2026-07-02 (midnight UTC)";
 
-/// An inclusive enqueue-time window whose start is not after its end.
+/// An inclusive window over the record's time (`filter_time`) whose start is not after its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeWindow {
     pub start: DateTime<Utc>,
@@ -305,32 +305,22 @@ pub fn parse_window(value: &str) -> anyhow::Result<TimeWindow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{BodyKind, MessageKey};
+    use crate::record::test_record::TestRecord;
     use chrono::TimeZone;
     use rstest::rstest;
-    use std::collections::BTreeMap;
 
     fn at(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 7, 2, hour, minute, second)
             .unwrap()
     }
 
-    fn message(enqueued_time: Option<DateTime<Utc>>, body: &str) -> CapturedMessage {
-        CapturedMessage {
-            key: MessageKey {
-                partition_id: "0".to_owned(),
-                sequence_number: 1,
-            },
-            offset: None,
-            partition_key: None,
-            enqueued_time,
-            processed_at: Utc::now(),
-            message_id: None,
-            correlation_id: None,
-            content_type: None,
-            properties: BTreeMap::new(),
+    fn message(time: Option<DateTime<Utc>>, body: &str) -> TestRecord {
+        TestRecord {
+            source: "0".to_owned(),
+            sequence: 1,
+            time,
+            captured: Utc::now(),
             body: body.to_owned(),
-            body_kind: BodyKind::Utf8,
         }
     }
 
@@ -551,6 +541,68 @@ mod tests {
     }
 
     #[rstest]
+    #[case::older_than_with_keywords(
+        CaptureFilters {
+            time: Some(TimeFilter::OlderThan(at(12, 0, 0))),
+            text: Some(TextFilter::Contains(vec!["a".to_owned()])),
+        },
+        r#"{"time":{"OlderThan":"2026-07-02T12:00:00Z"},"text":{"Contains":["a"]}}"#
+    )]
+    #[case::older_or_equal_with_regex(
+        CaptureFilters {
+            time: Some(TimeFilter::OlderOrEqual(at(12, 0, 0))),
+            text: Some(TextFilter::regex("order-\\d+").unwrap()),
+        },
+        r#"{"time":{"OlderOrEqual":"2026-07-02T12:00:00Z"},"text":{"Regex":"order-\\d+"}}"#
+    )]
+    #[case::newer_than_with_keywords(
+        CaptureFilters {
+            time: Some(TimeFilter::NewerThan(at(12, 0, 0))),
+            text: Some(TextFilter::Contains(vec!["a".to_owned(), "b".to_owned()])),
+        },
+        r#"{"time":{"NewerThan":"2026-07-02T12:00:00Z"},"text":{"Contains":["a","b"]}}"#
+    )]
+    #[case::newer_or_equal_alone(
+        CaptureFilters {
+            time: Some(TimeFilter::NewerOrEqual(at(12, 0, 0))),
+            text: None,
+        },
+        r#"{"time":{"NewerOrEqual":"2026-07-02T12:00:00Z"},"text":null}"#
+    )]
+    #[case::during_alone(
+        CaptureFilters {
+            time: Some(TimeFilter::During(at(12, 34, 0))),
+            text: None,
+        },
+        r#"{"time":{"During":"2026-07-02T12:34:00Z"},"text":null}"#
+    )]
+    #[case::between_alone(
+        CaptureFilters {
+            time: Some(TimeFilter::Between { start: at(12, 0, 0), end: at(13, 0, 0) }),
+            text: None,
+        },
+        r#"{"time":{"Between":{"start":"2026-07-02T12:00:00Z","end":"2026-07-02T13:00:00Z"}},"text":null}"#
+    )]
+    #[case::regex_alone(
+        CaptureFilters {
+            time: None,
+            text: Some(TextFilter::regex("(?-i)Order").unwrap()),
+        },
+        r#"{"time":null,"text":{"Regex":"(?-i)Order"}}"#
+    )]
+    #[case::unset(CaptureFilters::default(), r#"{"time":null,"text":null}"#)]
+    fn capture_filters_keep_their_config_json_form(
+        #[case] filters: CaptureFilters,
+        #[case] expected: &str,
+    ) {
+        let json = serde_json::to_string(&filters).unwrap();
+        let restored: CaptureFilters = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(json, expected);
+        assert_eq!(restored, filters);
+    }
+
+    #[rstest]
     #[case::kept_as_typed(vec!["a", "b"], vec!["a", "b"])]
     #[case::trimmed(vec![" a ", "b "], vec!["a", "b"])]
     #[case::empty_middle_dropped(vec!["a", "", "b"], vec!["a", "b"])]
@@ -603,6 +655,18 @@ mod tests {
                 .contains("A keyword filter needs at least one keyword"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn matches_reads_the_records_time_and_body() {
+        let record = message(Some(at(12, 0, 0)), "x");
+        let passing = CaptureFilters {
+            time: Some(TimeFilter::NewerOrEqual(at(12, 0, 0))),
+            text: Some(TextFilter::Contains(vec!["X".to_owned()])),
+        };
+
+        assert!(passing.matches(&record));
+        assert!(!time_only(TimeFilter::NewerThan(at(12, 0, 0))).matches(&record));
     }
 
     #[test]

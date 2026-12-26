@@ -1,7 +1,8 @@
 use super::*;
 use crate::models::ConfigSource;
+use common_capture::pacing::Pacing;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
-use eh_core::producer::{OutgoingEvent, Pacing, Routing, SendPlan};
+use eh_core::producer::{OutgoingEvent, Routing, SendPlan};
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };

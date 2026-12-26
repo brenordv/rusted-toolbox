@@ -13,9 +13,9 @@ use crate::test_harness::builders::{
     orders_config, profile_home, state, test_workspace, with_profiles,
 };
 use chrono::Utc;
-use eh_core::filters::TextFilter;
+use common_capture::filters::TextFilter;
+use common_capture::pacing::Pacing;
 use eh_core::models::MessageKey;
-use eh_core::producer::Pacing;
 use eh_persistence::config::ToolConfig;
 use eh_persistence::export::{DiskWriteMode, ExportFormat, ExportOutcome};
 use std::sync::Arc;

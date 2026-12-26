@@ -2,9 +2,9 @@
 //! anything to read. Pure functions over the partition snapshot.
 
 use crate::engine::Checkpoint;
-use crate::filters::CaptureFilters;
 use azure_messaging_eventhubs::{StartLocation, StartPosition};
 use chrono::{DateTime, SubsecRound, Utc};
+use common_capture::filters::CaptureFilters;
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The source of a partition's start position.
@@ -286,8 +286,8 @@ pub(crate) fn window_before_checkpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::filters::TimeFilter;
     use chrono::TimeZone;
+    use common_capture::filters::TimeFilter;
     use rstest::rstest;
 
     fn at(hour: u32, minute: u32) -> DateTime<Utc> {

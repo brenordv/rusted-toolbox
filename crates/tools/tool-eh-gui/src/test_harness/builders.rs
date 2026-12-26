@@ -13,10 +13,10 @@ use crate::send::compose::PacingChoice;
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput};
 use crate::state::{AppState, Effect, Input, Section, SheetPurpose};
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::stats::StatsTracker;
 use common_cli::app_logger::FileLogging;
 use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
-use eh_core::filters::{CaptureFilters, TextFilter};
-use eh_core::stats::StatsTracker;
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
 };

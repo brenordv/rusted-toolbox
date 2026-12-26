@@ -14,9 +14,9 @@ use crate::test_harness::{
     command, focused_key, has_key, has_text, press, press_key, rect, row_visible, runtime,
     runtime_at, settle, text_visible,
 };
+use common_capture::stats::StatsSnapshot;
 use common_cli::app_logger::FileLogging;
 use eh_core::engine::EngineEvent;
-use eh_core::stats::StatsSnapshot;
 use eh_persistence::export::ExportOutcome;
 use rune::{Key, KeyEvent, Mods, Runtime};
 

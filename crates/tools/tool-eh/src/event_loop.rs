@@ -2,7 +2,7 @@
 //! turns Ctrl-C into a graceful stop.
 
 use crate::progress::Renderer;
-use eh_core::cancel::CANCEL_POLL;
+use common_capture::cancel::CANCEL_POLL;
 use eh_core::engine::{EngineChannels, EngineCommand, EngineEvent, RunSummary};
 use std::future::Future;
 use std::io::Write;
