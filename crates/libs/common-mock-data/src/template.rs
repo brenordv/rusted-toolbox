@@ -41,7 +41,7 @@ past, future: random.date, random.time, random.datetime, random.timestamp
 locale=CODE: person.* except birthday, internet.username, commerce.company, commerce.job-title, commerce.industry
 escape=json: every placeholder (escapes \", \\, and U+0000 to U+001F inside a JSON string)
 now, utc-now: escape only; the current time, RFC 3339 in ms (now: local offset, utc-now: Z)
-sequence: escape only; a count of the events that show it, from 0 at app start (not the event hub's sequence number)";
+sequence: escape only; a count of the events that show it, from 0 at app start (not a number the service assigns)";
 
 /// A compiled template. `Debug` shows its counts, never its text.
 pub struct Template {

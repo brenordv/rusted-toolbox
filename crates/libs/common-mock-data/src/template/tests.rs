@@ -306,7 +306,7 @@ fn options_help_names_the_escape_the_clock_and_the_sequence_placeholders() {
     );
     assert!(lines.last().unwrap().starts_with(
         "sequence: escape only; a count of the events that show it, from 0 at app start \
-         (not the event hub's sequence number)"
+         (not a number the service assigns)"
     ));
 }
 

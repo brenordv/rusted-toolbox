@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.1
+- The `sequence` line of `OPTIONS_HELP` names no service. It ends with "(not a number the service
+  assigns)". It named the event hub, and tools for other services show the line.
+
 ## 4.0.0
 - BREAKING: `DataType` gains `Guid` (`random.guid`), so an exhaustive `match` needs its arm.
   `random.guid` is a random GUID (UUID v4, lowercase with hyphens); `DataType::ALL` holds 33
