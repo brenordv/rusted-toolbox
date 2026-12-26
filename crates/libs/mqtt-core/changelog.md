@@ -6,3 +6,10 @@
   subscriber session, with reconnect backoff, a lossless and a lossy view, and live statistics;
   the publisher, with pacing, templates, and confirmation for each QoS. The reconnect backoff
   comes from `mqtt`.
+- The message archive: the file `mqtt-archive.redb` in a data folder, and a sink that gives each
+  message its sequence number in the write that stores it.
+- The layout of an exported message, with the exact bytes of a binary payload as base64.
+- A search of the archive by topic filter.
+- The `config.json` of a profile. The password goes to the file `mqtt-secrets.redb` under the
+  broker and the user name.
+- The workspace of profiles, with the variable `MQTT_WORKSPACE`.
