@@ -17,6 +17,7 @@ license = "GPL-3.0-only"
 common-audio = { path = "crates/libs/common-audio" }
 common-azure = { path = "crates/libs/common-azure" }
 common-capture = { path = "crates/libs/common-capture" }
+common-capture-store = { path = "crates/libs/common-capture-store" }
 common-cli = { path = "crates/libs/common-cli" }
 common-file-utils = { path = "crates/libs/common-file-utils" }
 common-gui-rune = { path = "crates/libs/common-gui-rune" }

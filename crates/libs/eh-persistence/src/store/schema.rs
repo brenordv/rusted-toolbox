@@ -1,4 +1,5 @@
-//! The archive's tables and the encoding of what they store.
+//! The archive's EventHub table, its meta keys, and the encoding of what
+//! they store.
 //!
 //! Stored values are the serde_json form of `eh-core`'s
 //! `CapturedMessage` and `Checkpoint`, so a change to those types can change
@@ -12,21 +13,12 @@
 use anyhow::Context;
 use chrono::{DateTime, SecondsFormat, Utc};
 use eh_core::engine::Checkpoint;
-use eh_core::models::{CapturedMessage, MessageKey};
+use eh_core::models::MessageKey;
 use redb::TableDefinition;
 
-/// Archive metadata: the schema version and the bound event hub.
-pub(crate) const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
-/// Captured messages keyed by (partition id, sequence number).
-pub(crate) const MESSAGES: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("messages");
-/// Time index: (enqueued unix ms, partition id, sequence number).
-pub(crate) const BY_TIME: TableDefinition<(i64, &str, i64), ()> = TableDefinition::new("by_time");
 /// The latest checkpoint per partition.
 pub(crate) const CHECKPOINTS: TableDefinition<&str, &[u8]> = TableDefinition::new("checkpoints");
-/// When each message was last exported (unix ms).
-pub(crate) const EXPORT_LOG: TableDefinition<(&str, i64), i64> = TableDefinition::new("export_log");
 
-pub(crate) const SCHEMA_VERSION_KEY: &str = "schema_version";
 pub(crate) const SCHEMA_VERSION: &str = "1";
 pub(crate) const NAMESPACE_KEY: &str = "namespace";
 pub(crate) const EVENT_HUB_KEY: &str = "event_hub";
@@ -37,40 +29,6 @@ pub(crate) const CREATED_ON_KEY: &str = "created_on";
 /// A creation time as stored under [`CREATED_ON_KEY`].
 pub(crate) fn encode_created_on(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
-}
-
-/// The time-index key of a message without an enqueue time. A real enqueue
-/// time can never be this many milliseconds, since it lies outside chrono's
-/// range, and it sorts before every real time.
-pub(crate) const NO_ENQUEUED_TIME: i64 = i64::MIN;
-
-/// The time-index key of `message`.
-pub(crate) fn time_key(message: &CapturedMessage) -> i64 {
-    message
-        .enqueued_time
-        .map_or(NO_ENQUEUED_TIME, |time| time.timestamp_millis())
-}
-
-pub(crate) fn encode_message(message: &CapturedMessage) -> anyhow::Result<Vec<u8>> {
-    serde_json::to_vec(message).with_context(|| {
-        format!(
-            "Failed to encode the message at partition {}, sequence {}",
-            message.key.partition_id, message.key.sequence_number
-        )
-    })
-}
-
-pub(crate) fn decode_message(
-    partition_id: &str,
-    sequence_number: i64,
-    bytes: &[u8],
-) -> anyhow::Result<CapturedMessage> {
-    serde_json::from_slice(bytes).with_context(|| {
-        format!(
-            "The archived message at partition {partition_id}, sequence {sequence_number} could \
-             not be decoded"
-        )
-    })
 }
 
 pub(crate) fn encode_checkpoint(checkpoint: &Checkpoint) -> anyhow::Result<Vec<u8>> {
@@ -142,8 +100,22 @@ pub(crate) mod test_messages {
 mod tests {
     use super::test_messages::{checkpoint_for, instant};
     use super::*;
-    use eh_core::models::BodyKind;
+    use crate::EH_KEYS;
+    use common_capture_store::test_support::raw;
+    use eh_core::models::{BodyKind, CapturedMessage};
     use std::collections::BTreeMap;
+
+    fn encode_message(message: &CapturedMessage) -> anyhow::Result<Vec<u8>> {
+        raw::encode_record(message, &EH_KEYS)
+    }
+
+    fn decode_message(
+        partition_id: &str,
+        sequence_number: i64,
+        bytes: &[u8],
+    ) -> anyhow::Result<CapturedMessage> {
+        raw::decode_record(&EH_KEYS, partition_id, sequence_number, bytes)
+    }
 
     fn fully_populated() -> CapturedMessage {
         CapturedMessage {
@@ -208,14 +180,5 @@ mod tests {
         let error = decode_checkpoint("5", b"{").unwrap_err();
 
         assert!(error.to_string().contains("partition 5"), "{error:#}");
-    }
-
-    #[test]
-    fn a_message_without_enqueued_time_sorts_before_every_real_time() {
-        let mut message = fully_populated();
-        message.enqueued_time = None;
-
-        assert_eq!(time_key(&message), NO_ENQUEUED_TIME);
-        assert!(time_key(&message) < time_key(&fully_populated()));
     }
 }

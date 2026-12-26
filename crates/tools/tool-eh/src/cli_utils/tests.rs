@@ -2,11 +2,11 @@ use super::*;
 use crate::models::ConfigSource;
 use clap::CommandFactory;
 use clap::error::ErrorKind;
+use common_capture_store::paths::DataPaths;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, StoredSecret, TargetConfig,
 };
-use eh_persistence::paths::DataPaths;
 use eh_persistence::workspace::{ProfileName, Workspace};
 use std::path::{Path, PathBuf};
 

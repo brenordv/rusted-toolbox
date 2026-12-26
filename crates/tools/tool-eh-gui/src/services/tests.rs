@@ -57,7 +57,7 @@ async fn a_typed_connection_string_resolves_without_the_secrets_file() {
     let target = resolve_target(&request).await.unwrap();
 
     assert!(matches!(target.auth, AuthMethod::ConnectionString { .. }));
-    assert!(!request.paths.secrets_db().exists());
+    assert!(!request.paths.secrets_db(&EH_TOOL).exists());
 }
 
 #[tokio::test]
@@ -114,7 +114,7 @@ async fn a_client_secret_neither_typed_nor_stored_fails_naming_the_client() {
 
 fn one_message_options(destination: &std::path::Path) -> ExportOptions {
     crate::read::inspector::export_options(
-        eh_persistence::export::ExportFormat::Txt,
+        common_capture_store::export::ExportFormat::Txt,
         true,
         destination,
     )
@@ -180,9 +180,10 @@ async fn an_export_task_that_dies_is_reported_as_a_failure() {
 
 #[tokio::test]
 async fn a_blocking_task_that_dies_is_reported_with_what_stopped() {
-    let joined =
-        tokio::task::spawn_blocking(|| -> anyhow::Result<SearchPage> { panic!("search bug") })
-            .await;
+    let joined = tokio::task::spawn_blocking(|| -> anyhow::Result<SearchPage<CapturedMessage>> {
+        panic!("search bug")
+    })
+    .await;
 
     let error = blocking_result(joined, "Searching the archive stopped unexpectedly").unwrap_err();
 
@@ -261,7 +262,7 @@ fn bulk_request(paths: DataPaths, folder: std::path::PathBuf) -> BulkRequest {
         export: 1,
         query: SearchQuery::default(),
         options: ExportOptions {
-            format: eh_persistence::export::ExportFormat::Txt,
+            format: common_capture_store::export::ExportFormat::Txt,
             include_metadata: false,
             condense_output: false,
             use_local_time: false,
@@ -781,7 +782,7 @@ async fn a_source_with_no_secrets_file_fails_and_creates_none_there() {
 
     let text = created(answer).unwrap_err();
     assert!(text.contains("There is no secrets file"), "{text}");
-    assert!(!source.secrets_db().exists());
+    assert!(!source.secrets_db(&EH_TOOL).exists());
     assert!(!workspace.root().exists());
 }
 
@@ -800,7 +801,7 @@ async fn a_stored_secret_missing_from_the_source_fails_naming_the_file_and_makes
 
     let text = created(answer).unwrap_err();
     assert!(
-        text.contains(&source.secrets_db().display().to_string()),
+        text.contains(&source.secrets_db(&EH_TOOL).display().to_string()),
         "{text}"
     );
     assert!(

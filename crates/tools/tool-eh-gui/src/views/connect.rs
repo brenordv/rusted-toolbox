@@ -23,7 +23,7 @@ use crate::read::rows::display_path;
 use crate::state::{
     AppState, Input, RECALLED_FIELD, SaveStatus, SaveTo, SheetPurpose, ToastKind, error_preview,
 };
-use eh_persistence::export::DiskWriteMode;
+use common_capture_store::export::DiskWriteMode;
 use rune::{Align, El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, spacer};
 use rune_kit::{
     Button, ButtonVariant, IconButton, IconButtonVariant, Kit, ScrollBar, SegmentedControl,

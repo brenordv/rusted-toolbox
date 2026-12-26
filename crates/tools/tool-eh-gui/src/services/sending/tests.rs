@@ -1,13 +1,13 @@
 use super::*;
 use common_azure::auth::{AuthMethod, CredentialKind};
 use common_capture::pacing::Pacing;
+use common_capture_store::paths::DataPaths;
 use common_mock_data::template::Template;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_core::producer::Routing;
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };
-use eh_persistence::paths::DataPaths;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use tokio::sync::oneshot;

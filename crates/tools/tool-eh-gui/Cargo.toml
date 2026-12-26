@@ -34,6 +34,7 @@ required-features = ["test-harness"]
 [dependencies]
 # Internal
 common-capture = { workspace = true }
+common-capture-store = { workspace = true }
 common-cli = { workspace = true }
 common-gui-rune = { workspace = true }
 common-mock-data = { workspace = true }

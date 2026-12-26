@@ -1,8 +1,8 @@
 use chrono::{DateTime, Duration, SubsecRound, Utc};
+use common_capture_store::paths::DataPaths;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{BodyKind, CapturedMessage, MessageKey};
-use eh_persistence::paths::DataPaths;
 use eh_persistence::store::MessageStore;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

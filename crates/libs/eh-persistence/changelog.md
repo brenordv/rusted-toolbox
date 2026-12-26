@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+- Breaking: `paths`, `search`, `ExportFormat`, `ExportOptions`, `ExportOutcome`,
+  `DiskWriteMode`, and `DiskWriteConfig` moved to `common-capture-store`.
+  `DataPaths::archive_db`, `secrets_db`, and `ensure_base` take the tool's names (`EH_TOOL`), and
+  eh's paths are unchanged. `SearchPage` is generic. `DEFAULT_DATA_FOLDER` is at the crate root,
+  with `EH_TOOL` and `EH_KEYS`.
+- `MessageStore` is built on `Archive<CapturedMessage>`. Its methods and the archive format are
+  unchanged.
+- Log lines from the archive writer, opening and closing the archive, exports, disk writes, and
+  creating the data folder now come from `common_capture_store::archive::writer`,
+  `common_capture_store::archive`, `common_capture_store::export`,
+  `common_capture_store::export::disk`, and `common_capture_store::paths`. The messages and
+  fields are the same, but a `RUST_LOG` filter on `eh_persistence` no longer selects them. The
+  bind log lines come from `eh_persistence::store::eh_writes`.
+- An error from a read or a write of the archive's meta table has one more cause in its chain:
+  the library names the meta key (`Failed to write 'namespace' to the archive's meta table`)
+  below the eh message. The first line of the error is the same.
+- An archive read that stops because its task panicked reports
+  `Reading the archive stopped unexpectedly`.
+
 ## 2.0.0
 - Breaking: `Workspace::locate` returns the workspace with a `ProfilesAdoption`, and the
   default workspace is `<home>/.rusted-toolbox/eh/profiles` (it was `<home>/.eh/profiles`).

@@ -15,10 +15,11 @@ use crate::state::{ListSection, ToastKind};
 use bulk::{BulkExport, BulkOptions, BulkRequest, CancelReason};
 use chrono::{DateTime, Utc};
 use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture_store::export::ExportOutcome;
+use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{SearchCursor, SearchPage, SearchQuery};
+use eh_core::models::CapturedMessage;
 use eh_persistence::config::ExportSettings;
-use eh_persistence::export::ExportOutcome;
-use eh_persistence::paths::DataPaths;
-use eh_persistence::search::{SearchCursor, SearchPage, SearchQuery};
 use results::{ARCHIVE_PAGE, ArchiveRows, LOAD_AHEAD, More, Results, more_after};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -36,7 +37,7 @@ pub enum ArchiveInput {
     PageLoaded {
         generation: u64,
         elapsed_ms: u128,
-        result: Result<SearchPage, String>,
+        result: Result<SearchPage<CapturedMessage>, String>,
     },
     /// The list's visible rows end before position `end`.
     VisibleRows {
@@ -305,7 +306,7 @@ impl ArchiveState {
         &mut self,
         generation: u64,
         elapsed_ms: u128,
-        result: Result<SearchPage, String>,
+        result: Result<SearchPage<CapturedMessage>, String>,
         paths: &DataPaths,
     ) -> ArchiveOutcome {
         if generation != self.generation {
@@ -380,7 +381,12 @@ impl ArchiveState {
     }
 
     /// Appends `page` to `rows` and says what comes next, logging the page.
-    fn land(&self, rows: &mut ArchiveRows, page: SearchPage, elapsed_ms: u128) -> More {
+    fn land(
+        &self,
+        rows: &mut ArchiveRows,
+        page: SearchPage<CapturedMessage>,
+        elapsed_ms: u128,
+    ) -> More {
         let SearchPage {
             items,
             next,

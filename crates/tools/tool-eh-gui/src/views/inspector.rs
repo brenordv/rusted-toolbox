@@ -13,8 +13,8 @@ use crate::read::inspector::{
 use crate::read::rows::display_line;
 use crate::state::{AppState, Input, ListSection};
 use chrono::Local;
+use common_capture_store::export::ExportFormat;
 use eh_core::models::BodyKind;
-use eh_persistence::export::ExportFormat;
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, IconButton, IconButtonVariant, Kit, ScrollBar, SegmentedControl,

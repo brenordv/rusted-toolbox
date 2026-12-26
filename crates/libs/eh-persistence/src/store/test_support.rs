@@ -2,59 +2,13 @@
 //! write: a store over a backend that can be switched to fail, and a store
 //! whose writer thread dies on its first batch.
 
-use super::writer::test_writers::spawn_panicking;
-use super::{MessageStore, StoreInner, open_database};
-use crate::paths::DataPaths;
-use anyhow::Context;
+use super::{EH_ARCHIVE, MessageStore};
+use common_capture_store::paths::DataPaths;
+use common_capture_store::test_support::{archive_with_dead_writer, failing_archive};
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::MessageSink;
-use redb::backends::InMemoryBackend;
-use redb::{BackendError, Builder, StorageBackend};
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// An in-memory backend whose writes can be switched to fail.
-#[derive(Debug)]
-struct FailingBackend {
-    inner: InMemoryBackend,
-    failing: Arc<AtomicBool>,
-}
-
-impl FailingBackend {
-    fn check(&self) -> Result<(), std::io::Error> {
-        if self.failing.load(Ordering::SeqCst) {
-            Err(std::io::Error::other("simulated disk failure"))
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl StorageBackend for FailingBackend {
-    fn len(&self) -> Result<u64, BackendError> {
-        self.inner.len()
-    }
-
-    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
-        self.inner.read(offset, out)
-    }
-
-    fn set_len(&self, len: u64) -> Result<(), BackendError> {
-        self.check()?;
-        self.inner.set_len(len)
-    }
-
-    fn sync_data(&self) -> Result<(), BackendError> {
-        self.check()?;
-        self.inner.sync_data()
-    }
-
-    fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
-        self.check()?;
-        self.inner.write(offset, data)
-    }
-}
+use std::sync::atomic::AtomicBool;
 
 /// An in-memory archive named `memory-archive`, bound to the event hub
 /// `orders.servicebus.windows.net/orders`, whose writes fail with "simulated
@@ -63,15 +17,8 @@ impl StorageBackend for FailingBackend {
 /// # Errors
 /// Fails when the in-memory database cannot be created or bound.
 pub async fn failing_store() -> anyhow::Result<(MessageStore, Arc<AtomicBool>)> {
-    let failing = Arc::new(AtomicBool::new(false));
-    let backend = FailingBackend {
-        inner: InMemoryBackend::new(),
-        failing: Arc::clone(&failing),
-    };
-    let database = Builder::new()
-        .create_with_backend(backend)
-        .context("Failed to create the in-memory archive")?;
-    let store = MessageStore::from_database(database, PathBuf::from("memory-archive"))?;
+    let (archive, failing) = failing_archive(&EH_ARCHIVE)?;
+    let store = MessageStore::from_archive(archive);
     store
         .bind(&EventHubIdentity {
             fully_qualified_namespace: "orders.servicebus.windows.net".to_owned(),
@@ -91,15 +38,8 @@ pub async fn failing_store() -> anyhow::Result<(MessageStore, Arc<AtomicBool>)> 
 /// Fails when the data folder or the file cannot be opened, or the writer
 /// thread cannot start.
 pub fn store_with_dead_writer(paths: &DataPaths) -> anyhow::Result<MessageStore> {
-    paths.ensure_base()?;
-    let path = paths.archive_db();
-    let database = Arc::new(open_database(&path, "archive")?);
-    let writer = spawn_panicking(Arc::clone(&database), path.clone())?;
-    Ok(MessageStore {
-        inner: Arc::new(StoreInner {
-            writer,
-            database,
-            path,
-        }),
-    })
+    Ok(MessageStore::from_archive(archive_with_dead_writer(
+        paths,
+        &EH_ARCHIVE,
+    )?))
 }

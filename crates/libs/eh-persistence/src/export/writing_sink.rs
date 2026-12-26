@@ -2,46 +2,14 @@
 //! the ones that pass the capture filters to text files, right away or when
 //! the run finishes.
 
-use crate::export::ExportOutcome;
-use crate::export::render::format_full_message;
+use crate::export::EhLayout;
 use crate::store::MessageStore;
-use anyhow::{Context, anyhow};
 use common_capture::filters::CaptureFilters;
 use common_capture::record::StoreOutcome;
-use common_file_utils::permissions::{create_dir_all_owner_only, open_owner_only};
-use common_utils::string_utils::sanitize_string_for_filename;
+use common_capture_store::export::{DiskWriteConfig, DiskWriter, ExportOutcome};
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
-use eh_core::models::{CapturedMessage, MessageKey};
-use serde::{Deserialize, Serialize};
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
-use tokio::sync::watch;
-
-/// When captured messages are also written to text files.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DiskWriteMode {
-    /// Only the archive.
-    #[default]
-    Off,
-    /// Each message as it is stored.
-    Immediate,
-    /// Every message of the run when [`WritingSink::finish`] is called.
-    AtEnd,
-}
-
-/// Where and how message dumps are written.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiskWriteConfig {
-    pub mode: DiskWriteMode,
-    /// The folder dumps go to; each day gets a `YYYY-MM-DD` subfolder.
-    pub inbound_dir: PathBuf,
-    /// Write only the body instead of the details block.
-    pub content_only: bool,
-}
+use eh_core::models::CapturedMessage;
 
 /// A [`MessageSink`] that stores into a [`MessageStore`] and writes dumps of
 /// newly stored messages that pass the current filters. Clones share the
@@ -49,25 +17,24 @@ pub struct DiskWriteConfig {
 #[derive(Clone)]
 pub struct WritingSink {
     store: MessageStore,
-    config: Arc<DiskWriteConfig>,
-    filters: Arc<watch::Sender<CaptureFilters>>,
-    pending: Arc<Mutex<Vec<MessageKey>>>,
+    disk: DiskWriter<CapturedMessage, EhLayout>,
 }
 
 impl WritingSink {
     pub fn new(store: MessageStore, config: DiskWriteConfig, filters: CaptureFilters) -> Self {
-        Self {
-            store,
-            config: Arc::new(config),
-            filters: Arc::new(watch::Sender::new(filters)),
-            pending: Arc::new(Mutex::new(Vec::new())),
-        }
+        // A dump never reads the entity path: it is the details block or the
+        // body alone.
+        let layout = EhLayout {
+            entity_path: String::new(),
+        };
+        let disk = DiskWriter::new(store.archive().clone(), layout, config, filters);
+        Self { store, disk }
     }
 
     /// Replaces the filters a message must pass to be written; messages
     /// already written stay.
     pub fn set_filters(&self, filters: CaptureFilters) {
-        self.filters.send_replace(filters);
+        self.disk.set_filters(filters);
     }
 
     /// Writes the run's dumps in at-end mode (nothing to do in the other
@@ -79,29 +46,9 @@ impl WritingSink {
     /// later call writes them all again.
     pub async fn finish(
         &self,
-        mut progress: impl FnMut(&ExportOutcome) + Send + 'static,
+        progress: impl FnMut(&ExportOutcome) + Send + 'static,
     ) -> anyhow::Result<ExportOutcome> {
-        match self.config.mode {
-            DiskWriteMode::Off | DiskWriteMode::Immediate => Ok(ExportOutcome::default()),
-            DiskWriteMode::AtEnd => {
-                let keys = std::mem::take(&mut *self.pending()?);
-                let retry = keys.clone();
-                let store = self.store.clone();
-                let config = Arc::clone(&self.config);
-                let written = tokio::task::spawn_blocking(move || {
-                    write_pending(&store, &config, &keys, &mut progress)
-                })
-                .await
-                .context("Writing the at-end message files stopped unexpectedly")
-                .and_then(|outcome| outcome);
-                if written.is_err() {
-                    let mut pending = self.pending()?;
-                    let queued_since = std::mem::replace(&mut *pending, retry);
-                    pending.extend(queued_since);
-                }
-                written
-            }
-        }
+        self.disk.finish(progress).await
     }
 
     /// Closes the archive; see [`MessageStore::close`].
@@ -110,13 +57,9 @@ impl WritingSink {
     /// Fails when other handles (other clones of this sink included) are
     /// still open, or the archive fails to close.
     pub async fn close(self) -> anyhow::Result<()> {
-        self.store.close().await
-    }
-
-    fn pending(&self) -> anyhow::Result<MutexGuard<'_, Vec<MessageKey>>> {
-        self.pending.lock().map_err(|_| {
-            anyhow!("The list of messages to write at the end is unusable after a panic")
-        })
+        let Self { store, disk } = self;
+        drop(disk);
+        store.close().await
     }
 }
 
@@ -132,22 +75,7 @@ impl MessageSink for WritingSink {
         dedup: bool,
     ) -> anyhow::Result<StoreOutcome> {
         let outcome = self.store.store(message, checkpoint, dedup).await?;
-        let passes = self.filters.borrow().matches(message);
-        if !outcome.newly_stored || !passes {
-            return Ok(outcome);
-        }
-
-        match self.config.mode {
-            DiskWriteMode::Off => {}
-            DiskWriteMode::Immediate => {
-                let path = dump_path(&self.config.inbound_dir, message);
-                let content = dump_content(message, self.config.content_only);
-                tokio::task::spawn_blocking(move || write_dump(&path, &content))
-                    .await
-                    .context("Writing a message file stopped unexpectedly")??;
-            }
-            DiskWriteMode::AtEnd => self.pending()?.push(message.key.clone()),
-        }
+        self.disk.after_store(message, outcome).await?;
         Ok(outcome)
     }
 
@@ -156,75 +84,30 @@ impl MessageSink for WritingSink {
     }
 }
 
-fn write_pending(
-    store: &MessageStore,
-    config: &DiskWriteConfig,
-    keys: &[MessageKey],
-    progress: &mut impl FnMut(&ExportOutcome),
-) -> anyhow::Result<ExportOutcome> {
-    let mut outcome = ExportOutcome::default();
-    for key in keys {
-        let message = store.get(key)?.with_context(|| {
-            format!(
-                "The message at partition {}, sequence {} is missing from the archive",
-                key.partition_id, key.sequence_number
-            )
-        })?;
-        let path = dump_path(&config.inbound_dir, &message);
-        match write_dump(&path, &dump_content(&message, config.content_only)) {
-            Ok(()) => outcome.exported += 1,
-            Err(error) => outcome.record_failure(&path, &error),
-        }
-        progress(&outcome);
-    }
-    Ok(outcome)
-}
-
-/// `<inbound>/<YYYY-MM-DD>/<capture time>--<partition>-<sequence>.txt`, in
-/// UTC.
-fn dump_path(inbound_dir: &Path, message: &CapturedMessage) -> PathBuf {
-    inbound_dir
-        .join(message.processed_at.format("%Y-%m-%d").to_string())
-        .join(format!(
-            "{}--{}-{}.txt",
-            message.processed_at.format("%Y-%m-%dT%H-%M-%S%.3f"),
-            sanitize_string_for_filename(&message.key.partition_id),
-            message.key.sequence_number
-        ))
-}
-
-fn dump_content(message: &CapturedMessage, content_only: bool) -> String {
-    if content_only {
-        message.body.clone()
-    } else {
-        format_full_message(message)
-    }
-}
-
-/// Writes a dump owner-only (0o600 in a 0o700 folder on Unix): dumps hold the
-/// same bodies as the archive, even when the inbound folder is outside the
-/// data folder.
-fn write_dump(path: &Path, content: &str) -> anyhow::Result<()> {
-    let write = || -> anyhow::Result<()> {
-        if let Some(parent) = path.parent() {
-            create_dir_all_owner_only(parent).context("Failed to create the folder")?;
-        }
-        let mut options = OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        let mut file = open_owner_only(&mut options, path).context("Failed to open the file")?;
-        file.write_all(content.as_bytes())
-            .context("Failed to write the file")
-    };
-
-    write().with_context(|| format!("Failed to write the message file '{}'", path.display()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::DataPaths;
     use crate::store::schema::test_messages::{checkpoint_for, message};
     use common_capture::filters::TextFilter;
+    use common_capture_store::export::DiskWriteMode;
+    use common_capture_store::paths::DataPaths;
+    use common_capture_store::test_support::raw;
+    use eh_core::models::MessageKey;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    /// The keys the sink holds for its next finish.
+    fn pending_keys(sink: &WritingSink) -> Vec<MessageKey> {
+        raw::pending_keys(&sink.disk)
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(partition_id, sequence_number)| MessageKey {
+                partition_id: partition_id.clone(),
+                sequence_number: *sequence_number,
+            })
+            .collect()
+    }
 
     struct Fixture {
         root: tempfile::TempDir,
@@ -399,7 +282,7 @@ mod tests {
         store(&fixture.sink, &stored).await.unwrap();
         let transaction = fixture.sink.store.database().begin_write().unwrap();
         transaction
-            .open_table(crate::store::schema::MESSAGES)
+            .open_table(raw::MESSAGES)
             .unwrap()
             .remove(("0", 1))
             .unwrap();
@@ -411,7 +294,7 @@ mod tests {
             error.to_string().contains("missing from the archive"),
             "{error:#}"
         );
-        assert_eq!(*fixture.sink.pending.lock().unwrap(), vec![stored.key]);
+        assert_eq!(pending_keys(&fixture.sink), vec![stored.key]);
     }
 
     #[tokio::test]
@@ -428,7 +311,7 @@ mod tests {
     #[tokio::test]
     async fn a_poisoned_at_end_list_fails_the_store() {
         let fixture = fixture(DiskWriteMode::AtEnd, CaptureFilters::default()).await;
-        let pending = Arc::clone(&fixture.sink.pending);
+        let pending = raw::pending_keys(&fixture.sink.disk);
         std::thread::spawn(move || {
             let _guard = pending.lock().unwrap();
             panic!("poison the list");

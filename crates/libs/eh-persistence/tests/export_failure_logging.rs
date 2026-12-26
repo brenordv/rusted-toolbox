@@ -3,12 +3,12 @@
 //! event without other tests' events mixed in.
 
 use chrono::{TimeZone, Utc};
+use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_capture_store::paths::DataPaths;
+use common_capture_store::search::SearchQuery;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{BodyKind, CapturedMessage, MessageKey};
-use eh_persistence::export::{ExportFormat, ExportOptions};
-use eh_persistence::paths::DataPaths;
-use eh_persistence::search::SearchQuery;
 use eh_persistence::store::MessageStore;
 use std::collections::BTreeMap;
 use std::io::Write;

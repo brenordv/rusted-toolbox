@@ -6,10 +6,10 @@ use super::rows::{cut_at_char_boundary, key_string};
 use crate::design::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH};
 use crate::state::{ListSection, ToastKind};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_capture_store::paths::DataPaths;
 use common_utils::string_utils::format_bytes_to_string;
 use eh_core::models::{CapturedMessage, MessageKey};
-use eh_persistence::export::{ExportFormat, ExportOptions};
-use eh_persistence::paths::DataPaths;
 use rune_kit::PaneState;
 use std::path::{Path, PathBuf};
 

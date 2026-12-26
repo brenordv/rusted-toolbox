@@ -3,8 +3,9 @@
 use crate::models::{ExportJob, RunOutcome};
 use crate::progress::{ExportProgressLine, display, export_summary_block};
 use anyhow::{Context, anyhow};
-use eh_persistence::export::{ExportOptions, ExportOutcome};
-use eh_persistence::search::SearchQuery;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
+use common_capture_store::search::SearchQuery;
+use eh_persistence::EH_TOOL;
 use eh_persistence::store::MessageStore;
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use std::time::Instant;
 /// or read, any message file fails to write, or the archive fails to close.
 pub async fn run(job: ExportJob, shutdown: &Arc<AtomicBool>) -> anyhow::Result<RunOutcome> {
     let paths = &job.paths;
-    if !paths.archive_db().exists() {
+    if !paths.archive_db(&EH_TOOL).exists() {
         anyhow::bail!(
             "No archive in '{}'; run `eh read` with this data folder first",
             display(paths.base().display().to_string())

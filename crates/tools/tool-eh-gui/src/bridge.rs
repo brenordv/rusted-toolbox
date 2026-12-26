@@ -9,8 +9,8 @@
 use chrono::{DateTime, Utc};
 use common_capture::filters::CaptureFilters;
 use common_capture::stats::StatsSnapshot;
+use common_capture_store::export::ExportOutcome;
 use eh_core::engine::{EngineChannels, EngineCommand, EngineEvent, RunSummary};
-use eh_persistence::export::ExportOutcome;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
