@@ -33,6 +33,7 @@ We currently have the following tools:
 29. A desktop alert called [alert](crates/tools/tool-alert/readme.md) that shows a window above your other windows with a message, an optional title, and an optional sound, and waits until you close it, so an agent can ping you when it is done. It ships with an agent skill.
 30. A dependency vulnerability checker called [dep-check](crates/tools/tool-dep-check/readme.md) that asks OSV.dev, deps.dev, and the GitHub Advisory Database about the packages of one ecosystem (Cargo, NuGet, PyPI, npm, RubyGems), given as arguments, on stdin, or by a project's lock and project files (`--file`, `--all`), and prints one merged report as text or JSON with vulnerabilities, malicious-package advisories, and supply-chain facts. Its exit code says whether anything was found.
 31. A window for dep-check called [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md): pick an ecosystem, paste the packages, press Check, and read one row per package with its badge, findings, and supply-chain facts, from the same engine and rate-limit file as the CLI.
+32. A window for mqtt called [mqtt-gui](crates/tools/tool-mqtt-gui/readme.md): connect to a broker, subscribe to topic filters, and store every message in the archive that the CLI exports, with the same saved profiles as the CLI.
 
 ## Ok, but why?
 Well, three main reasons:
@@ -196,7 +197,7 @@ and macOS the tool folders are created readable by you only.
 
 | What | Where | To put it somewhere else |
 |---|---|---|
-| Log files: with `--log-to-file`, and always for alert, dep-check-gui, eh-gui, seal-gui, and `speak --gui` | `~/.rusted-toolbox/<tool>/logs` (with no home folder, `.rusted-toolbox/<tool>/logs` in the current folder) | nothing |
+| Log files: with `--log-to-file`, and always for alert, dep-check-gui, eh-gui, mqtt-gui, seal-gui, and `speak --gui` | `~/.rusted-toolbox/<tool>/logs` (with no home folder, `.rusted-toolbox/<tool>/logs` in the current folder) | nothing |
 | speak's settings | `~/.rusted-toolbox/speak/config.json` | nothing, on purpose |
 | seal-gui's settings (the recipient book) | `~/.rusted-toolbox/seal-gui/config.json` | nothing |
 | eh and eh-gui's profiles (one workspace for both) | `~/.rusted-toolbox/eh/profiles` | `EH_WORKSPACE` (an absolute folder) |
