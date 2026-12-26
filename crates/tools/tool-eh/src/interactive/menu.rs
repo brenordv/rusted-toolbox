@@ -2,13 +2,14 @@
 //! equivalent command line, and a confirm. It only builds the arguments; the
 //! normal parse, merge, and checks run on them afterwards.
 
-use crate::cli_utils::format_name;
+use crate::cli_utils::EH_WORDS;
 use crate::interactive::prompter::{Answer, Check, Prompter};
-use crate::profile_app::{aligned_names, no_profiles};
-use crate::progress::{display, target_label};
+use crate::progress::target_label;
 use crate::send_cli::DEFAULT_SEND_COUNT;
 use anyhow::{Context, anyhow};
 use common_capture::pacing::{MAX_SEND_COUNT, MAX_SEND_INTERVAL_MS};
+use common_capture_cli::profiles::{aligned_names, no_profiles};
+use common_capture_cli::render::{display, format_name};
 use common_capture_store::export::ExportFormat;
 use eh_core::connection::{validated_event_hub_name, validated_namespace};
 use eh_persistence::config::ToolConfig;
@@ -105,7 +106,7 @@ pub(crate) fn run(
 ) -> anyhow::Result<MenuOutcome<Vec<OsString>>> {
     if context.profiles.is_empty() {
         let line = if context.cannot_load.is_empty() {
-            no_profiles(&context.root)
+            no_profiles(&context.root, &EH_WORDS)
         } else {
             NONE_CAN_LOAD.to_owned()
         };

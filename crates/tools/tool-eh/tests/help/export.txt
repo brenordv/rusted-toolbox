@@ -1,0 +1,39 @@
+Export archived events to txt, csv, or json files
+
+Usage: eh export [OPTIONS]
+
+Options:
+  -b, --base-data-folder <PATH>  Data folder holding the archive and the secrets file [default:
+                                 .eh-data]
+      --no-config                Ignore config.json in the current folder
+      --profile <NAME>           Use the saved profile NAME (its config.json and data folder)
+                                 instead of this folder's config.json; with --save-config, save to
+                                 it, creating it if needed
+  -f, --export-format <FORMAT>   File format [default: txt] [possible values: txt, csv, json]
+      --export-folder <PATH>     Folder for exported files, relative to the data folder unless
+                                 absolute [default: exports]
+      --condense-output          One file per month instead of one file per message
+      --include-metadata <BOOL>  Write the details (txt) or metadata columns (csv, json) with the
+                                 body [default: true] [possible values: true, false]
+      --use-local-time           Date folders and file names in local time instead of UTC
+  -i, --ignore-export-log        Export messages again even when the export log says they were
+                                 exported
+      --dump-filter <KEYWORDS>   Comma-separated keywords; a message matches when its body contains
+                                 any of them, ignoring case. Spaces around a keyword and empty items
+                                 are ignored
+      --filter-regex <PATTERN>   Regular expression matched against the body, ignoring case unless
+                                 the pattern starts with (?-i)
+      --older-than <TIME>        Only events enqueued before TIME
+      --older-or-equal <TIME>    Only events enqueued at or before TIME
+      --newer-than <TIME>        Only events enqueued after TIME
+      --newer-or-equal <TIME>    Only events enqueued at or after TIME
+      --during <TIME>            Only events enqueued during the hour, minute, or second TIME names
+                                 (12:00:00 is the hour, 12:34:00 the minute, 12:34:56 the second); a
+                                 full timestamp is required
+      --between <START..END>     Only events enqueued from START to END, both included
+  -h, --help                     Print help
+
+Examples:
+  eh export
+  eh export -f csv --include-metadata false --export-folder out
+  eh export --between 2026-07-02T00:00:00Z..2026-07-02T23:59:59Z --filter-regex 'order-\d+'

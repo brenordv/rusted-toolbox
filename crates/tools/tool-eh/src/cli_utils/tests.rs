@@ -1,7 +1,7 @@
 use super::*;
-use crate::models::ConfigSource;
-use clap::CommandFactory;
 use clap::error::ErrorKind;
+use common_capture::filters::TextFilter;
+use common_capture_cli::args::{DiskModeArg, FormatArg};
 use common_capture_store::config_file::StoredSecret;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ProfileName, Workspace};
@@ -12,11 +12,11 @@ use eh_persistence::config::{
 use std::path::{Path, PathBuf};
 
 fn parse(argv: &[&str]) -> CliArgs {
-    CliArgs::try_parse_from(argv).unwrap()
+    try_parse_from(argv).unwrap()
 }
 
 fn parse_error(argv: &[&str]) -> ErrorKind {
-    CliArgs::try_parse_from(argv).unwrap_err().kind()
+    try_parse_from(argv).unwrap_err().kind()
 }
 
 fn read_args(argv: &[&str]) -> ReadArgs {
@@ -82,9 +82,70 @@ fn assert_escaped(rendered: &str) {
     assert!(rendered.contains("\\u{1b}"), "{rendered:?}");
 }
 
+/// What clap prints for `argv`: the help text or the usage error, wrapped
+/// for a width of 100 columns whatever the terminal is.
+fn printed(argv: &[&str]) -> String {
+    command()
+        .term_width(100)
+        .try_get_matches_from(argv)
+        .unwrap_err()
+        .render()
+        .to_string()
+}
+
+/// `text` with each line ending as a line feed, as git can check a snapshot
+/// file out with either ending.
+fn unix_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+#[rstest::rstest]
+#[case::eh_long(&["eh", "--help"], include_str!("../../tests/help/eh.long.txt"))]
+#[case::eh_short(&["eh", "-h"], include_str!("../../tests/help/eh.short.txt"))]
+#[case::read_long(&["eh", "read", "--help"], include_str!("../../tests/help/read.long.txt"))]
+#[case::read_short(&["eh", "read", "-h"], include_str!("../../tests/help/read.short.txt"))]
+#[case::export_long(&["eh", "export", "--help"], include_str!("../../tests/help/export.txt"))]
+#[case::export_short(&["eh", "export", "-h"], include_str!("../../tests/help/export.txt"))]
+#[case::send_long(&["eh", "send", "--help"], include_str!("../../tests/help/send.long.txt"))]
+#[case::send_short(&["eh", "send", "-h"], include_str!("../../tests/help/send.short.txt"))]
+#[case::profile_long(&["eh", "profile", "--help"], include_str!("../../tests/help/profile.txt"))]
+#[case::profile_short(&["eh", "profile", "-h"], include_str!("../../tests/help/profile.txt"))]
+#[case::profile_list_long(
+    &["eh", "profile", "list", "--help"],
+    include_str!("../../tests/help/profile_list.txt")
+)]
+#[case::profile_list_short(
+    &["eh", "profile", "list", "-h"],
+    include_str!("../../tests/help/profile_list.txt")
+)]
+fn help_text_matches_its_snapshot(#[case] argv: &[&str], #[case] expected: &str) {
+    assert_eq!(printed(argv), unix_lines(expected));
+}
+
+#[rstest::rstest]
+#[case::profile_then_data_folder(
+    &["eh", "read", "--profile", "p", "-b", "x"],
+    include_str!("../../tests/help/conflict_profile_then_data_folder.txt")
+)]
+#[case::data_folder_then_profile(
+    &["eh", "read", "-b", "x", "--profile", "p"],
+    include_str!("../../tests/help/conflict_data_folder_then_profile.txt")
+)]
+#[case::profile_then_no_config(
+    &["eh", "export", "--profile", "p", "--no-config"],
+    include_str!("../../tests/help/conflict_profile_then_no_config.txt")
+)]
+#[case::no_config_then_profile(
+    &["eh", "export", "--no-config", "--profile", "p"],
+    include_str!("../../tests/help/conflict_no_config_then_profile.txt")
+)]
+fn a_profile_conflict_error_matches_its_snapshot(#[case] argv: &[&str], #[case] expected: &str) {
+    assert_eq!(printed(argv), unix_lines(expected));
+}
+
 #[test]
 fn cli_definition_has_no_conflicting_flags() {
-    CliArgs::command().debug_assert();
+    command().debug_assert();
 }
 
 #[test]
@@ -150,7 +211,7 @@ fn read_flags_land_in_their_fields() {
     assert_eq!(args.target.event_hub.as_deref(), Some("orders"));
     assert_eq!(args.consumer_group.as_deref(), Some("group"));
     assert!(args.target.save_config);
-    assert_eq!(args.data.base_data_folder.as_deref(), Some("data"));
+    assert_eq!(args.data.base.base_data_folder.as_deref(), Some("data"));
     assert_eq!(args.partitions, ["0", "2"]);
     assert!(args.ignore_checkpoint);
     assert_eq!(args.feedback_interval, Some(3));
@@ -159,9 +220,9 @@ fn read_flags_land_in_their_fields() {
         Some(vec!["a".to_owned(), "b".to_owned()])
     );
     assert!(args.time.newer_than.is_some());
-    assert_eq!(args.disk_mode, Some(DiskModeArg::AtEnd));
-    assert_eq!(args.received_msg_path.as_deref(), Some("dumps"));
-    assert!(args.dump_content_only);
+    assert_eq!(args.disk.disk_mode, Some(DiskModeArg::AtEnd));
+    assert_eq!(args.disk.received_msg_path.as_deref(), Some("dumps"));
+    assert!(args.disk.dump_content_only);
 }
 
 #[test]
@@ -169,10 +230,10 @@ fn flags_config_json_can_supply_stay_unset_when_not_given() {
     let args = read_args(&["eh", "read"]);
 
     assert!(args.consumer_group.is_none());
-    assert!(args.data.base_data_folder.is_none());
+    assert!(args.data.base.base_data_folder.is_none());
     assert!(args.feedback_interval.is_none());
-    assert!(args.disk_mode.is_none());
-    assert!(args.received_msg_path.is_none());
+    assert!(args.disk.disk_mode.is_none());
+    assert!(args.disk.received_msg_path.is_none());
 }
 
 #[test]
@@ -195,12 +256,12 @@ fn export_flags_land_in_their_fields() {
         "2026-07-02..2026-07-03",
     ]);
 
-    assert_eq!(args.format, Some(FormatArg::Csv));
-    assert_eq!(args.include_metadata, Some(false));
-    assert_eq!(args.export_folder.as_deref(), Some("out"));
-    assert!(args.condense_output);
-    assert!(args.use_local_time);
-    assert!(args.ignore_export_log);
+    assert_eq!(args.flags.format, Some(FormatArg::Csv));
+    assert_eq!(args.flags.include_metadata, Some(false));
+    assert_eq!(args.flags.export_folder.as_deref(), Some("out"));
+    assert!(args.flags.condense_output);
+    assert!(args.flags.use_local_time);
+    assert!(args.flags.ignore_export_log);
     assert!(args.text.filter_regex.is_some());
     assert!(args.time.between.is_some());
 }
@@ -465,7 +526,7 @@ fn a_dry_run_flag_without_a_template_is_refused() {
 
 #[test]
 fn the_send_long_help_lists_placeholders_and_options() {
-    let mut command = CliArgs::command();
+    let mut command = command();
     let help = command
         .find_subcommand_mut("send")
         .unwrap()
@@ -695,7 +756,7 @@ fn the_profile_flag_parses_on_every_data_subcommand() {
     let send = send_args(&["eh", "send", "--body", "x", "--profile", "p"]);
 
     for data in [&read.data, &export.data, &send.data] {
-        assert_eq!(data.profile.as_deref(), Some("p"));
+        assert_eq!(data.profile.profile.as_deref(), Some("p"));
     }
 }
 

@@ -1,19 +1,22 @@
 //! `eh send`: publishes one body a given number of times.
 
-use crate::models::{RunOutcome, SendJob};
-use crate::progress::{ExportProgressLine, Renderer, connecting_notice, display, format_elapsed};
-use crate::send_cli::{RENDER_CAP, template_notices};
+use crate::cli_utils::EH_WORDS;
+use crate::models::SendJob;
+use crate::progress::connecting_notice;
+use crate::send_cli::RENDER_CAP;
 use crate::target_setup::{TargetSetup, prepare_target};
 use anyhow::anyhow;
 use chrono::Utc;
-use common_capture::cancel::{CANCEL_POLL, flag_set};
+use common_capture_cli::body::template_notices;
+use common_capture_cli::outcome::RunOutcome;
+use common_capture_cli::render::{ExportProgressLine, Renderer, display, format_elapsed};
+use common_capture_cli::waits::{open_or_interrupt, rate, wait_noting_stop};
 use eh_core::producer::{
     EventHubProducer, SendEnd, SendPlan, SendProgress, SendSummary, next_event, open_producer,
 };
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
-use tokio::time::MissedTickBehavior;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 const STOPPING: &str =
     "Stopping after the batch in flight (the SDK can retry a batch for about a minute)...";
@@ -42,7 +45,7 @@ pub async fn run(job: SendJob, shutdown: &AtomicBool) -> anyhow::Result<RunOutco
     for notice in job
         .template
         .as_deref()
-        .map(template_notices)
+        .map(|template| template_notices(template, &EH_WORDS))
         .unwrap_or_default()
     {
         renderer.notice(&notice);
@@ -63,20 +66,6 @@ pub async fn run(job: SendJob, shutdown: &AtomicBool) -> anyhow::Result<RunOutco
     ));
 
     send_outcome(summary.end, closed)
-}
-
-/// Awaits `open` unless Ctrl-C comes first, which drops it. An open that
-/// finished wins a tie, so every producer that was opened is returned (and
-/// later closed).
-async fn open_or_interrupt<T>(
-    open: impl Future<Output = anyhow::Result<T>>,
-    shutdown: &AtomicBool,
-) -> anyhow::Result<Option<T>> {
-    tokio::select! {
-        biased;
-        opened = open => opened.map(Some),
-        () = flag_set(shutdown) => Ok(None),
-    }
 }
 
 /// Runs the send with the progress line, printing the stop notice once when
@@ -104,42 +93,10 @@ async fn send_with_progress<O: Write, E: Write>(
             shutdown,
             |progress| line.draw_with(Instant::now(), |_| send_line(progress, requested)),
         );
-        wait_noting_stop(send, shutdown, renderer).await
+        wait_noting_stop(send, shutdown, renderer, STOPPING).await
     };
     line.finish(true);
     summary
-}
-
-/// Awaits `send`, waking every [`CANCEL_POLL`]. On the second tick that sees
-/// the flag set, the send has had longer than its own cancel poll to stop,
-/// so it is waiting on a batch the SDK is still sending: say so once.
-async fn wait_noting_stop<O: Write, E: Write>(
-    send: impl Future<Output = SendSummary>,
-    shutdown: &AtomicBool,
-    renderer: &mut Renderer<O, E>,
-) -> SendSummary {
-    let mut send = std::pin::pin!(send);
-    // A tick rather than `flag_set`: the wait goes on after the flag flips,
-    // and `flag_set` would then resolve on every iteration.
-    let mut tick = tokio::time::interval(CANCEL_POLL);
-    // Delay, not the default burst: two ticks must stay a poll apart for the
-    // second one to mean the send had time to stop.
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut ticks_since_stop = 0_u32;
-    loop {
-        tokio::select! {
-            biased;
-            summary = &mut send => return summary,
-            _ = tick.tick() => {
-                if shutdown.load(Ordering::Relaxed) {
-                    ticks_since_stop += 1;
-                    if ticks_since_stop == 2 {
-                        renderer.notice(STOPPING);
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// The stderr line naming where the events go, from the names the producer
@@ -222,15 +179,6 @@ pub(crate) fn send_outcome(end: SendEnd, closed: anyhow::Result<()>) -> anyhow::
         )),
         (SendEnd::Completed, Ok(())) => Ok(RunOutcome::Completed),
         (SendEnd::Cancelled, Ok(())) => Ok(RunOutcome::Interrupted),
-    }
-}
-
-fn rate(sent: u64, elapsed: Duration) -> f64 {
-    let seconds = elapsed.as_secs_f64();
-    if seconds > 0.0 {
-        sent as f64 / seconds
-    } else {
-        0.0
     }
 }
 

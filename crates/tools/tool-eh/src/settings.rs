@@ -1,26 +1,30 @@
 //! Merging the command line with `config.json` (flags over the environment
-//! over `config.json` over defaults), validating the result, and parsing
-//! timestamp and filter values. Everything here is pure.
+//! over `config.json` over defaults) and validating the result. Everything
+//! here is pure.
 
-use crate::cli_utils::{AuthArg, ExportArgs, ReadArgs, TargetArgs, TextFilterArgs, TimeFilterArgs};
-use crate::models::{
-    BodySource, CONNECTION_STRING_ENV, ConfigSource, Environment, ExportJob, ReadJob, SendJob,
-};
-use crate::progress::{display, target_label};
-use crate::send_cli::{ArgText, SendArgs};
+use crate::cli_utils::{AuthArg, ReadArgs, TargetArgs};
+use crate::models::{CONNECTION_STRING_ENV, Environment, ReadJob, SendJob};
+use crate::progress::target_label;
+use crate::send_cli::SendArgs;
 use anyhow::{Context, Result, bail};
 use common_azure::auth::AuthMethod;
-use common_capture::filters::{CaptureFilters, TextFilter, TimeFilter};
+use common_capture::filters::CaptureFilters;
 use common_capture::pacing::Pacing;
-use common_capture_store::config_file::{DiskWriteSettings, ExportSettings, StoredSecret};
+use common_capture_cli::body::{ArgText, BodySource};
+use common_capture_cli::outcome::ConfigSource;
+use common_capture_cli::render::display;
+use common_capture_cli::settings::{
+    DATA_FOLDER, FolderSetting, check_folder, merge_disk_storage, text_filter, time_filter,
+};
+use common_capture_store::config_file::StoredSecret;
 use common_capture_store::workspace::ConfigHome;
 use common_mock_data::template::Template;
 use common_utils::string_utils::{SecretString, non_blank};
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};
 use eh_core::producer::{OutgoingEvent, Routing, SendPlan, insert_property, parse_property};
 use eh_persistence::config::{
-    AuthMethodConfig, CaptureConfig, CredentialKindConfig, SensitiveValues, StorageConfig,
-    TargetConfig, ToolConfig,
+    AuthMethodConfig, CaptureConfig, CredentialKindConfig, SensitiveValues, TargetConfig,
+    ToolConfig,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,64 +34,11 @@ const NO_TARGET: &str = "No event hub given: pass -s, --auth, or --keyvault-url,
                          EH_CONNECTION_STRING, or run in a folder with a saved config.json";
 const CLIENT_IDS_NEED_CLIENT_SECRET: &str =
     "--tenant-id and --client-id apply to --auth client-secret only";
-const NO_KEYWORD: &str =
-    "--dump-filter needs at least one keyword, as in --dump-filter error,timeout";
 
-/// A folder setting of `config.json`: what messages call it, and the flag
-/// that sets it for one run.
-struct FolderSetting {
-    name: &'static str,
-    flag: &'static str,
-}
-
-const DATA_FOLDER: FolderSetting = FolderSetting {
-    name: "a data folder",
-    flag: "-b",
-};
-const EXPORT_FOLDER: FolderSetting = FolderSetting {
-    name: "an export folder",
-    flag: "--export-folder",
-};
 const RECEIVED_MSG_PATH: FolderSetting = FolderSetting {
     name: "a received message path",
     flag: "--received-msg-path",
 };
-
-/// Checks one folder setting from its text alone, so no folder is touched.
-/// A folder `typed` on this run is used as given. Without one, the `recalled`
-/// folder must be one `home` uses
-/// ([`ConfigHome::uses_recalled_folder`]): a `config.json` in the current
-/// folder can come with a cloned repository, and may only name folders
-/// inside that folder.
-///
-/// # Errors
-/// Fails for a recalled folder `home` does not use, and for a typed one that
-/// `save_config` would write into a `config.json` whose home would not use
-/// it on the next run.
-fn check_folder(
-    setting: &FolderSetting,
-    typed: Option<&str>,
-    recalled: Option<&str>,
-    home: &ConfigHome,
-    save_config: bool,
-) -> Result<()> {
-    match (typed, recalled) {
-        (Some(folder), _) if save_config && !home.uses_recalled_folder(folder) => bail!(
-            "--save-config cannot save {} outside this folder ('{}'): a config.json here is \
-             recalled only with folders inside it. Keep the setup in a profile (--profile NAME).",
-            setting.name,
-            display(folder)
-        ),
-        (None, Some(folder)) if !home.uses_recalled_folder(folder) => bail!(
-            "config.json names {} outside this folder ('{}'). Pass {} FOLDER to choose one for \
-             this run, or keep the setup in a profile (--profile NAME).",
-            setting.name,
-            display(folder),
-            setting.flag
-        ),
-        (Some(_), _) | (None, Some(_) | None) => Ok(()),
-    }
-}
 
 /// Builds a capture run from the arguments, the recalled `config.json`, and
 /// the environment.
@@ -110,14 +61,14 @@ pub(crate) fn read_job(
     let storage = recalled.map(|recalled| &recalled.storage);
     check_folder(
         &DATA_FOLDER,
-        args.data.base_data_folder.as_deref(),
+        args.data.base.base_data_folder.as_deref(),
         storage.map(|storage| storage.base_data_folder.as_str()),
         &home,
         args.target.save_config,
     )?;
     check_folder(
         &RECEIVED_MSG_PATH,
-        args.received_msg_path.as_deref(),
+        args.disk.received_msg_path.as_deref(),
         storage.map(|storage| storage.disk_write.received_msg_path.as_str()),
         &home,
         args.target.save_config,
@@ -130,7 +81,11 @@ pub(crate) fn read_job(
     )?;
     let mut config = ToolConfig::new(target);
     config.capture = merge_capture(&args, recalled.map(|recalled| &recalled.capture))?;
-    config.storage = merge_read_storage(&args, recalled.map(|recalled| &recalled.storage));
+    config.storage = merge_disk_storage(
+        args.data.base.base_data_folder.as_deref(),
+        &args.disk,
+        storage,
+    );
     let secrets = given_secrets(&config, &args.target, environment);
     let paths = home.data_paths(&config.storage.base_data_folder);
 
@@ -141,64 +96,6 @@ pub(crate) fn read_job(
         verbose,
         home,
         paths,
-        config_source,
-    })
-}
-
-/// Builds an export run. Filters come from the arguments only: the recalled
-/// capture filters describe what a capture shows, not what to export.
-///
-/// # Errors
-/// Fails when the current folder's `config.json` names a data folder or an
-/// export folder outside that folder and no flag replaces it, or when
-/// `--dump-filter` holds no keyword.
-pub(crate) fn export_job(
-    args: ExportArgs,
-    recalled: Option<&ToolConfig>,
-    home: ConfigHome,
-    config_source: ConfigSource,
-) -> Result<ExportJob> {
-    let recalled_storage = recalled.map(|recalled| &recalled.storage);
-    check_folder(
-        &DATA_FOLDER,
-        args.data.base_data_folder.as_deref(),
-        recalled_storage.map(|storage| storage.base_data_folder.as_str()),
-        &home,
-        false,
-    )?;
-    check_folder(
-        &EXPORT_FOLDER,
-        args.export_folder.as_deref(),
-        recalled_storage.map(|storage| storage.export.export_folder.as_str()),
-        &home,
-        false,
-    )?;
-    let storage = recalled
-        .map(|recalled| recalled.storage.clone())
-        .unwrap_or_default();
-    let defaults = storage.export;
-    let export = ExportSettings {
-        format: args.format.map_or(defaults.format, Into::into),
-        include_metadata: args.include_metadata.unwrap_or(defaults.include_metadata),
-        condense_output: args.condense_output || defaults.condense_output,
-        use_local_time: args.use_local_time || defaults.use_local_time,
-        export_folder: args.export_folder.unwrap_or(defaults.export_folder),
-        skip_already_exported: !args.ignore_export_log && defaults.skip_already_exported,
-    };
-
-    let base_data_folder = args
-        .data
-        .base_data_folder
-        .unwrap_or(storage.base_data_folder);
-
-    Ok(ExportJob {
-        paths: home.data_paths(&base_data_folder),
-        home,
-        export,
-        filters: CaptureFilters {
-            time: time_filter(&args.time),
-            text: text_filter(&args.text)?,
-        },
         config_source,
     })
 }
@@ -229,7 +126,7 @@ pub(crate) fn send_job(
     let properties = send_properties(&args.properties)?;
     check_folder(
         &DATA_FOLDER,
-        args.data.base_data_folder.as_deref(),
+        args.data.base.base_data_folder.as_deref(),
         recalled.map(|recalled| recalled.storage.base_data_folder.as_str()),
         &home,
         args.target.save_config,
@@ -243,7 +140,7 @@ pub(crate) fn send_job(
         },
         None => ToolConfig::new(target),
     };
-    if let Some(base_data_folder) = args.data.base_data_folder.clone() {
+    if let Some(base_data_folder) = args.data.base.base_data_folder.clone() {
         config.storage.base_data_folder = base_data_folder;
     }
     let routing = match &args.partition_key {
@@ -562,63 +459,6 @@ fn merge_capture(args: &ReadArgs, recalled: Option<&CaptureConfig>) -> Result<Ca
             text: text_filter(&args.text)?.or(recalled.filters.text),
         },
     })
-}
-
-fn merge_read_storage(args: &ReadArgs, recalled: Option<&StorageConfig>) -> StorageConfig {
-    let recalled = recalled.cloned().unwrap_or_default();
-
-    StorageConfig {
-        base_data_folder: args
-            .data
-            .base_data_folder
-            .clone()
-            .unwrap_or(recalled.base_data_folder),
-        disk_write: DiskWriteSettings {
-            mode: args.disk_mode.map_or(recalled.disk_write.mode, Into::into),
-            received_msg_path: args
-                .received_msg_path
-                .clone()
-                .unwrap_or(recalled.disk_write.received_msg_path),
-            content_only: args.dump_content_only || recalled.disk_write.content_only,
-        },
-        export: recalled.export,
-    }
-}
-
-fn time_filter(args: &TimeFilterArgs) -> Option<TimeFilter> {
-    let TimeFilterArgs {
-        older_than,
-        older_or_equal,
-        newer_than,
-        newer_or_equal,
-        during,
-        between,
-    } = args;
-
-    older_than
-        .map(TimeFilter::OlderThan)
-        .or(older_or_equal.map(TimeFilter::OlderOrEqual))
-        .or(newer_than.map(TimeFilter::NewerThan))
-        .or(newer_or_equal.map(TimeFilter::NewerOrEqual))
-        .or(during.map(TimeFilter::During))
-        .or(between.map(TimeFilter::from))
-}
-
-/// The text filter the flags name: `--filter-regex` as compiled, or
-/// `--dump-filter` through [`TextFilter::keywords`].
-fn text_filter(args: &TextFilterArgs) -> Result<Option<TextFilter>> {
-    if let Some(regex) = &args.filter_regex {
-        return Ok(Some(regex.clone()));
-    }
-    args.dump_filter
-        .as_ref()
-        .map(|values| TextFilter::keywords(values.iter().map(String::as_str)).context(NO_KEYWORD))
-        .transpose()
-}
-
-/// Compiles a `--filter-regex` pattern.
-pub(crate) fn parse_regex(value: &str) -> Result<TextFilter, String> {
-    TextFilter::regex(value).map_err(|error| format!("{error:#}"))
 }
 
 #[cfg(test)]

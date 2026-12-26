@@ -65,7 +65,7 @@ async fn a_confirmed_menu_gives_the_parsed_command_and_does_not_boot() {
     let Commands::Read(read) = args.command else {
         panic!("not a read");
     };
-    assert_eq!(read.data.profile.as_deref(), Some("orders-dev"));
+    assert_eq!(read.data.profile.profile.as_deref(), Some("orders-dev"));
     assert!(!booted);
 }
 

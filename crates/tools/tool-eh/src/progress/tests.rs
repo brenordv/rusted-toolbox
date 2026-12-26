@@ -4,6 +4,7 @@ use common_capture_store::config_file::StoredSecret;
 use common_cli::test_writers::FailingDisk;
 use eh_core::models::{BodyKind, MessageKey};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 fn message(partition_id: &str, body: &str) -> CapturedMessage {
     CapturedMessage {
@@ -77,27 +78,14 @@ fn a_long_preview_is_cut_to_the_width() {
     assert!(line.ends_with("..."));
 }
 
-#[rstest::rstest]
-#[case::fits("short", 10, "short")]
-#[case::exact("abcde", 5, "abcde")]
-#[case::cut("abcdefgh", 6, "abc...")]
-#[case::multibyte("ééééééé", 5, "éé...")]
-fn truncate_keeps_whole_characters(
-    #[case] line: &str,
-    #[case] width: usize,
-    #[case] expected: &str,
-) {
-    assert_eq!(truncate(line, width), expected);
-}
-
 #[test]
 fn a_notice_clears_the_progress_line_and_goes_to_stderr() {
     let mut renderer = renderer(false);
 
-    renderer.progress(&StatsSnapshot {
+    renderer.status(&progress_line(&StatsSnapshot {
         received: 5,
         ..StatsSnapshot::default()
-    });
+    }));
     renderer.notice("Partition 1 failed: boom");
     let (out, err) = renderer.into_parts();
 
@@ -116,8 +104,8 @@ fn previews_print_only_when_verbose() {
     let mut quiet = renderer(false);
     let mut verbose = renderer(true);
 
-    quiet.engine_event(&event);
-    verbose.engine_event(&event);
+    render_engine_event(&mut quiet, &event);
+    render_engine_event(&mut verbose, &event);
 
     assert!(!text(quiet.into_parts().0).contains("hello"));
     assert!(text(verbose.into_parts().0).contains("Preview: hello"));
@@ -126,7 +114,7 @@ fn previews_print_only_when_verbose() {
 #[test]
 fn finish_line_ends_an_open_line_once() {
     let mut renderer = renderer(false);
-    renderer.progress(&StatsSnapshot::default());
+    renderer.status(&progress_line(&StatsSnapshot::default()));
 
     renderer.finish_line();
     renderer.finish_line();
@@ -139,12 +127,15 @@ fn finish_line_ends_an_open_line_once() {
 fn a_failing_terminal_never_panics_or_stops_rendering() {
     let mut renderer = Renderer::new(FailingDisk, FailingDisk, true, 80);
 
-    renderer.progress(&StatsSnapshot::default());
+    renderer.status(&progress_line(&StatsSnapshot::default()));
     renderer.notice("one");
-    renderer.engine_event(&EngineEvent::Message(Box::new(message("0", "x"))));
+    render_engine_event(
+        &mut renderer,
+        &EngineEvent::Message(Box::new(message("0", "x"))),
+    );
     renderer.block("done\n");
 
-    assert!(renderer.write_failed);
+    assert!(renderer.write_failed());
 }
 
 #[test]
@@ -203,110 +194,6 @@ fn a_failed_run_summary_shows_the_reason() {
     assert!(block.starts_with("Run ended: failed: every partition failed\n"));
     assert!(!block.contains("Partitions:"));
     assert!(!block.contains("Message files"));
-}
-
-#[test]
-fn the_export_summary_says_when_it_was_cancelled() {
-    let outcome = ExportOutcome {
-        exported: 2,
-        skipped: 5,
-        failed: 0,
-        first_error: None,
-        cancelled: false,
-    };
-
-    let complete = export_summary_block(&outcome);
-    let cancelled = export_summary_block(&ExportOutcome {
-        cancelled: true,
-        ..outcome
-    });
-
-    assert_eq!(
-        complete,
-        "Exported: 2 | Skipped (already exported): 5 | Failed: 0\n"
-    );
-    assert!(cancelled.ends_with("Cancelled; every written file is complete.\n"));
-}
-
-#[test]
-fn the_export_line_shows_counts_and_rate() {
-    let outcome = ExportOutcome {
-        exported: 10,
-        skipped: 1,
-        failed: 2,
-        first_error: None,
-        cancelled: false,
-    };
-
-    let line = export_line(&outcome, Duration::from_secs(5));
-
-    assert_eq!(
-        line,
-        "Exported: 10 | Skipped: 1 | Failed: 2 | Rate: 2.00 msg/s | Runtime: 00:00:05.000"
-    );
-}
-
-/// What crossterm's `Clear(ClearType::CurrentLine)` writes.
-const CLEAR_LINE: &str = "\u{1b}[2K";
-
-#[test]
-fn a_finished_export_on_a_terminal_erases_its_line_for_the_summary() {
-    let mut line = ExportProgressLine::new(Vec::new(), true);
-    let first = Instant::now();
-
-    line.draw(&ExportOutcome::default(), first);
-    line.draw(
-        &ExportOutcome::default(),
-        first + Duration::from_millis(100),
-    );
-    line.finish(true);
-
-    let out = text(line.into_inner());
-    assert_eq!(out.matches("Exported: 0").count(), 1, "throttled: {out:?}");
-    assert!(out.ends_with(CLEAR_LINE), "{out:?}");
-    assert!(!out.contains('\n'), "{out:?}");
-}
-
-#[rstest::rstest]
-#[case::failed_export_on_a_terminal(true, false)]
-#[case::finished_export_into_a_file(false, true)]
-#[case::failed_export_into_a_file(false, false)]
-fn the_last_counts_stay_on_their_own_line(#[case] terminal: bool, #[case] summary_follows: bool) {
-    let mut line = ExportProgressLine::new(Vec::new(), terminal);
-
-    line.draw(
-        &ExportOutcome {
-            exported: 4,
-            ..ExportOutcome::default()
-        },
-        Instant::now(),
-    );
-    line.finish(summary_follows);
-
-    let out = text(line.into_inner());
-    assert!(out.contains("Exported: 4"), "{out:?}");
-    assert!(out.ends_with('\n'), "{out:?}");
-}
-
-#[rstest::rstest]
-#[case::finished(true)]
-#[case::failed(false)]
-fn a_line_that_never_drew_writes_nothing_when_it_finishes(#[case] summary_follows: bool) {
-    let mut line = ExportProgressLine::new(Vec::new(), true);
-
-    line.finish(summary_follows);
-
-    assert!(line.into_inner().is_empty());
-}
-
-#[test]
-fn a_failing_export_line_never_panics_and_reports_once() {
-    let mut line = ExportProgressLine::new(FailingDisk, true);
-
-    line.draw(&ExportOutcome::default(), Instant::now());
-    line.finish(true);
-
-    assert!(line.write_failed);
 }
 
 #[test]
@@ -412,26 +299,4 @@ fn a_credential_target_without_a_namespace_says_not_set() {
 )]
 fn describe_auth_names_the_method(#[case] auth: AuthMethodConfig, #[case] expected: &str) {
     assert_eq!(describe_auth(&auth), expected);
-}
-
-#[test]
-fn filters_are_described_with_escaped_values() {
-    let at = Utc::now();
-
-    assert_eq!(describe_time_filter(None), "none");
-    assert_eq!(
-        describe_time_filter(Some(&TimeFilter::Between { start: at, end: at })),
-        format!("from {} to {}", at.to_rfc3339(), at.to_rfc3339())
-    );
-    assert_eq!(
-        describe_text_filter(Some(&TextFilter::Contains(vec![
-            "a".to_owned(),
-            "b\u{1b}".to_owned()
-        ]))),
-        "contains any of a, b\\u{1b}"
-    );
-    assert_eq!(
-        describe_text_filter(Some(&TextFilter::regex("x+").unwrap())),
-        "matches x+"
-    );
 }

@@ -1,6 +1,7 @@
 use super::*;
-use crate::models::ConfigSource;
 use common_capture::pacing::Pacing;
+use common_capture_cli::body::{BodySource, compile_template};
+use common_capture_cli::outcome::ConfigSource;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::ConfigHome;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
@@ -8,7 +9,6 @@ use eh_core::producer::{OutgoingEvent, Routing, SendPlan};
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };
-use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,84 +61,6 @@ fn job(routing: Routing, pacing: Pacing, body_source: BodySource) -> SendJob {
 }
 
 #[test]
-fn an_inline_body_is_taken_as_utf8_bytes() {
-    let (body, source) = load_body(&args(Some("héllo"), None)).unwrap();
-
-    assert_eq!(body, "héllo".as_bytes());
-    assert_eq!(source, BodySource::Inline);
-}
-
-#[test]
-fn a_body_file_is_read_byte_for_byte() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("event.bin");
-    std::fs::write(&path, [0xff, 0x00, b'x']).unwrap();
-
-    let (body, source) = load_body(&args(None, Some(path.clone()))).unwrap();
-
-    assert_eq!(body, [0xff, 0x00, b'x']);
-    assert_eq!(source, BodySource::File(path));
-}
-
-#[test]
-fn an_empty_body_file_is_allowed() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("empty.json");
-    std::fs::write(&path, []).unwrap();
-
-    let (body, _) = load_body(&args(None, Some(path))).unwrap();
-
-    assert!(body.is_empty());
-}
-
-#[test]
-fn a_missing_body_file_names_its_path() {
-    let error = load_body(&args(None, Some(PathBuf::from("missing.json")))).unwrap_err();
-
-    assert!(
-        format!("{error:#}").contains("Failed to read the body file 'missing.json'"),
-        "{error:#}"
-    );
-}
-
-#[test]
-fn a_body_file_over_the_cap_is_refused_before_it_is_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.bin");
-    std::fs::File::create(&path)
-        .unwrap()
-        .set_len(MAX_BODY_BYTES + 1)
-        .unwrap();
-
-    let error = load_body(&args(None, Some(path))).unwrap_err();
-
-    assert!(
-        error.to_string().contains("over the 20971520-byte limit"),
-        "{error:#}"
-    );
-}
-
-#[test]
-fn the_bounded_read_refuses_a_source_one_byte_over_the_cap() {
-    let error = read_capped(Cursor::new(vec![b'x'; 11]), 10, "stdin").unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "Refusing stdin: it is over the 10-byte limit"
-    );
-}
-
-#[test]
-fn no_body_source_is_refused() {
-    let error = load_body(&args(None, None)).unwrap_err();
-
-    assert!(
-        error.to_string().contains("--body or --body-file"),
-        "{error:#}"
-    );
-}
-
-#[test]
 fn debug_of_the_send_arguments_shows_the_body_length_only() {
     let rendered = format!("{:?}", args(Some("card-4111"), None));
 
@@ -157,13 +79,6 @@ fn debug_of_the_send_arguments_hides_properties_and_the_correlation_id() {
     assert!(!rendered.contains("customer"), "{rendered}");
     assert!(!rendered.contains("zyxwv"), "{rendered}");
     assert!(!rendered.contains("trace-abc"), "{rendered}");
-}
-
-#[test]
-fn the_bounded_read_accepts_a_source_at_the_cap() {
-    let body = read_capped(Cursor::new(vec![b'x'; 10]), 10, "stdin").unwrap();
-
-    assert_eq!(body.len(), 10);
 }
 
 #[test]
@@ -341,42 +256,6 @@ fn the_dry_run_header_counts_clock_placeholders() {
         header.contains("  - Template: yes, 2 placeholders"),
         "{header}"
     );
-}
-
-#[test]
-fn a_template_of_only_now_gets_no_notice() {
-    let template = compile_template(b"{\"at\": \"{{now}}\"}").unwrap();
-
-    assert!(template_notices(&template).is_empty());
-}
-
-#[test]
-fn a_template_body_that_is_not_utf8_names_the_offset() {
-    let error = compile_template(b"ok \xff rest").unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "The --template body is not UTF-8: the byte at offset 3 is not valid"
-    );
-}
-
-#[test]
-fn a_template_with_no_placeholders_gets_a_notice() {
-    let template = compile_template(b"plain").unwrap();
-
-    assert_eq!(
-        template_notices(&template),
-        ["The template has no placeholders; every event is the same."]
-    );
-}
-
-#[test]
-fn an_inert_locale_gets_a_notice_and_a_plain_template_none() {
-    let inert = compile_template(b"{{random.integer locale=pt-br}}").unwrap();
-    let plain = compile_template(b"{{person.city}}").unwrap();
-
-    assert_eq!(template_notices(&inert).len(), 1);
-    assert!(template_notices(&plain).is_empty());
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! connects to, saving `config.json` first when asked.
 
 use crate::models::CLIENT_SECRET_ENV;
-use crate::progress::{Renderer, display};
+use common_capture_cli::render::{Renderer, display};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::ConfigHome;

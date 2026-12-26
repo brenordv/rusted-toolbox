@@ -14,6 +14,13 @@
   logs.
 - With no home folder, locating the workspace fails as before, now also for a home folder that
   is not an absolute path.
+- Internal: the command-line code that eh shares with other capture tools moved to
+  `common-capture-cli`. The behavior of eh does not change. Log lines from the moved code now
+  use the `common_capture_cli::render` and `common_capture_cli::export` targets. A `RUST_LOG`
+  filter on `eh` no longer matches them. The warning for a preview line that eh cannot write now
+  shows the full error chain (`failed to write output: <io error>`), not the io error alone.
+- A build of eh alone now wraps its help text at the width of the terminal, as a build of the
+  whole workspace already did.
 
 ## 1.0.0
 - Initial release, replacing `eh-read` and `eh-export` 1.1.0 with one binary: `eh read`

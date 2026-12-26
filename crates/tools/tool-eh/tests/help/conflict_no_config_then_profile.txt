@@ -1,0 +1,5 @@
+error: the argument '--no-config' cannot be used with '--profile <NAME>'
+
+Usage: eh export --no-config
+
+For more information, try '--help'.
