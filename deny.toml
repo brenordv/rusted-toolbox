@@ -32,6 +32,14 @@ ignore = [
     # dependency of many members, so leaving it means a move to jiff or time
     # across the workspace, planned as its own work.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (informational, no vulnerability); no safe upgrade; replacing it is a separate migration" },
+    # The root Cargo.toml holds serde_json at 1.0.154, the last release hurl
+    # 8.1.0 compiles against; the fixes are in 1.0.156 and 1.0.157. Two of the
+    # three need serde_json's `raw_value` feature, which no crate in the tree
+    # turns on, and the third needs a map with `bool` keys, which no member
+    # serializes or deserializes. Lift all three with the serde_json pin.
+    { id = "RUSTSEC-2026-0649", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs the raw_value feature, which is off" },
+    { id = "RUSTSEC-2026-0650", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs the raw_value feature, which is off" },
+    { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs a map with bool keys, and no member has one" },
 ]
 
 # Every crate comes from crates.io except Rune (the UI framework of the workspace's windowed tools), which is
