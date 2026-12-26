@@ -1,7 +1,7 @@
 [package]
 name = "common-capture-store"
 version = "1.0.0"
-description = "What a capture tool keeps on disk: the data folder, the redb archive of captured records with search and export, and the disk-write modes."
+description = "What a capture tool keeps on disk: the data folder, the redb archive of captured records with search and export, the disk-write modes, and the secrets store."
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
@@ -16,6 +16,7 @@ test-support = []
 # Internal
 common-capture = { workspace = true }
 common-file-utils = { workspace = true }
+common-utils = { workspace = true }
 
 # External
 anyhow = { workspace = true }

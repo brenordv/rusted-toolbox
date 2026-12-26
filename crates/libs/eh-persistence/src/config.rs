@@ -4,12 +4,13 @@
 //! config only says where to find them.
 
 use crate::DEFAULT_DATA_FOLDER;
-use crate::secrets::{CONNECTION_STRING_SECRET, SecretsStore, client_secret_name};
+use crate::secret_names::{CONNECTION_STRING_SECRET, client_secret_name};
 use anyhow::Context;
 use common_azure::auth::{AuthMethod, CredentialKind};
 use common_capture::filters::CaptureFilters;
 use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportFormat};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::SecretsStore;
 use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};

@@ -6,14 +6,15 @@ use chrono::{TimeZone, Utc};
 use common_capture_store::export::{ExportFormat, ExportOptions};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::search::SearchQuery;
+use common_capture_store::secret_store::SecretsStore;
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubIdentity};
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{BodyKind, CapturedMessage, MessageKey};
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     AuthMethodConfig, SensitiveValues, StoredSecret, TargetConfig, ToolConfig, resolve_target,
     save_config,
 };
-use eh_persistence::secrets::SecretsStore;
 use eh_persistence::store::MessageStore;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -119,7 +120,7 @@ async fn no_event_carries_a_message_body_or_a_secret() {
             stored: StoredSecret::LocalDb,
         },
     });
-    let secrets = SecretsStore::open(&paths).unwrap();
+    let secrets = SecretsStore::open(&paths, &EH_TOOL).unwrap();
     save_config(
         root.path(),
         &config,
