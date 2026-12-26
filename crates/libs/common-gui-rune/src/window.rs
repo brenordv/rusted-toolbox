@@ -20,10 +20,15 @@ pub fn report_failure(tool: &str, reason: &str) {
 /// Runs `app`, watched by [`spawn_window_watch`] with `hooks`. Rune reads none of the process's
 /// arguments: the tool's own parser owns the command line.
 ///
-/// A normal quit ends the process inside this call with exit code 0, and nothing after the call
-/// runs. That includes the watch's own quit of an app that keeps running without a window. Only
-/// a process that asked Rune for an orderly exit gets an `Ok`: why the window never showed, when
-/// the watch ended the app for that.
+/// A normal quit ends the process inside this call with exit code 0, drops nothing, and runs
+/// nothing after the call. A process that called [`rune::orderly_exit`] first gets `Ok(None)`
+/// for it instead, once Rune has dropped the app's state.
+///
+/// An app that keeps running without a window is ended by the watch when its window cannot be
+/// created. That quit is always an orderly one: the call returns `Ok` with the reason.
+///
+/// Two things end the process inside this call even in an orderly exit: Quit on macOS, and a GPU
+/// thread that is still stuck after ten seconds. The exit code is 0 then too.
 ///
 /// # Errors
 /// When the event loop cannot start, fails, or loses its display, or when the first window of an
@@ -47,7 +52,8 @@ pub fn run_watched<S: 'static>(
 /// from `on_ready`, which a headless run reaches only with `--realtime` or `--inspect-socket`.
 ///
 /// A headless run returns at its end. The quit of a real window ends the process inside this
-/// call with exit code 0, and nothing after the call runs.
+/// call with exit code 0, and nothing after the call runs, unless the process called
+/// [`rune::orderly_exit`] first.
 ///
 /// # Errors
 /// When Rune refuses a flag, the headless run fails, the event loop cannot start, fails, or
@@ -137,7 +143,8 @@ impl Drop for WindowWatch {
 /// Starts one thread that looks at `handle`'s window four times a second. It applies
 /// `hooks.shown` once when the window is first on screen, applies `hooks.appearance` when the
 /// system appearance is first read and when it changes (read once a second), and, when
-/// [`window_failure`] gives a reason, keeps it for [`WindowWatch::failure`] and quits the app.
+/// [`window_failure`] gives a reason, keeps it for [`WindowWatch::failure`], asks Rune for an
+/// orderly exit, and quits the app, so the app's run returns.
 pub fn spawn_window_watch<S: 'static>(handle: AppHandle<S>, hooks: WatchHooks<S>) -> WindowWatch {
     let failure = Arc::new(Mutex::new(None));
     let stop = Arc::new(AtomicBool::new(false));
@@ -162,6 +169,9 @@ pub fn spawn_window_watch<S: 'static>(handle: AppHandle<S>, hooks: WatchHooks<S>
             let error = if shown { None } else { handle.window_error() };
             if let Some(reason) = window_failure(started.elapsed(), shown, error) {
                 *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason);
+                // Asked for here, not before the run, so that a user's quit never waits for the
+                // app's state to drop. The state of an app that showed no window holds no work.
+                rune::orderly_exit();
                 handle.quit();
                 return;
             }

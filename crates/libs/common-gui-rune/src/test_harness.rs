@@ -4,6 +4,8 @@
 //! Test support only (`cfg(test)` or the dev-only `test-harness` feature): helpers panic on a
 //! failed expectation, which fails the test that called them.
 
+pub mod child;
+
 use rune::clipboard::MemoryClipboard;
 use rune::{Cx, El, ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::Value;
