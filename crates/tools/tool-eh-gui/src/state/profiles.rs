@@ -6,7 +6,6 @@
 
 use super::{AppState, ConnectionState, Effect, Outcome, SaveStatus};
 use crate::form::{ConnectForm, SecretKind};
-use crate::read::rows::display_line;
 use common_capture::filters::CaptureFilters;
 use common_capture_store::config_file::{ConfigLoad, ExportSettings};
 use common_capture_store::export::DiskWriteMode;
@@ -16,6 +15,7 @@ use common_gui_capture::profiles::{
     HomeChange, LoadOutcome, PickOutcome, ProfileSwitch, SecretLabel, log_label,
 };
 use common_gui_capture::views::profiles::PickerWords;
+use common_utils::string_utils::display_line;
 use eh_persistence::config::{StorageConfig, ToolConfig};
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};

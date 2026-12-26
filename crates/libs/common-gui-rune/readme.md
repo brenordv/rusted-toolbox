@@ -38,6 +38,8 @@ Modules:
 - `panes`: `fit` (the widths that the side panes show beside a content area) and `hold_shown`.
 - `metrics`: the words of a stat tile (`count`, `rate`, `last_message`, `elapsed`,
   `short_duration`).
+- `text`: `breakable`, which puts a zero-width space between graphemes. A tooltip can then wrap a
+  long path or topic.
 - `toast`: the toast card, its size, and the height of a stack.
 - `notices`: the toast stack and the error details sheet of a workspace window.
 - `icons`: the Lucide icons of a workspace window, and `lucide` for a new one.
@@ -103,7 +105,7 @@ rules. `parts` holds these groups for it:
 | Toolbar | `pill_face`, `status_dot`, `warning_count`, `small_icon`, `toolbar_reason` |
 | Sheets and popovers | `sheet`, `footer_status`, `popover_body`, `form_popover`, `labeled_switch` |
 | Floating overlays | `floating_pill`, `floating_bar` |
-| Dense list | `column_header`, `list_cell`, `list_row` |
+| Dense list | `column_header`, `list_cell`, `list_row`, and the pieces of a cell: `column_label`, `list_text`, `list_icon`, `list_frame` |
 | Inspector and editor | `metadata_card`, `body_text`, `warning_badge`, `body_editor`, `sample_block` |
 
 `body_editor` takes its key and its label from the caller. The label is the accessible name of
@@ -144,7 +146,8 @@ The `test-harness` feature adds two modules for tests:
   (`runtime_at(state, view, size)`, `runtime_with_keys`, `settle`, `deliver`, `press`,
   `press_key`, `command`, `type_into`, `element`, `rect`, `bottom`, `has_key`, `has_text`,
   `text_visible`, `focused_key`, `focus_is_inside`, `label_of`, `is_disabled`, `a11y_nodes`,
-  `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`).
+  `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`,
+  `tooltip_over`).
 - `contrast`: WCAG ratio helpers and the `Contract` collector for a contrast-contract test.
 
 A consumer lists the crate again under `[dev-dependencies]` with the feature on, so a plain

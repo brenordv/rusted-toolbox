@@ -9,13 +9,15 @@ use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
 use crate::form::{AuthChoice, CredentialChoice};
-use crate::read::inspector::{InspectorInput, export_file_name};
-use crate::read::rows::RowSource;
+use crate::read::InspectorInput;
 use crate::send::SendInput;
 use crate::send::compose::PacingChoice;
 use crate::state::{Input, ListSection};
-use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEARCH_KEY, SEND_BUTTON_KEY, SWITCH_KEY};
+use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEND_BUTTON_KEY, SWITCH_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::inspector::export_file_name;
+use common_gui_capture::list::RowSource;
+use common_gui_capture::views::search::SEARCH_KEY;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_core::engine::EngineCommand;
 use eh_core::producer::{SendEnd, SendSummary};
@@ -54,7 +56,7 @@ fn a_quick_search_narrows_the_list_and_down_moves_to_the_next_match() {
     harness.press("p0-s41");
     harness.key(Key::Down);
 
-    assert_eq!(RowSource::count(&harness.state().read), CAPTURED / 2);
+    assert_eq!(RowSource::count(&harness.state().read.list), CAPTURED / 2);
     let selected = harness.state().read.inspector.selected.as_ref();
     assert_eq!(selected.map(|s| s.key_str.as_str()), Some("p0-s43"));
     assert!(harness.has_key("inspector"));
@@ -75,7 +77,13 @@ fn exporting_the_selected_message_opens_a_save_dialog_named_for_it() {
     let Some((kind, options)) = h.rt.file_dialog() else {
         panic!("no dialog opened");
     };
-    let selected = h.state().read.inspector.selected.as_ref().map(|s| &s.key);
+    let selected = h
+        .state()
+        .read
+        .inspector
+        .selected
+        .as_ref()
+        .map(|s| &s.key_str);
     let expected = selected.map(|key| export_file_name(key, h.state().read.inspector.format));
     assert_eq!(kind, FileDialogKind::Save);
     assert_eq!(options.file_name, expected);
@@ -107,6 +115,7 @@ fn a_chosen_file_exports_the_message_once_and_the_button_confirms() {
         InspectorInput::ExportDone {
             owner,
             key,
+            key_str: String::new(),
             result: Ok(()),
             now,
         },

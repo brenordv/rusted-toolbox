@@ -10,11 +10,8 @@ use crate::archive::ArchiveInput;
 use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
-use crate::read::ReadInput;
-use crate::read::inspector::InspectorInput;
-use crate::read::rows::ROW_CAP;
-use crate::read::search::RebuildRequest;
 use crate::read::test_support::captured;
+use crate::read::{InspectorInput, ReadInput, RebuildRequest};
 use crate::send::SendInput;
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, ListSection, PICKER_WORDS, Section};
@@ -23,6 +20,7 @@ use common_capture_store::export::ExportOutcome;
 use common_capture_store::search::SearchCursor;
 use common_capture_store::workspace::{ConfigHome, ProfileEntry};
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::profiles::{NO_WORKSPACE, home_label};
 use common_gui_rune::notices::MAX_TOASTS;
 use common_gui_rune::tokens::WORKSPACE_SIZE;
@@ -518,6 +516,7 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
                         result: Ok(()),
                         now,
                     },
@@ -649,6 +648,7 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
                         result: Ok(()),
                         now,
                     },
@@ -849,7 +849,7 @@ impl Sequence {
         let s = self.h.state();
         let at = format!("seed={} step={}", self.seed, self.step);
         assert!(
-            s.read.rows.displayed().len() <= ROW_CAP,
+            s.read.list.rows().displayed().len() <= ROW_CAP,
             "{at}: the list passed its cap"
         );
         let selected = match s.section {

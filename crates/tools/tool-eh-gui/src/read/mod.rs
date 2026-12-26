@@ -1,98 +1,41 @@
-//! The Read section's model: the rows a session captured, the quick search over them, the
-//! selected message, the capture rules, and the live statistics. Plain Rust, no window: the app
-//! state forwards Read inputs here and runs the effects that come back.
-
-pub mod export_flow;
-pub mod inspector;
-pub(crate) mod list_flow;
-pub mod rows;
-pub mod rules;
-pub mod search;
-
-pub use inspector::ExportOneRequest;
+//! The Read section's model: the live list a session fills with its quick search, the live
+//! statistics, the selected message, the capture rules, and the session log. Plain Rust, no
+//! window: the app state forwards Read inputs here and runs the effects that come back.
 
 use crate::bridge::EngineSession;
 use crate::state::{ConnectionState, ListSection};
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use common_capture::filters::CaptureFilters;
-use common_capture::stats::StatsSnapshot;
 use common_capture_store::export::ExportFormat;
 use common_capture_store::paths::DataPaths;
+use common_gui_capture::inspector::{self, InspectorContext, InspectorState};
+use common_gui_capture::list::{ListOutcome, LiveList, Selected, Step};
+use common_gui_capture::live::LiveStats;
+use common_gui_capture::rules::{RulesForm, RulesSpec, rule_count};
+use common_gui_capture::search::{self, Rebuilt};
 use common_gui_capture::session_log::SessionLog;
 use common_gui_rune::notices::ToastKind;
 use eh_core::models::{CapturedMessage, MessageKey};
-use export_flow::InspectorContext;
-use inspector::{InspectorInput, InspectorState};
-use rows::{RowBuffer, RowSource, RowSummary};
-use rules::RulesForm;
-use rune::TextEdit;
-use search::{RebuildRequest, Rebuilt, SearchState};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tracing::{debug, info, warn};
+use tracing::debug;
 
-/// A connected hub with no message for this long is quiet.
-pub const QUIET_AFTER: TimeDelta = TimeDelta::seconds(30);
-/// No delivery for this many feedback intervals means the engine's feed stopped.
-const STALE_INTERVALS: u32 = 3;
+/// An inspector input over eh's message key.
+pub type InspectorInput = inspector::InspectorInput<MessageKey>;
+/// A single-message export of eh's messages, answered to one of the list sections.
+pub type ExportOneRequest = inspector::ExportOneRequest<CapturedMessage, ListSection>;
+/// A quick-search rebuild over eh's messages.
+pub type RebuildRequest = search::RebuildRequest<CapturedMessage>;
+
+/// Both rules forms offer a time condition: the capture rules and the archive search.
+pub const RULES_SPEC: RulesSpec = RulesSpec { time: true };
 /// The toast for a file picked after the session that showed its message ended.
 const DROPPED_ANSWER: &str = "The session ended before the export started; nothing was written";
-
-/// The selected message.
-#[derive(Clone, Debug)]
-pub struct Selected {
-    pub key: MessageKey,
-    pub key_str: String,
-    pub message: Arc<CapturedMessage>,
-}
-
-/// Where the list's viewport sits relative to its end, and what arrived out of view.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TailState {
-    /// Rows below the viewport's last visible row; 0 at the bottom.
-    pub rows_from_bottom: usize,
-    /// Rows that arrived while not at the bottom.
-    pub unseen: u64,
-    /// `unseen` as of the last tick, for the pill.
-    pub shown_unseen: u64,
-}
-
-impl TailState {
-    /// Whether the new-messages pill shows.
-    pub fn pill_shows(&self) -> bool {
-        self.shown_unseen > 0 && self.rows_from_bottom >= 2
-    }
-
-    fn reset_unseen(&mut self) {
-        self.unseen = 0;
-        self.shown_unseen = 0;
-    }
-}
 
 /// What a session-log line reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogKind {
     Error,
     PartitionEnded,
-}
-
-/// The statistics the strip shows, as of the last tick.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ShownStats {
-    pub stats: StatsSnapshot,
-    pub at: DateTime<Utc>,
-    /// Connected and no message for [`QUIET_AFTER`].
-    pub quiet: bool,
-}
-
-/// A list key move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Up,
-    Down,
-    First,
-    Last,
 }
 
 /// Something that happened in the Read section.
@@ -140,39 +83,41 @@ impl ReadOutcome {
     }
 }
 
+impl From<ListOutcome<CapturedMessage>> for ReadOutcome {
+    fn from(out: ListOutcome<CapturedMessage>) -> Self {
+        Self {
+            effects: out
+                .rebuilds
+                .into_iter()
+                .map(ReadEffect::RebuildSearch)
+                .collect(),
+            changed: out.changed,
+            rows_landed: out.rows_landed,
+            toasts: out.toasts,
+        }
+    }
+}
+
 /// The Read section's state.
 pub struct ReadState {
     pub rules: RulesForm,
     pub rules_applied: CaptureFilters,
-    pub stats: Option<StatsSnapshot>,
-    pub shown: Option<ShownStats>,
-    pub last_delivery_at: Option<DateTime<Utc>>,
-    pub feed_stale: bool,
-    pub feedback_interval: Duration,
-    pub rows: RowBuffer,
-    pub search: SearchState,
-    pub search_edit: TextEdit,
-    pub search_regex: bool,
-    pub search_error: Option<String>,
-    /// Shared with rebuilds in flight; never reset, so a result from an earlier search or
-    /// session can never match the current generation.
-    pub generation: Arc<AtomicU64>,
-    pub tail: TailState,
+    pub list: LiveList<CapturedMessage>,
+    pub live: LiveStats,
     /// The session's partition errors and ends, each line's source the partition it is about.
     pub log: SessionLog<LogKind>,
-    pub inspector: InspectorState,
+    pub inspector: InspectorState<CapturedMessage>,
     /// Whether the Received tile's per-partition popover shows.
     pub partitions_open: bool,
     /// The session these rows belong to.
     session: Option<u64>,
-    eviction_noted: bool,
 }
 
 impl std::fmt::Debug for ReadState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReadState")
             .field("session", &self.session)
-            .field("rows", &self.rows.displayed().len())
+            .field("rows", &self.list.rows().displayed().len())
             .finish_non_exhaustive()
     }
 }
@@ -180,25 +125,14 @@ impl std::fmt::Debug for ReadState {
 impl Default for ReadState {
     fn default() -> Self {
         Self {
-            rules: RulesForm::default(),
+            rules: RulesForm::new(RULES_SPEC),
             rules_applied: CaptureFilters::default(),
-            stats: None,
-            shown: None,
-            last_delivery_at: None,
-            feed_stale: false,
-            feedback_interval: Duration::from_secs(1),
-            rows: RowBuffer::default(),
-            search: SearchState::Off,
-            search_edit: TextEdit::new(""),
-            search_regex: false,
-            search_error: None,
-            generation: Arc::new(AtomicU64::new(0)),
-            tail: TailState::default(),
+            list: LiveList::new(),
+            live: LiveStats::new(Duration::from_secs(1)),
             log: SessionLog::default(),
             inspector: InspectorState::default(),
             partitions_open: false,
             session: None,
-            eviction_noted: false,
         }
     }
 }
@@ -207,7 +141,7 @@ impl ReadState {
     /// Takes a recalled config's capture rules and the inspector's export picks (`format`, with
     /// or without metadata); the session log, its ids, and everything else stay.
     pub fn reseed(&mut self, filters: &CaptureFilters, format: ExportFormat, metadata: bool) {
-        self.rules = RulesForm::from_filters(filters);
+        self.rules = RulesForm::from_filters(RULES_SPEC, filters);
         self.rules_applied = filters.clone();
         self.inspector.format = format;
         self.inspector.metadata = metadata;
@@ -217,42 +151,19 @@ impl ReadState {
     /// export still writing, the search generation (moved on, so no earlier result lands), and
     /// the next log id.
     pub fn start_session(&mut self, session: u64, feedback_interval: Duration) {
-        let previous = std::mem::take(self);
-        previous.generation.fetch_add(1, Ordering::AcqRel);
-        let mut inspector = previous.inspector;
-        inspector.reset();
-        let mut log = previous.log;
-        log.clear();
-        *self = Self {
-            rules: previous.rules,
-            rules_applied: previous.rules_applied,
-            feedback_interval,
-            generation: previous.generation,
-            log,
-            inspector,
-            session: Some(session),
-            ..Self::default()
-        };
+        self.list.restart();
+        self.live = LiveStats::new(feedback_interval);
+        self.inspector.reset();
+        self.log.clear();
+        self.partitions_open = false;
+        self.session = Some(session);
     }
 
     /// Drops what only a running session shows; the session log stays for the Failed state.
     pub fn end_session(&mut self) {
-        info!(
-            session = ?self.session,
-            rows_evicted = self.rows.dropped,
-            "the read list closed with the session"
-        );
-        self.rows = RowBuffer::default();
-        self.search_edit = TextEdit::new("");
-        self.search_regex = false;
-        self.search_error = None;
-        self.clear_search();
+        self.list.end(self.session);
+        self.live = LiveStats::new(self.live.feedback_interval);
         self.inspector.reset();
-        self.tail = TailState::default();
-        self.stats = None;
-        self.shown = None;
-        self.last_delivery_at = None;
-        self.feed_stale = false;
         self.partitions_open = false;
     }
 
@@ -261,89 +172,18 @@ impl ReadState {
         self.inspector.export.is_running()
     }
 
-    /// Records a delivery's arrival and statistics.
-    pub fn delivered(&mut self, at: DateTime<Utc>, stats: Option<StatsSnapshot>) {
-        self.last_delivery_at = Some(at);
-        if let Some(stats) = stats {
-            self.stats = Some(stats);
-        }
-    }
-
     /// A captured message: it waits for the next flush.
     pub fn message(&mut self, message: CapturedMessage) {
-        let pushed = self.rows.push(Arc::new(message));
-        if pushed.evicted_displayed > 0 {
-            self.search.prune(self.rows.base_index());
-        }
-        if let Some(trigger) = pushed.trigger
-            && !self.eviction_noted
-        {
-            self.eviction_noted = true;
-            info!(
-                session = ?self.session,
-                trigger = trigger.as_str(),
-                row_cap = rows::ROW_CAP,
-                bytes_cap_mib = rows::ROW_BODY_BYTES_CAP / (1024 * 1024),
-                "the read list is full; older rows now leave it"
-            );
-        }
+        self.list.push(message, self.session);
     }
 
     /// The once-a-second refresh: numbers, staleness, the pill count, and feedback expiry.
     /// Returns whether anything shown changed.
     pub fn tick(&mut self, now: DateTime<Utc>, connected: bool) -> bool {
-        let mut changed = self.inspector.tick(now);
-        if self.tail.shown_unseen != self.tail.unseen {
-            self.tail.shown_unseen = self.tail.unseen;
-            changed = true;
-        }
-        if !connected {
-            return changed;
-        }
-        if let Some(stats) = &self.stats {
-            let since = stats.last_message_at.unwrap_or(stats.started_at);
-            let shown = ShownStats {
-                stats: stats.clone(),
-                at: now,
-                quiet: now - since > QUIET_AFTER,
-            };
-            if self.shown.as_ref().is_some_and(|s| s.quiet) != shown.quiet {
-                debug!(session = ?self.session, quiet = shown.quiet, "the hub's quiet state changed");
-            }
-            changed |= self.shown.as_ref() != Some(&shown);
-            self.shown = Some(shown);
-        }
-        changed | self.check_feed(now)
-    }
-
-    /// The 3 x feedback-interval rule, logged on each transition.
-    fn check_feed(&mut self, now: DateTime<Utc>) -> bool {
-        let Some(last) = self.last_delivery_at else {
-            return false;
-        };
-        let limit =
-            TimeDelta::from_std(self.feedback_interval * STALE_INTERVALS).unwrap_or(TimeDelta::MAX);
-        let silent = now - last;
-        let stale = silent > limit;
-        if stale == self.feed_stale {
-            return false;
-        }
-        self.feed_stale = stale;
-        if stale {
-            warn!(
-                session = ?self.session,
-                silent_s = silent.num_seconds(),
-                feedback_interval_s = self.feedback_interval.as_secs(),
-                "no engine updates for 3x the feedback interval"
-            );
-        } else {
-            info!(
-                session = ?self.session,
-                stale_ms = silent.num_milliseconds(),
-                "engine updates resumed"
-            );
-        }
-        true
+        let feedback = self.inspector.tick(now);
+        let pill = self.list.tick();
+        let live = self.live.tick(now, connected, self.session);
+        feedback || pill || live
     }
 
     /// Applies `input`. `connection` decides where rules go and which session an export
@@ -355,13 +195,18 @@ impl ReadState {
         paths: DataPaths,
     ) -> ReadOutcome {
         match input {
-            ReadInput::ListFlush => self.flush(),
-            ReadInput::SearchEdited => self.search_edited(),
-            ReadInput::SearchCleared => self.search_cleared(),
-            ReadInput::SearchRebuilt(rebuilt) => self.rebuilt(rebuilt),
-            ReadInput::Select(key_str) => self.select(&key_str),
-            ReadInput::Move(step) => self.step(step),
-            ReadInput::ClearSelection => self.clear_selection(),
+            ReadInput::ListFlush => self.list.flush().into(),
+            ReadInput::SearchEdited => self.list.search_edited().into(),
+            ReadInput::SearchCleared => self.list.search_cleared().into(),
+            ReadInput::SearchRebuilt(rebuilt) => self.list.rebuilt(rebuilt).into(),
+            ReadInput::Select(key_str) => self.select(self.list.selection(&key_str)),
+            ReadInput::Move(step) => {
+                self.select(self.list.step(step, self.inspector.selected.as_ref()))
+            }
+            ReadInput::ClearSelection => {
+                self.inspector.clear_selection();
+                ReadOutcome::changed()
+            }
             ReadInput::Inspector(input) => {
                 let cx = InspectorContext {
                     section: ListSection::Read,
@@ -384,10 +229,21 @@ impl ReadState {
             ReadInput::ClearRules => {
                 let out = self.apply_rules(CaptureFilters::default(), connection);
                 if out.changed {
-                    self.rules = RulesForm::default();
+                    self.rules = RulesForm::new(RULES_SPEC);
                 }
                 out
             }
+        }
+    }
+
+    /// Opens `selection` in the inspector; without one, nothing changes.
+    fn select(&mut self, selection: Option<Selected<CapturedMessage>>) -> ReadOutcome {
+        match selection {
+            Some(selected) => {
+                self.inspector.select(selected);
+                ReadOutcome::changed()
+            }
+            None => ReadOutcome::default(),
         }
     }
 
@@ -396,7 +252,7 @@ impl ReadState {
         filters: CaptureFilters,
         connection: &ConnectionState,
     ) -> ReadOutcome {
-        let rules = rules::rule_count(&filters);
+        let rules = rule_count(&filters);
         match connection {
             ConnectionState::Connected { session, .. }
             | ConnectionState::Connecting {
@@ -425,20 +281,6 @@ impl ReadState {
                 ReadOutcome::default()
             }
         }
-    }
-}
-
-impl RowSource for ReadState {
-    fn count(&self) -> usize {
-        self.list_len()
-    }
-
-    fn row(&self, position: usize) -> Option<&RowSummary> {
-        self.list_row(position)
-    }
-
-    fn epoch(&self) -> u64 {
-        self.rows.epoch
     }
 }
 

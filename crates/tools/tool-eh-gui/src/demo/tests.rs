@@ -211,7 +211,7 @@ fn seeding_fills_the_demo_archive_past_the_export_cap() {
     let page = store
         .search(&common_capture_store::search::SearchQuery::default())
         .unwrap();
-    assert!(page.items.len() > crate::read::rows::ROW_CAP);
+    assert!(page.items.len() > common_gui_capture::list::ROW_CAP);
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     let toasts_open = seeded(Scenario::ToastStackOpen, root.path(), &rt);
     let partitions = seeded(Scenario::SeededPartitions, root.path(), &rt);
 
-    let shown = partitions.read.shown.as_ref().unwrap();
+    let shown = partitions.read.live.shown.as_ref().unwrap();
     assert_eq!(shown.stats.per_source.len(), 32);
     assert!(
         shown
@@ -390,7 +390,7 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     assert!(connect.sheet.is_some() && connect.show_issues);
     assert!(matches!(empty.connection, ConnectionState::Disconnected));
     assert!(matches!(read.connection, ConnectionState::Connected { .. }));
-    assert_eq!(read.read.rows.displayed().len(), 5_000);
+    assert_eq!(read.read.list.rows().displayed().len(), 5_000);
     assert!(
         read.read
             .inspector
@@ -401,9 +401,9 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
             .body
             .starts_with('{')
     );
-    assert!(read.read.shown.is_some());
-    assert!(search.read.list_len() > 0 && search.read.list_len() < 5_000);
-    assert_eq!(search.read.search.rebuilding(), None);
+    assert!(read.read.live.shown.is_some());
+    assert!(!search.read.list.is_empty() && search.read.list.len() < 5_000);
+    assert_eq!(search.read.list.search().rebuilding(), None);
     for state in [
         failed,
         connect,

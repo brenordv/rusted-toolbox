@@ -4,13 +4,13 @@
 use super::Scenario;
 use super::hub::{self, PARTITIONS};
 use crate::bridge::{EngineSession, UiDelivery};
-use crate::read::search::Rebuilt;
 use crate::read::{ReadEffect, ReadInput};
 use crate::state::{AppState, Effect, Input};
 use crate::tasks::StoreSlot;
 use anyhow::Context;
 use chrono::{TimeDelta, Utc};
 use common_capture::stats::StatsSnapshot;
+use common_gui_capture::search::Rebuilt;
 use eh_core::engine::{EngineEvent, MessageSink};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,6 +20,9 @@ use tracing::debug;
 
 /// The rows a seeded Read state holds.
 const SEEDED_ROWS: usize = 5_000;
+/// The oldest seeded row's sequence number: the inspector title it gives is wider than the
+/// narrowest inspector.
+const LONGEST_SEQUENCE: i64 = i64::MAX;
 /// The messages `seeded-export`'s archive holds: past the Export list's cap.
 const SEEDED_ARCHIVE: usize = 6_000;
 /// Stores in flight at a time while seeding, so the archive's writer commits them in groups.
@@ -43,7 +46,8 @@ pub fn read(state: &mut AppState, rt: &Handle, search: bool) {
     }
     if let Some(json) = state
         .read
-        .rows
+        .list
+        .rows()
         .displayed()
         .iter()
         .rev()
@@ -104,7 +108,10 @@ fn connect_and_fill(
         attempt,
         result: Ok(EngineSession::idle(attempt, rt)),
     });
-    let messages = hub::generated(Scenario::SeededRead, SEEDED_ROWS);
+    let mut messages = hub::generated(Scenario::SeededRead, SEEDED_ROWS);
+    if let Some(oldest) = messages.first_mut() {
+        oldest.key.sequence_number = LONGEST_SEQUENCE;
+    }
     let mut events = vec![EngineEvent::Started { partitions }];
     events.extend(
         messages
@@ -125,8 +132,8 @@ fn connect_and_fill(
 
 /// Runs the seeded search's rebuild on the spot (a seeded state runs no services).
 fn filter(state: &mut AppState) {
-    state.read.search_edit = rune::TextEdit::new(SEEDED_SEARCH);
-    state.read.search_regex = true;
+    state.read.list.search_edit = rune::TextEdit::new(SEEDED_SEARCH);
+    state.read.list.search_regex = true;
     let out = state.apply(Input::Read(ReadInput::SearchEdited));
     for effect in out.effects {
         if let Effect::Read(ReadEffect::RebuildSearch(request)) = effect {

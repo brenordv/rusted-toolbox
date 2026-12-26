@@ -1,4 +1,4 @@
-//! The Export section: the archive search's results in the shared list, their footer, and the
+//! The Export section: the archive search's results in a message list, their footer, and the
 //! floating bar that exports every match.
 
 mod bar;
@@ -6,11 +6,13 @@ pub mod sidebar;
 
 pub use bar::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY};
 
-use super::{details, message_list};
+use super::details;
+use super::message_list::EXPORT_LIST;
 use crate::app::dispatch;
 use crate::archive::ArchiveInput;
 use crate::archive::results::{More, Results};
 use crate::state::{AppState, Input, ListSection, error_preview};
+use common_gui_capture::views::list::message_list;
 use common_gui_rune::notices::details_button;
 use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
 use common_gui_rune::{icons, parts};
@@ -118,11 +120,12 @@ fn results(s: &AppState, k: &Kit, dark: bool, rows: usize, more: &More) -> El {
         .min_h(0.0)
         .child(toolbar)
         .child(parts::hairline(k))
-        .child(message_list::list(
+        .child(message_list(
             s,
             k,
             dark,
             ListSection::Export,
+            &EXPORT_LIST,
             footer(k, rows, more),
         ))
 }

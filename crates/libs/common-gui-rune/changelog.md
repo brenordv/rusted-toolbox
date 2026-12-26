@@ -15,7 +15,14 @@
 - The Lucide icons and their license are in `assets/icons`.
 - `DESIGN.md` has the new section 14, "The workspace window". Section 13 keeps only the
   differences of `eh-gui`.
-- New dependency: `chrono`.
+- New module `text` with `breakable`, moved from seal-gui with its test. It lets a long path or
+  topic wrap in a tooltip.
+- `tokens`: `COLUMN_TIME` and `COLUMN_ICON` for the columns of a message list, and
+  `TOOLTIP_MAX_CHARS` for the tooltip of a cut value.
+- `parts`: `column_label`, `list_text`, `list_icon`, and `list_frame`, the pieces of a list cell
+  that the caller sizes itself.
+- `test_harness::tooltip_over`: `tooltip_of` for an element that has no key.
+- New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,
   and the app's `shown` hook run from `on_ready` (which a headless run reaches with

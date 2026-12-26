@@ -1,38 +1,38 @@
-//! The Read list's rows: messages that arrived since the last flush, the rows on screen, and
-//! the caps that bound both.
+//! A live list's rows: records that arrived since the last flush, the rows on screen, and the
+//! caps that bound both.
 
-pub use common_utils::string_utils::display_line;
-use eh_core::models::{CapturedMessage, MessageKey};
+use super::ListRecord;
+use common_utils::string_utils::display_line;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// The most rows held, arrived and displayed together.
 pub const ROW_CAP: usize = 5_000;
-/// The most body bytes held, arrived and displayed together. At Event Hubs' 1 MB message limit,
-/// [`ROW_CAP`] rows alone could hold 5 GB; this keeps the list's memory bounded whatever the
-/// payloads.
+/// The most body bytes held, arrived and displayed together. At a large payload limit,
+/// [`ROW_CAP`] rows alone could hold many gigabytes; this keeps the list's memory bounded
+/// whatever the payloads.
 pub const ROW_BODY_BYTES_CAP: usize = 256 * 1024 * 1024;
 /// How much of a body the list's preview column shows.
 pub const PREVIEW_CHARS: usize = 160;
 
-/// One message in the list.
+/// One record in a list.
 #[derive(Clone, Debug)]
-pub struct RowSummary {
+pub struct RowSummary<R> {
     /// Stable for the session: rows keep their index while older rows leave.
     pub index: u64,
-    /// The row's key in the list, from its message key.
+    /// The row's key in the list, from its record.
     pub key_str: String,
-    pub message: Arc<CapturedMessage>,
+    pub message: Arc<R>,
     /// The start of the body on one line, safe to display.
     pub preview: String,
 }
 
-impl RowSummary {
-    pub(crate) fn new(index: u64, message: Arc<CapturedMessage>) -> Self {
+impl<R: ListRecord> RowSummary<R> {
+    pub fn new(index: u64, message: Arc<R>) -> Self {
         Self {
             index,
-            key_str: key_string(&message.key),
-            preview: display_line(message.body.chars().take(PREVIEW_CHARS)),
+            key_str: message.row_key(),
+            preview: display_line(message.body().chars().take(PREVIEW_CHARS)),
             message,
         }
     }
@@ -40,39 +40,13 @@ impl RowSummary {
 
 /// What a message list shows: its rows by position, and a number that changes whenever the
 /// sequence of row keys changes at an unchanged count.
-pub trait RowSource {
+pub trait RowSource<R> {
     fn count(&self) -> usize;
-    fn row(&self, position: usize) -> Option<&RowSummary>;
+    fn row(&self, position: usize) -> Option<&RowSummary<R>>;
     fn epoch(&self) -> u64;
 }
 
-/// The list key of a message: `p{partition}-s{sequence}`. The only message identifier logs use.
-pub fn key_string(key: &MessageKey) -> String {
-    format!("p{}-s{}", key.partition_id, key.sequence_number)
-}
-
-/// `text` with its first letter capitalized, for a parser message shown on its own.
-pub fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-/// The longest start of `text` that is at most `max` bytes and ends on a character boundary.
-pub fn cut_at_char_boundary(text: &str, max: usize) -> &str {
-    if text.len() <= max {
-        return text;
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
-
-/// What adding a message did to the rows on screen.
+/// What adding a record did to the rows on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pushed {
     /// Displayed rows that left to make room.
@@ -101,29 +75,41 @@ impl EvictTrigger {
 
 /// Rows that arrived since the last flush, then the rows on screen, oldest first. Indices run
 /// contiguously from `base_index` through the displayed rows and on through the arrived ones.
+///
+/// There is no `Default`, so no code can swap an empty buffer in for a list's rows without
+/// going through [`LiveList::restart`](super::LiveList::restart):
+///
+/// ```compile_fail,E0277
+/// use common_gui_capture::list::{ListRecord, RowBuffer};
+///
+/// fn empty<R: ListRecord>() -> RowBuffer<R> {
+///     Default::default()
+/// }
+/// ```
 #[derive(Debug)]
-pub struct RowBuffer {
-    incoming: VecDeque<RowSummary>,
-    rows: VecDeque<RowSummary>,
+pub struct RowBuffer<R> {
+    incoming: VecDeque<RowSummary<R>>,
+    rows: VecDeque<RowSummary<R>>,
     /// The index of the oldest row held.
     base_index: u64,
     next_index: u64,
     body_bytes: usize,
     row_cap: usize,
     bytes_cap: usize,
-    /// Rows evicted this session.
-    pub dropped: u64,
-    /// Changes whenever the displayed key sequence changes at an unchanged count.
-    pub epoch: u64,
+    pub(super) dropped: u64,
+    pub(super) epoch: u64,
 }
 
-impl Default for RowBuffer {
-    fn default() -> Self {
+#[expect(
+    clippy::new_without_default,
+    reason = "an empty buffer is made on purpose, by a list that starts over"
+)]
+impl<R: ListRecord> RowBuffer<R> {
+    /// An empty buffer holding at most [`ROW_CAP`] rows and [`ROW_BODY_BYTES_CAP`] body bytes.
+    pub fn new() -> Self {
         Self::with_caps(ROW_CAP, ROW_BODY_BYTES_CAP)
     }
-}
 
-impl RowBuffer {
     /// An empty buffer holding at most `row_cap` rows and `bytes_cap` body bytes.
     pub(crate) fn with_caps(row_cap: usize, bytes_cap: usize) -> Self {
         Self {
@@ -141,8 +127,8 @@ impl RowBuffer {
 
     /// Adds `message` as an arrived row, evicting the oldest rows first while a cap would be
     /// passed.
-    pub fn push(&mut self, message: Arc<CapturedMessage>) -> Pushed {
-        let bytes = message.body.len();
+    pub fn push(&mut self, message: Arc<R>) -> Pushed {
+        let bytes = message.body().len();
         let mut pushed = Pushed::default();
         loop {
             let held = self.rows.len() + self.incoming.len();
@@ -182,7 +168,7 @@ impl RowBuffer {
             },
         };
         self.base_index = row.index + 1;
-        self.body_bytes -= row.message.body.len();
+        self.body_bytes -= row.message.body().len();
         self.dropped += 1;
         displayed
     }
@@ -195,18 +181,18 @@ impl RowBuffer {
     }
 
     /// The rows on screen, oldest first.
-    pub fn displayed(&self) -> &VecDeque<RowSummary> {
+    pub fn displayed(&self) -> &VecDeque<RowSummary<R>> {
         &self.rows
     }
 
     /// The displayed row with global index `index`.
-    pub fn by_index(&self, index: u64) -> Option<&RowSummary> {
+    pub fn by_index(&self, index: u64) -> Option<&RowSummary<R>> {
         let offset = usize::try_from(index.checked_sub(self.base_index)?).ok()?;
         self.rows.get(offset)
     }
 
     /// The displayed row keyed `key_str`.
-    pub fn by_key(&self, key_str: &str) -> Option<&RowSummary> {
+    pub fn by_key(&self, key_str: &str) -> Option<&RowSummary<R>> {
         self.rows.iter().find(|row| row.key_str == key_str)
     }
 
@@ -226,6 +212,16 @@ impl RowBuffer {
 
     pub fn body_bytes(&self) -> usize {
         self.body_bytes
+    }
+
+    /// Rows evicted this session.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// Changes whenever the displayed key sequence changes at an unchanged count.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 }
 

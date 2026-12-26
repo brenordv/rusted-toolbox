@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Internal: `breakable` now comes from common-gui-rune.
+
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
   public key `age1pq1...`), and only those keys are accepted. An identity file or a saved

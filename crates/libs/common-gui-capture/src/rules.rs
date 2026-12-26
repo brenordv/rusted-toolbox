@@ -1,12 +1,12 @@
-//! The capture-rules form: a draft of time and text filters that becomes the engine's
-//! `CaptureFilters` when applied.
+//! A rules form: a draft of time and text conditions that becomes [`CaptureFilters`] when
+//! applied, for a session's capture rules or an archive search.
 
-use crate::read::rows::sentence;
-use crate::read::search::MAX_PATTERN_CHARS;
+use crate::search::MAX_PATTERN_CHARS;
 use chrono::{DateTime, SecondsFormat, Utc};
 use common_capture::filters::{
     CaptureFilters, TextFilter, TimeFilter, TimeWindow, parse_time, parse_time_with_granularity,
 };
+use common_utils::string_utils::sentence;
 use rune::TextEdit;
 use std::cell::RefCell;
 
@@ -76,6 +76,12 @@ impl TextMode {
     }
 }
 
+/// Which parts a rules form shows and parses; the text condition is always one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RulesSpec {
+    pub time: bool,
+}
+
 /// What is wrong with each field of a draft.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RulesIssues {
@@ -96,7 +102,7 @@ struct DraftKey {
     text: String,
 }
 
-/// The sidebar's draft rules.
+/// A sidebar's draft rules.
 pub struct RulesForm {
     pub time_mode: TimeMode,
     pub time_start: TextEdit,
@@ -106,6 +112,7 @@ pub struct RulesForm {
     /// Whether each mode picker's list is open.
     pub time_open: bool,
     pub text_open: bool,
+    spec: RulesSpec,
     parsed: RefCell<Option<(DraftKey, Parsed)>>,
 }
 
@@ -118,8 +125,9 @@ impl std::fmt::Debug for RulesForm {
     }
 }
 
-impl Default for RulesForm {
-    fn default() -> Self {
+impl RulesForm {
+    /// An empty draft with the parts `spec` names.
+    pub fn new(spec: RulesSpec) -> Self {
         Self {
             time_mode: TimeMode::None,
             time_start: TextEdit::new(""),
@@ -128,16 +136,16 @@ impl Default for RulesForm {
             text: TextEdit::new(""),
             time_open: false,
             text_open: false,
+            spec,
             parsed: RefCell::new(None),
         }
     }
-}
 
-impl RulesForm {
-    /// The draft showing `filters`, as a recalled config holds them.
-    pub fn from_filters(filters: &CaptureFilters) -> Self {
-        let mut form = Self::default();
-        let (mode, start, end) = match &filters.time {
+    /// The draft showing `filters`, as a recalled config holds them. A time condition is left
+    /// out of a form with no time part.
+    pub fn from_filters(spec: RulesSpec, filters: &CaptureFilters) -> Self {
+        let mut form = Self::new(spec);
+        let (mode, start, end) = match filters.time.as_ref().filter(|_| spec.time) {
             None => (TimeMode::None, None, None),
             Some(TimeFilter::OlderThan(at)) => (TimeMode::OlderThan, Some(at), None),
             Some(TimeFilter::OlderOrEqual(at)) => (TimeMode::OlderOrEqual, Some(at), None),
@@ -167,10 +175,23 @@ impl RulesForm {
         form
     }
 
-    /// The filters the draft describes, or what is wrong with it. Parsed once per change.
+    /// The parts this form shows and parses.
+    pub fn spec(&self) -> RulesSpec {
+        self.spec
+    }
+
+    /// The filters the draft describes, or what is wrong with it. Parsed once per change. A
+    /// form with no time part never sets a time condition.
+    ///
+    /// # Errors
+    /// Returns the issue of each field that does not parse.
     pub fn parsed(&self) -> Parsed {
         let key = DraftKey {
-            time_mode: self.time_mode,
+            time_mode: if self.spec.time {
+                self.time_mode
+            } else {
+                TimeMode::None
+            },
             start: self.time_start.text.clone(),
             end: self.time_end.text.clone(),
             text_mode: self.text_mode,

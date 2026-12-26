@@ -19,8 +19,7 @@ use common_gui_rune::tokens::TYPE_MONO;
 use rune::{El, text};
 use rune_kit::Kit;
 
-/// Message list column widths; the preview takes the rest.
-pub const COLUMN_ENQUEUED: f32 = 104.0;
+/// Widths of the message list's own columns.
 pub const COLUMN_PARTITION: f32 = 64.0;
 pub const COLUMN_SEQUENCE: f32 = 88.0;
 /// The lines the Send properties editor shows before it scrolls; the box never grows past them.

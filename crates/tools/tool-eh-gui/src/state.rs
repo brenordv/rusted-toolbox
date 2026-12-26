@@ -24,8 +24,7 @@ use crate::archive::bulk::CancelReason;
 use crate::archive::{ArchiveEffect, ArchiveInput, ArchiveState};
 use crate::bridge::{EngineDone, EngineSession, UiDelivery};
 use crate::form::{ConnectForm, PendingSave};
-use crate::read::inspector::InspectorInput;
-use crate::read::{LogKind, ReadEffect, ReadInput, ReadState};
+use crate::read::{InspectorInput, LogKind, ReadEffect, ReadInput, ReadState};
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput, SendState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
@@ -905,7 +904,7 @@ impl AppState {
             return;
         }
         let at = delivery.at;
-        self.read.delivered(at, delivery.stats);
+        self.read.live.delivered(at, delivery.stats);
         for event in delivery.events {
             match event {
                 EngineEvent::Started { partitions } => self.started(partitions, out),

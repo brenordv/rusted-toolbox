@@ -1,11 +1,11 @@
 //! Exporting every match of the last search: the run's state, its options, and its progress.
 
 use super::{ArchiveEffect, ArchiveOutcome, ArchiveState, text_mode};
-use crate::read::rules::rule_count;
 use common_capture_store::config_file::ExportSettings;
 use common_capture_store::export::{ExportFormat, ExportOptions, ExportOutcome};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::search::SearchQuery;
+use common_gui_capture::rules::rule_count;
 use common_utils::string_utils::format_thousands;
 use std::path::PathBuf;
 use std::sync::Arc;

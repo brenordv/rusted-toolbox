@@ -8,30 +8,28 @@ use crate::appearance::SystemAppearance;
 use crate::archive::bulk::{BulkRequest, progress_due};
 use crate::archive::{ArchiveInput, PageRequest};
 use crate::bridge::{EngineDone, EngineSession, SessionPort, UiDelivery, session_channels};
-use crate::read::inspector::InspectorInput;
-use crate::read::search::{REBUILD_DEBOUNCE, RebuildRequest, Rebuilt};
-use crate::read::{ExportOneRequest, ReadInput};
+use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::send::SendRequest;
 use crate::state::{AppState, Input};
 use crate::tasks::StoreSlot;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use common_capture_store::export::{ExportOptions, ExportOutcome};
+use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::{SearchPage, SearchQuery};
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{FilterHook, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
-    ShellApp, TickHook, apply_from_runtime, blocking_result, closed_within, gate, report_ready,
-    spawn_ticker,
+    ReadApp, ShellApp, TickHook, apply_from_runtime, blocking_result, closed_within, gate,
+    report_ready, spawn_export_one, spawn_list_flush, spawn_rebuild, spawn_ticker,
 };
 use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
 use common_gui_rune::window::{GPU_BACKENDS, window_failure};
 use eh_core::connection::EventHubTarget;
 use eh_core::engine::{CaptureEngine, EngineEvent, RunSummary};
-use eh_core::models::{CapturedMessage, MessageKey};
+use eh_core::models::CapturedMessage;
 use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     AuthMethodConfig, SensitiveValues, ToolConfig, load_config, needs_stored_secret,
@@ -46,7 +44,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
-use tokio::task::JoinError;
 use tracing::{debug, error, info, info_span, trace};
 
 /// A request to start a session: the config, the typed secrets, and the data folder it is for.
@@ -104,7 +101,8 @@ pub trait Services {
     fn quit(&self);
     /// Runs a quick-search rebuild off the UI thread; reports [`ReadInput::SearchRebuilt`].
     fn rebuild_search(&self, request: RebuildRequest);
-    /// Writes one archived message to a file; reports [`InspectorInput::ExportDone`] to the
+    /// Writes one archived message to a file; reports
+    /// [`InspectorInput::ExportDone`](common_gui_capture::inspector::InspectorInput::ExportDone) to the
     /// request's section.
     fn export_one(&self, request: ExportOneRequest);
     /// Reads one page of an archive search; reports [`ArchiveInput::PageLoaded`].
@@ -364,7 +362,9 @@ impl Services for ProdServices {
     }
 
     fn rebuild_search(&self, request: RebuildRequest) {
-        spawn_rebuild(&self.rt, self.handle.clone(), request);
+        spawn_rebuild(&self.rt, self.handle.clone(), request, |rebuilt| {
+            Input::Read(ReadInput::SearchRebuilt(rebuilt))
+        });
     }
 
     fn export_one(&self, request: ExportOneRequest) {
@@ -373,6 +373,7 @@ impl Services for ProdServices {
             self.handle.clone(),
             Arc::clone(&self.slot),
             request,
+            Input::inspector,
         );
     }
 
@@ -504,105 +505,6 @@ pub(crate) async fn bulk_export(
     blocking_result(joined, "The export stopped unexpectedly")
 }
 
-/// Runs `request` after the typing pause (follow-ups don't wait), on a blocking thread, and
-/// posts the result. A scan whose search moved on posts nothing.
-pub(crate) fn spawn_rebuild(rt: &Handle, handle: AppHandle<AppState>, request: RebuildRequest) {
-    rt.spawn(async move {
-        if !request.follow_up {
-            tokio::time::sleep(REBUILD_DEBOUNCE).await;
-        }
-        if !request.is_current() {
-            return;
-        }
-        let (generation, matcher, upto, follow_up) = (
-            request.current,
-            request.matcher.clone(),
-            request.upto,
-            request.follow_up,
-        );
-        let started = Instant::now();
-        let scanned = request.rows.len();
-        let joined = tokio::task::spawn_blocking(move || request.scan()).await;
-        let Some(result) = scan_result(joined) else {
-            return;
-        };
-        let rebuilt = Rebuilt {
-            generation,
-            matcher,
-            result,
-            upto,
-            follow_up,
-            scanned,
-            elapsed_ms: started.elapsed().as_millis(),
-        };
-        apply_from_runtime(&handle, Input::Read(ReadInput::SearchRebuilt(rebuilt)));
-    });
-}
-
-/// A scan's outcome: its matches, `None` when its search moved on, or why the scan task died.
-pub(crate) fn scan_result(
-    joined: Result<Option<Vec<u64>>, JoinError>,
-) -> Option<Result<Vec<u64>, String>> {
-    match joined {
-        Ok(Some(matches)) => Some(Ok(matches)),
-        Ok(None) => None,
-        Err(error) => Some(Err(format!("the search stopped unexpectedly: {error}"))),
-    }
-}
-
-/// Writes `request`'s message from the archive of its data folder and posts the result.
-pub(crate) fn spawn_export_one(
-    rt: &Handle,
-    handle: AppHandle<AppState>,
-    slot: Arc<StoreSlot>,
-    request: ExportOneRequest,
-) {
-    rt.spawn(async move {
-        let ExportOneRequest {
-            section,
-            owner,
-            key,
-            options,
-            destination,
-            paths,
-            ..
-        } = request;
-        let result = export_one(&slot, &paths, key.clone(), options, destination)
-            .await
-            .map_err(|error| format!("{error:#}"));
-        apply_from_runtime(
-            &handle,
-            Input::inspector(
-                section,
-                InspectorInput::ExportDone {
-                    owner,
-                    key,
-                    result,
-                    now: chrono::Utc::now(),
-                },
-            ),
-        );
-    });
-}
-
-async fn export_one(
-    slot: &StoreSlot,
-    paths: &DataPaths,
-    key: MessageKey,
-    options: ExportOptions,
-    destination: PathBuf,
-) -> anyhow::Result<()> {
-    let store = slot.acquire(paths).await?.0;
-    let joined =
-        tokio::task::spawn_blocking(move || store.export_one(&key, &options, &destination)).await;
-    export_result(joined)
-}
-
-/// A blocking export's outcome, with a task that died reported as a failure.
-pub(crate) fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
-    blocking_result(joined, "Exporting the message stopped unexpectedly")
-}
-
 impl ShellApp for AppState {
     type Input = Input;
 
@@ -624,24 +526,10 @@ impl ShellApp for AppState {
     }
 }
 
-/// How often arrived rows move onto the list.
-const LIST_FLUSH_EVERY: Duration = Duration::from_millis(250);
-/// The flush cadence starts this far after the tick's, so a flush rarely shares a frame with
-/// the tick's digit roll.
-const LIST_FLUSH_OFFSET: Duration = Duration::from_millis(125);
-
-/// Posts [`ReadInput::ListFlush`] four times a second; a flush with nothing arrived redraws
-/// nothing.
-pub(crate) fn spawn_list_flush(rt: &Handle, handle: AppHandle<AppState>) {
-    rt.spawn(async move {
-        let first = tokio::time::Instant::now() + LIST_FLUSH_OFFSET;
-        let mut cadence = tokio::time::interval_at(first, LIST_FLUSH_EVERY);
-        cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            cadence.tick().await;
-            apply_from_runtime(&handle, Input::Read(ReadInput::ListFlush));
-        }
-    });
+impl ReadApp for AppState {
+    fn list_flush_input() -> Input {
+        Input::Read(ReadInput::ListFlush)
+    }
 }
 
 /// Posts a tick once a second; ticks that change nothing do not redraw. Each tick also reads

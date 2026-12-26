@@ -1,11 +1,16 @@
 use super::*;
-use crate::read::inspector::{ExportPhase, FeedbackKind, InspectorInput};
-use crate::read::search::Matcher;
 use crate::read::test_support::captured;
+use chrono::TimeDelta;
 use common_capture::filters::TextFilter;
+use common_capture::stats::StatsSnapshot;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::{ExportPhase, FeedbackKind, record_json};
+use common_gui_capture::rules;
+use common_gui_capture::search::SearchState;
 use common_gui_capture::session_log::SESSION_LOG_CAP;
+use rune::TextEdit;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 struct Fixture {
     rt: tokio::runtime::Runtime,
@@ -43,7 +48,7 @@ impl Fixture {
     }
 
     fn arrive(&mut self, bodies: &[&str]) {
-        let start = self.read.rows.displayed().len() + self.read.rows.incoming_len();
+        let start = self.read.list.rows().displayed().len() + self.read.list.rows().incoming_len();
         for (offset, body) in bodies.iter().enumerate() {
             self.read
                 .message(captured("0", (start + offset) as i64, body));
@@ -56,16 +61,9 @@ impl Fixture {
     }
 
     fn search(&mut self, text: &str, regex: bool) -> ReadOutcome {
-        self.read.search_edit = TextEdit::new(text);
-        self.read.search_regex = regex;
+        self.read.list.search_edit = TextEdit::new(text);
+        self.read.list.search_regex = regex;
         self.apply(ReadInput::SearchEdited)
-    }
-
-    fn visible(&self) -> Vec<u64> {
-        match &self.read.search {
-            SearchState::Active { visible, .. } => visible.clone(),
-            SearchState::Off => panic!("the search is off"),
-        }
     }
 }
 
@@ -76,215 +74,45 @@ fn rebuild_request(out: ReadOutcome) -> RebuildRequest {
     }
 }
 
-fn landed(request: &RebuildRequest) -> ReadInput {
-    let matches = request
-        .rows
-        .iter()
-        .filter(|(_, message)| request.matcher.matches(message))
-        .map(|(index, _)| *index)
-        .collect();
-    ReadInput::SearchRebuilt(Rebuilt {
+#[test]
+fn the_lists_outcome_reaches_the_app_as_a_read_outcome() {
+    let mut f = fixture();
+    f.arrive(&["bacon", "eggs"]);
+
+    let flushed = f.apply(ReadInput::ListFlush);
+    let request = rebuild_request(f.search("bacon", false));
+    let failed = f.apply(ReadInput::SearchRebuilt(Rebuilt {
         generation: request.current,
         matcher: request.matcher.clone(),
-        result: Ok(matches),
+        result: Err("boom".to_owned()),
         upto: request.upto,
         follow_up: request.follow_up,
         scanned: request.rows.len(),
         elapsed_ms: 0,
-    })
+    }));
+
+    assert!(flushed.changed && flushed.rows_landed && flushed.effects.is_empty());
+    assert!(failed.changed && !failed.rows_landed);
+    assert!(matches!(failed.toasts.as_slice(), [(ToastKind::Danger, _)]));
 }
 
 #[test]
-fn arrived_rows_wait_for_a_flush_that_lands_them_without_motion() {
-    let mut f = fixture();
-    f.arrive(&["a", "b"]);
-
-    let out = f.apply(ReadInput::ListFlush);
-    let empty = f.apply(ReadInput::ListFlush);
-
-    assert!(out.changed && out.rows_landed);
-    assert_eq!(f.read.rows.displayed().len(), 2);
-    assert!(!empty.changed && !empty.rows_landed);
-}
-
-#[test]
-fn a_selection_keeps_its_message_after_its_row_is_evicted() {
-    let mut f = fixture();
-    f.read.rows = RowBuffer::with_caps(2, usize::MAX);
-    f.arrive_and_flush(&["first", "second"]);
-    f.apply(ReadInput::Select("p0-s0".to_owned()));
-
-    f.arrive_and_flush(&["third"]);
-
-    assert!(f.read.rows.by_key("p0-s0").is_none());
-    assert_eq!(
-        f.read.inspector.selected.as_ref().unwrap().message.body,
-        "first"
-    );
-    assert!(f.read.inspector.pane.is_open());
-}
-
-#[test]
-fn a_search_edit_snapshots_the_displayed_rows_up_to_the_last_one() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon", "eggs"]);
-    f.arrive(&["late bacon"]);
-
-    let request = rebuild_request(f.search("bacon", false));
-
-    assert_eq!(request.rows.len(), 2);
-    assert_eq!(request.upto, Some(1));
-    assert_eq!(f.read.search.rebuilding(), Some(request.current));
-}
-
-#[test]
-fn a_landed_search_shows_matches_including_rows_that_arrived_meanwhile() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon", "eggs"]);
-    let request = rebuild_request(f.search("bacon", false));
-    f.arrive_and_flush(&["late bacon", "late eggs"]);
-    let epoch = f.read.rows.epoch;
-
-    let out = f.apply(landed(&request));
-
-    assert!(out.changed);
-    assert_eq!(f.visible(), [0, 2]);
-    assert_eq!(f.read.list_len(), 2);
-    assert!(f.read.rows.epoch > epoch);
-}
-
-#[test]
-fn an_invalid_edit_leaves_the_pending_rebuild_to_land() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["order-1", "eggs"]);
-    let request = rebuild_request(f.search("order", true));
-    let generation = f.read.generation.load(Ordering::Acquire);
-
-    let invalid = f.search("order-(", true);
-    f.apply(landed(&request));
-
-    assert!(invalid.effects.is_empty());
-    assert!(f.read.search_error.is_some());
-    assert_eq!(f.read.generation.load(Ordering::Acquire), generation);
-    assert_eq!(f.visible(), [0]);
-    assert_eq!(f.read.search.rebuilding(), None);
-}
-
-#[test]
-fn escape_during_a_rebuild_keeps_the_filter_off_when_the_result_lands() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon", "eggs"]);
-    let request = rebuild_request(f.search("bacon", false));
-
-    f.apply(ReadInput::SearchCleared);
-    let out = f.apply(landed(&request));
-
-    assert!(!out.changed);
-    assert!(matches!(f.read.search, SearchState::Off));
-    assert_eq!(f.read.list_len(), 2);
-}
-
-#[test]
-fn a_result_from_before_a_new_session_is_dropped() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon"]);
-    let request = rebuild_request(f.search("bacon", false));
-
-    f.read.start_session(2, Duration::from_secs(1));
-    f.arrive_and_flush(&["bacon"]);
-    rebuild_request(f.search("bacon", false));
-    let out = f.apply(landed(&request));
-
-    assert!(!out.changed);
-    assert!(f.read.search.rebuilding().is_some());
-}
-
-#[test]
-fn a_flush_with_too_many_bytes_for_the_ui_thread_starts_a_rebuild() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon"]);
-    let request = rebuild_request(f.search("bacon", false));
-    f.apply(landed(&request));
-    let big = "bacon".repeat(search::UI_MATCH_BYTES / 5 + 1);
-
-    f.arrive(&[&big]);
-    let out = f.apply(ReadInput::ListFlush);
-
-    let follow = rebuild_request(out);
-    assert_eq!(follow.rows.len(), 2);
-    assert_eq!(follow.upto, Some(1));
-}
-
-#[test]
-fn a_small_flush_matches_new_rows_on_the_spot() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon"]);
-    let request = rebuild_request(f.search("bacon", false));
-    f.apply(landed(&request));
-
-    f.arrive_and_flush(&["eggs", "bacon again"]);
-
-    assert_eq!(f.visible(), [0, 2]);
-}
-
-#[test]
-fn the_regex_toggle_starts_a_new_rebuild() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["order-7"]);
-    f.search("order-\\d", false);
-
-    let out = f.search("order-\\d", true);
-
-    assert!(matches!(rebuild_request(out).matcher, Matcher::Regex(_)));
-}
-
-#[test]
-fn moving_the_selection_walks_the_list_and_stops_at_its_ends() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["a", "b", "c"]);
-
-    f.apply(ReadInput::Move(Step::Up));
-    let first = f.read.inspector.selected.as_ref().unwrap().key_str.clone();
-    f.apply(ReadInput::Move(Step::Up));
-    f.apply(ReadInput::Move(Step::First));
-    f.apply(ReadInput::Move(Step::Up));
-    let top = f.read.inspector.selected.as_ref().unwrap().key_str.clone();
-    f.apply(ReadInput::ClearSelection);
-
-    assert_eq!(first, "p0-s2");
-    assert_eq!(top, "p0-s0");
-    assert!(f.read.inspector.selected.is_none());
-    assert!(!f.read.inspector.pane.is_open());
-}
-
-#[test]
-fn arrivals_out_of_view_grow_the_pill_until_the_bottom_is_reached() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["a", "b", "c"]);
-    f.read.visible_rows(1, 3);
-
-    f.arrive_and_flush(&["d", "e"]);
-    f.read.tick(Utc::now(), true);
-    let shows = f.read.tail.pill_shows();
-    let flipped = f.read.visible_rows(5, 5);
-
-    assert!(shows);
-    assert_eq!(f.read.tail.shown_unseen, 0);
-    assert!(flipped);
-}
-
-#[test]
-fn the_pill_waits_for_two_rows_from_the_bottom() {
+fn a_selection_opens_the_inspector_until_it_is_cleared() {
     let mut f = fixture();
     f.arrive_and_flush(&["a", "b"]);
-    f.read.visible_rows(1, 2);
-    f.arrive_and_flush(&["c"]);
-    f.read.tick(Utc::now(), true);
 
-    f.read.visible_rows(1, 3);
-    assert!(f.read.tail.pill_shows());
-    f.read.visible_rows(2, 3);
-    assert!(!f.read.tail.pill_shows());
+    f.apply(ReadInput::Move(Step::Up));
+    let moved = f.read.inspector.selected.as_ref().unwrap().key_str.clone();
+    f.apply(ReadInput::Select("p0-s0".to_owned()));
+    let selected = f.read.inspector.selected.as_ref().unwrap().key_str.clone();
+    let opened = f.read.inspector.pane.is_open();
+    let gone = f.apply(ReadInput::Select("p0-s9".to_owned()));
+    f.apply(ReadInput::ClearSelection);
+
+    assert_eq!((moved.as_str(), selected.as_str()), ("p0-s1", "p0-s0"));
+    assert!(opened && !gone.changed);
+    assert!(f.read.inspector.selected.is_none());
+    assert!(!f.read.inspector.pane.is_open());
 }
 
 #[test]
@@ -394,41 +222,6 @@ fn clear_while_the_session_is_being_prepared_keeps_the_draft() {
 }
 
 #[test]
-fn starting_and_clearing_a_search_each_move_the_epoch() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon"]);
-    let before = f.read.rows.epoch;
-
-    f.search("bacon", false);
-    let started = f.read.rows.epoch;
-    f.apply(ReadInput::SearchCleared);
-
-    assert!(started > before);
-    assert!(f.read.rows.epoch > started);
-}
-
-#[test]
-fn a_failed_rebuild_shows_every_row_and_says_why() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon", "eggs"]);
-    let request = rebuild_request(f.search("bacon", false));
-
-    let out = f.apply(ReadInput::SearchRebuilt(Rebuilt {
-        result: Err("boom".to_owned()),
-        ..match landed(&request) {
-            ReadInput::SearchRebuilt(rebuilt) => rebuilt,
-            other => panic!("expected a rebuild, got {other:?}"),
-        }
-    }));
-
-    assert!(out.changed);
-    assert!(matches!(f.read.search, SearchState::Off));
-    assert_eq!(f.read.list_len(), 2);
-    assert!(matches!(out.toasts.as_slice(), [(ToastKind::Danger, _)]));
-    assert!(f.read.search_error.is_none());
-}
-
-#[test]
 fn an_invalid_draft_is_not_applied() {
     let mut f = fixture();
     f.read.rules.text_mode = rules::TextMode::Regex;
@@ -466,49 +259,6 @@ fn stats_at(last_message: Option<DateTime<Utc>>) -> StatsSnapshot {
 }
 
 #[test]
-fn shown_statistics_change_only_on_a_tick() {
-    let mut f = fixture();
-    let now = Utc::now();
-
-    f.read.delivered(now, Some(stats_at(Some(now))));
-    let before = f.read.shown.clone();
-    let changed = f.read.tick(now, true);
-
-    assert!(before.is_none());
-    assert!(changed);
-    assert_eq!(f.read.shown.as_ref().unwrap().stats.received, 5);
-}
-
-#[test]
-fn a_hub_with_no_message_for_thirty_seconds_is_quiet() {
-    let mut f = fixture();
-    let now = Utc::now();
-    f.read
-        .delivered(now, Some(stats_at(Some(now - TimeDelta::seconds(31)))));
-
-    f.read.tick(now, true);
-
-    assert!(f.read.shown.as_ref().unwrap().quiet);
-}
-
-#[test]
-fn no_delivery_for_three_intervals_marks_the_feed_stale_until_one_arrives() {
-    let mut f = fixture();
-    let start = Utc::now();
-    f.read.delivered(start, None);
-
-    let fresh = f.read.tick(start + TimeDelta::seconds(2), true);
-    let stale_tick = f.read.tick(start + TimeDelta::seconds(4), true);
-    let stale = f.read.feed_stale;
-    f.read.delivered(start + TimeDelta::seconds(5), None);
-    f.read.tick(start + TimeDelta::seconds(5), true);
-
-    assert!(!fresh);
-    assert!(stale && stale_tick);
-    assert!(!f.read.feed_stale);
-}
-
-#[test]
 fn copied_feedback_shows_on_its_message_and_clears_after_its_time() {
     let mut f = fixture();
     f.arrive_and_flush(&["a", "b"]);
@@ -519,7 +269,15 @@ fn copied_feedback_shows_on_its_message_and_clears_after_its_time() {
         now,
     }));
     let feedback = f.read.inspector.feedback.clone().unwrap();
-    let other = f.read.rows.by_key("p0-s1").unwrap().message.key.clone();
+    let other = f
+        .read
+        .list
+        .rows()
+        .by_key("p0-s1")
+        .unwrap()
+        .message
+        .key
+        .clone();
 
     f.read
         .tick(now + common_gui_rune::notices::FEEDBACK_FOR, true);
@@ -541,6 +299,17 @@ fn a_copy_failure_is_a_danger_toast() {
     )));
 
     assert!(matches!(out.toasts.as_slice(), [(ToastKind::Danger, text)] if text == "no json"));
+}
+
+#[test]
+fn copy_as_json_writes_the_message_fields() {
+    let json = record_json(&captured("3", 42, "{\"a\":1}")).unwrap();
+
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["key"]["partition_id"], "3");
+    assert_eq!(value["key"]["sequence_number"], 42);
+    assert_eq!(value["body"], "{\"a\":1}");
+    assert_eq!(value["body_kind"], "Utf8");
 }
 
 fn picking(f: &mut Fixture) -> MessageKey {
@@ -633,6 +402,7 @@ fn done(owner: u64, key: &MessageKey, result: Result<(), String>) -> ReadInput {
     ReadInput::Inspector(InspectorInput::ExportDone {
         owner,
         key: key.clone(),
+        key_str: String::new(),
         result,
         now: Utc::now(),
     })
@@ -705,24 +475,14 @@ fn a_file_picked_after_the_session_ended_is_not_written_and_says_so() {
 fn an_ended_session_clears_its_live_numbers() {
     let mut f = fixture();
     let now = Utc::now();
-    f.read.delivered(now, Some(stats_at(Some(now))));
+    f.read.live.delivered(now, Some(stats_at(Some(now))));
     f.read.tick(now, true);
-    f.read.feed_stale = true;
+    f.read.live.feed_stale = true;
 
     f.read.end_session();
 
-    assert!(f.read.stats.is_none() && f.read.shown.is_none());
-    assert!(!f.read.feed_stale && f.read.last_delivery_at.is_none());
-}
-
-#[test]
-fn the_read_state_is_a_row_source_over_the_displayed_or_matching_rows() {
-    let mut f = fixture();
-    f.arrive_and_flush(&["bacon", "eggs"]);
-
-    assert_eq!(RowSource::count(&f.read), 2);
-    assert_eq!(RowSource::row(&f.read, 1).unwrap().key_str, "p0-s1");
-    assert_eq!(RowSource::epoch(&f.read), f.read.rows.epoch);
+    assert!(f.read.live.stats.is_none() && f.read.live.shown.is_none());
+    assert!(!f.read.live.feed_stale && f.read.live.last_delivery_at.is_none());
 }
 
 fn log_error(read: &mut ReadState, text: &str, popover_open: bool) {
@@ -779,16 +539,16 @@ fn a_new_session_clears_the_list_and_keeps_the_rules_and_generation() {
         time: None,
         text: Some(TextFilter::Contains(vec!["bacon".to_owned()])),
     };
-    let generation = f.read.generation.load(Ordering::Acquire);
+    let generation = f.read.list.generation().load(Ordering::Acquire);
 
     f.read.start_session(2, Duration::from_secs(3));
 
-    assert!(f.read.rows.displayed().is_empty());
-    assert!(matches!(f.read.search, SearchState::Off));
+    assert!(f.read.list.rows().displayed().is_empty());
+    assert!(matches!(f.read.list.search(), SearchState::Off));
     assert_eq!(f.read.log.lines().len(), 0);
     assert_eq!(rules::rule_count(&f.read.rules_applied), 1);
-    assert!(f.read.generation.load(Ordering::Acquire) > generation);
-    assert_eq!(f.read.feedback_interval, Duration::from_secs(3));
+    assert!(f.read.list.generation().load(Ordering::Acquire) > generation);
+    assert_eq!(f.read.live.feedback_interval, Duration::from_secs(3));
 }
 
 #[test]
@@ -796,13 +556,13 @@ fn an_ended_session_drops_its_rows_and_keeps_its_log() {
     let mut f = fixture();
     f.arrive_and_flush(&["a"]);
     f.apply(ReadInput::Select("p0-s0".to_owned()));
-    f.read.search_edit = TextEdit::new("a");
+    f.read.list.search_edit = TextEdit::new("a");
     log_error(&mut f.read, "x", false);
 
     f.read.end_session();
 
-    assert!(f.read.rows.displayed().is_empty());
+    assert!(f.read.list.rows().displayed().is_empty());
     assert!(f.read.inspector.selected.is_none());
-    assert!(f.read.search_edit.text.is_empty());
+    assert!(f.read.list.search_edit.text.is_empty());
     assert_eq!(f.read.log.lines().len(), 1);
 }

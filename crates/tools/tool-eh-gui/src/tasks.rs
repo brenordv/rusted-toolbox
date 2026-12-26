@@ -1,8 +1,11 @@
 //! The app's one archive handle ([`common_gui_capture::store_slot`]), over eh's archive.
 
+use common_capture_store::export::ExportOptions;
 use common_capture_store::paths::DataPaths;
-use common_gui_capture::store_slot::{self, SlotStore};
+use common_gui_capture::store_slot::{self, ArchiveAccess, SlotStore};
+use eh_core::models::{CapturedMessage, MessageKey};
 use eh_persistence::store::MessageStore;
+use std::path::Path;
 
 /// The archive the slot holds: a [`MessageStore`], whose clones share one open file.
 #[derive(Clone)]
@@ -23,6 +26,17 @@ impl SlotStore for EhArchive {
 
     async fn close(self) -> anyhow::Result<()> {
         self.0.close().await
+    }
+}
+
+impl ArchiveAccess<CapturedMessage> for EhArchive {
+    fn export_one(
+        &self,
+        key: &MessageKey,
+        options: &ExportOptions,
+        destination: &Path,
+    ) -> anyhow::Result<()> {
+        self.0.export_one(key, options, destination)
     }
 }
 
