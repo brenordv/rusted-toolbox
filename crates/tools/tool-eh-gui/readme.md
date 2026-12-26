@@ -122,7 +122,8 @@ details window has no resize handle; it grows with the app's window.
 Toasts stack at the bottom right: the newest card in front, up to two older ones peeking above
 it. Move the pointer over the stack, or press Alt+T (Option+T on macOS) when no field has focus,
 to fan it out; Escape or moving the pointer away folds it. Alt+T puts focus on the front card's
-first button and Tab walks up the deck; Escape leaves focus on the front card. While the stack is
+first button and Tab walks up the deck; Escape leaves focus on the front card. While the
+connection sheet is open, Tab in the sheet does not go to the toasts. While the stack is
 fanned out, info toasts stop counting down. At most three toasts show; a fourth closes the
 oldest. The same toast again rings the front card once instead of adding a card. The stack folds
 when one toast is left, even under the pointer. While the details of a toast are open, new
@@ -372,10 +373,9 @@ committed, so an archive that does not close in that time loses nothing.
 
 ## GPU
 
-eh-gui draws with the GPU: DirectX 12 on Windows, Vulkan on Linux, Metal on macOS. A Windows
-machine without a hardware adapter falls back to the WARP software renderer (slow, but it
-works). When no window can be created at all, eh-gui logs why and exits with code 1; use the
-`eh` CLI there.
+eh-gui draws with the GPU: DirectX 12 on Windows, Vulkan on Linux, Metal on macOS. On a machine
+without a hardware GPU, the CPU draws the window, and some effects are simpler. When eh-gui
+cannot create a window, it logs the reason and quits. Use the `eh` CLI there.
 
 ## Window
 
@@ -575,8 +575,8 @@ hub.
 
 ## Credits
 
-- [Rune](https://github.com/anomalyco/rune) (MIT), which embeds the Inter and IBM Plex Mono
-  fonts (SIL Open Font License).
+- [Rune](https://github.com/anomalyco/rune) (MIT), which embeds the Inter font (SIL Open
+  Font License).
 - Icons from Lucide, which the readme of
   [common-gui-rune](../../libs/common-gui-rune/readme.md#credits) credits.
 

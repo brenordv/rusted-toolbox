@@ -31,6 +31,27 @@
 - `test_harness::tooltip_over`: `tooltip_of` for an element that has no key.
 - `test_harness`: `past_the_window` names the elements that no scroll can bring into the window.
   `inside` and `inside_window` compare a box with another box and with the window.
+- Builds on Rune at `e21fa624` of the fork `brenordv/rune`. `DESIGN.md` gives the facts and the
+  source links for that rev.
+- `notices::toast_stack` stays usable while a sheet is open, and it blocks while the error details
+  are open. Tab and Shift+Tab on a toast move through the controls of the stack.
+- `window::run_watched` returns an error when Rune cannot create the window of an app without
+  `keep_running`. The error has the context from the caller and the reason from Rune. Before, the
+  app quit with exit code 0.
+- Removed: `window::gpu_hint`, `window::GPU_BACKENDS`, and the `hint` field in the log line of
+  `window::report_failure`. They said that a window needs a GPU. With this version of Rune, a GPU is
+  optional, and the CPU draws the window when there is none.
+- `parts::KeepsFocus`: a button keeps the focus when its own press makes it unavailable. The press
+  started work, opened a dialog, or left the button with nothing to do. Rune moves the focus of a
+  disabled button to a control near it.
+- `parts::stat_tile`: a number that is wider than its tile fades out inside the tile, as before.
+  `tokens::TILE_FADE` is the width of the fade. The `RollingText` of Rune no longer clips its row.
+- `parts::text_editor` and `parts::list_box` keep the wheel at their end, as before. They set
+  `OverscrollBehavior::Contain`, because the default of Rune gives the wheel to the outer viewport.
+- `test_harness`: `a11y_json` reads the accessibility tree, and fails when Rune gives none.
+  `wheel_past_the_end` turns the wheel past the end of a viewport. `past_the_window` leaves out the
+  digit strips of a rolling number.
+- The `test-harness` feature turns on `rune/json`, and the `demo` feature turns on `rune/devtools`.
 - New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,
