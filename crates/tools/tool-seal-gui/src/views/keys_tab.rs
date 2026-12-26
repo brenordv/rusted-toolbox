@@ -11,8 +11,8 @@ use crate::state::{AppState, Input, Tab};
 use common_cli::app_logger::FileLogging;
 use common_gui_rune::keys::is_chord;
 use common_gui_rune::parts::{
-    KeepsFocus, LineFieldSpec, ListHeight, ListRows, StatusLines, Tone, action_row, caption,
-    detail_row, line_field, list_box, reveal, section_header, status_line, warning,
+    KeepsFocus, LineFieldSpec, ListHeight, ListRows, StatusLines, Tone, caption, detail_row,
+    form_action_row, line_field, list_box, reveal, section_header, status_line, warning,
 };
 use common_gui_rune::tokens::{
     CONTROL_HEIGHT, HAIRLINE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_CAPTION,
@@ -108,9 +108,10 @@ pub fn view(s: &AppState, k: &Kit, cx: &mut Cx<AppState>) -> El {
     if let Some(captions) = standing_captions(s, k) {
         tab = tab.child(captions);
     }
-    tab.child(action_row(
+    tab.child(form_action_row(
         k,
         KEYS_ACTIONS_KEY,
+        FORM_MAX_WIDTH,
         tab_status(s, k, Tab::Keys, KEYS_STATUS_KEY),
         Vec::new(),
     ))

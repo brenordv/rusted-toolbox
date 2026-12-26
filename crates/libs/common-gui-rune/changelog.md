@@ -49,6 +49,8 @@
   disabled button to a control near it.
 - `parts::stat_tile`: a number that is wider than its tile fades out inside the tile, as before.
   `tokens::TILE_FADE` is the width of the fade. The `RollingText` of Rune no longer clips its row.
+- New part `form_action_row`: `action_row` with its status and buttons at the edges of a centred form
+  column.
 - `parts::text_editor` and `parts::list_box` keep the wheel at their end, as before. They set
   `OverscrollBehavior::Contain`, because the default of Rune gives the wheel to the outer viewport.
 - `test_harness`: `a11y_json` reads the accessibility tree, and fails when Rune gives none.

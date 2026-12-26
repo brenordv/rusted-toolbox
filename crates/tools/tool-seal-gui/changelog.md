@@ -9,6 +9,10 @@
   ends. The focus used to leave the button.
 - When you close the window during a job, seal-gui finishes the job before it exits. The close used to
   stop the job. The readme lists the causes that still cut a job.
+- The form fills the window at its opening size. The key fields and the file list show more
+  characters. The form used to stop at 640 points and leave a wide margin on each side.
+- The status line and the Seal button align with the edges of the form. They used to stay at the edges
+  of the window.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
