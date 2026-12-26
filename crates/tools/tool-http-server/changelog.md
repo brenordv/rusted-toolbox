@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- With `--host 0.0.0.0` or `--host ::`, the startup banner lists the addresses of the machine,
+  one `Reachable at http://<ip>:<port>` line for each. The list holds the addresses of the
+  network interfaces that are up, without loopback and link-local addresses. `--host 0.0.0.0` lists IPv4 addresses only, and
+  `--host ::` lists IPv6 addresses only. A specific `--host`
+  prints the same banner as before.
+
 ## 2.9.0
 - Added media streaming capabilities. Now movies and audio files can be played directly in the browser.
 

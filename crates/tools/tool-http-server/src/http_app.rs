@@ -1,6 +1,7 @@
 use crate::conditional::{if_range_allows, not_modified, strong_etag};
 use crate::models::{DirEntry, FileEntry, MediaKind, ServerConfig, media_kind};
 use crate::range::{RangeOutcome, parse_byte_range};
+use crate::reachable::{banner, reachable_addresses};
 use crate::zip_stream::{serve_directory_zip, serve_selection_zip};
 use common_cli::broken_pipe::{BrokenPipe, write_out};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
@@ -151,8 +152,11 @@ pub async fn start_server(config: ServerConfig) {
     let addr: SocketAddr = (config.host, config.port).into();
 
     // The banner is informational; a dead stdout must not stop the server.
-    let banner = format!("Server running at http://{}\n", addr);
-    if let Err(error) = write_out(&mut std::io::stdout(), banner.as_bytes()) {
+    let banner_text = banner(
+        addr,
+        &reachable_addresses(config.host, if_addrs::get_if_addrs),
+    );
+    if let Err(error) = write_out(&mut std::io::stdout(), banner_text.as_bytes()) {
         if error.is::<BrokenPipe>() {
             debug!("Startup banner skipped: stdout closed by the consumer");
         } else {
