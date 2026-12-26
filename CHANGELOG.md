@@ -15,6 +15,14 @@
 - New general lib `common-capture-store` 1.0.0 holds the data folder, the record archive with
   its search and export, and the disk-write modes that `eh-persistence` had. `eh-persistence`
   is 3.0.0 and builds on it.
+- Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
+  1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
+  `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full
+  `cargo update` moves the locked transitive crates too. `serde_json` stays at 1.0.154 with an
+  exact pin, because `hurl` 8.1.0 does not compile against a newer release.
+  `deny.toml` ignores the three `serde_json` advisories until the pin lifts.
+- Toolchain pin moved from Rust 1.99 to 1.100.1. `azure_messaging_eventhubs` moves from 0.16.0
+  to 0.17.1, which needs Rust 1.100.
 
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):

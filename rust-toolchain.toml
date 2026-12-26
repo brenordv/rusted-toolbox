@@ -1,5 +1,5 @@
 [toolchain]
 # Pinned so CI's `clippy -D warnings` can't break on lints a new stable
 # introduces; bump deliberately alongside a clippy/fmt pass.
-channel = "1.99"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

@@ -267,7 +267,11 @@ fn list_files(base: &Path, target_gitignore: &Path) -> Vec<PathBuf> {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                debug!(error = %error, "Skipping unreadable walk entry");
+                debug!(
+                    error = %error,
+                    cause = error.io_error().map(tracing::field::display),
+                    "Skipping unreadable walk entry"
+                );
                 continue;
             }
         };

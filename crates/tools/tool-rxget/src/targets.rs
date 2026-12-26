@@ -125,7 +125,11 @@ fn expand_glob(arg: &str, results: &mut Vec<Target>, failed: &mut bool) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(walk_error) => {
-                debug!(prefix = %prefix.display(), "walk error: {walk_error}");
+                debug!(
+                    prefix = %prefix.display(),
+                    cause = walk_error.io_error().map(tracing::field::display),
+                    "walk error: {walk_error}"
+                );
                 continue;
             }
         };
