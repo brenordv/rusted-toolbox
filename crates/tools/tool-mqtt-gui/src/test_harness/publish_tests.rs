@@ -148,6 +148,41 @@ fn a_press_on_publish_runs_and_cancel_asks_the_run_to_stop() {
 }
 
 #[test]
+fn publish_and_its_cancel_keep_the_focus_until_the_run_ends() {
+    let mut h = composed(WORKSPACE_SIZE);
+    h.press(PUBLISH_KEY);
+    let request = h.publish_asked();
+    let running = (shared::is_disabled(&h.rt, PUBLISH_KEY), h.focused());
+
+    h.press(CANCEL_KEY);
+    let canceling = (shared::is_disabled(&h.rt, CANCEL_KEY), h.focused());
+    h.deliver(publish_ended(request.run, 0, PublishEnd::Cancelled));
+    let ended = (shared::is_disabled(&h.rt, PUBLISH_KEY), h.focused());
+
+    let publish = Some(PUBLISH_KEY.to_owned());
+    assert_eq!(
+        [running, canceling, ended],
+        [
+            (true, publish.clone()),
+            (true, Some(CANCEL_KEY.to_owned())),
+            (false, publish)
+        ]
+    );
+}
+
+#[test]
+fn a_finished_publish_leaves_the_focus_on_publish() {
+    let mut h = composed(WORKSPACE_SIZE);
+    h.press(PUBLISH_KEY);
+    let run = h.publish_asked().run;
+
+    h.deliver(publish_ended(run, 1, PublishEnd::Completed));
+
+    assert!(!shared::is_disabled(&h.rt, PUBLISH_KEY));
+    assert_eq!(h.focused().as_deref(), Some(PUBLISH_KEY));
+}
+
+#[test]
 fn the_switches_reach_the_plan_and_say_what_they_do() {
     let mut h = composed(WORKSPACE_SIZE);
     let before = [RETAIN_CAPTION, INTERVAL_CAPTION].map(|text| h.has_text(text));

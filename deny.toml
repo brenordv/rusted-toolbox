@@ -42,18 +42,24 @@ ignore = [
     { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154 held by hurl 8.1.0: no safe upgrade; needs a map with bool keys, and no member has one" },
 ]
 
-# Every crate comes from crates.io except Rune (the UI framework of the workspace's windowed tools), which is
-# not published there. Rune's own crates come from a fork (brenordv/rune) pinned to
-# one reviewed rev: anomalyco/rune's c4eda05 plus three fixes. The forks in the root
-# Cargo.toml's [patch.crates-io] come from anomalyco/rune at c4eda05. Advisory data
-# does not cover git or patched crates, so each Rune bump repeats a manual review of
-# those forks instead; this check stops any other git source from arriving
-# unreviewed, and every git source must name a commit (`rev`), not a branch or tag.
+# Every crate comes from crates.io except Rune (the UI framework of the
+# workspace's windowed tools), which is not published there. All of Rune's
+# crates come from one fork (brenordv/rune) pinned to one rev, with no patched
+# crates; the root Cargo.toml says what the fork changes. Each update of that
+# rev is checked in three ways:
+# 1. The fork is the official version (anomalyco/rune) plus only the owner's own
+#    commits, and each of those commits is reviewed. The official code is not.
+# 2. `cargo deny` checks the license and the source of every package, and the
+#    known vulnerabilities of the packages from crates.io. Advisory data does
+#    not cover git crates.
+# 3. All tests of this workspace pass with the new version.
+# This check stops any other git source, and every git source must name a commit
+# (`rev`), not a branch or tag.
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
 required-git-spec = "rev"
-allow-git = ["https://github.com/anomalyco/rune", "https://github.com/brenordv/rune"]
+allow-git = ["https://github.com/brenordv/rune"]
 
 # Every crate in the dependency tree must carry one of these licenses, or one
 # that its entry in `exceptions` allows. The list is the set the tree needed on
@@ -87,6 +93,9 @@ allow = [
 # An entry matches every version of its crate; a later release under some other
 # license outside `allow` still fails the check.
 exceptions = [
+    # OFL-1.1 is a font license. It covers the Inter and IBM Plex Mono files this
+    # crate bundles; the crate's own code is MIT.
+    { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
     # CC0-1.0 is GPL-compatible, but the FSF doesn't recommend it for software
     # (it has no patent grant).
     { crate = "notify", allow = ["CC0-1.0"] },

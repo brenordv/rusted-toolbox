@@ -24,7 +24,7 @@ use tracing::info;
 
 /// The request and file work of a window runs on this many threads.
 pub const WORKER_THREADS: usize = 2;
-/// What the speak window's event loop failing to start is reported with.
+/// What a failed start of the speak window is reported with: no event loop, or no window.
 pub const WINDOW_FAILURE: &str = "Could not start the speak window";
 
 /// The settings at `path` as the window starts with them; `Ok(None)` on a first run.
@@ -40,13 +40,13 @@ pub fn startup_config(runtime: &Runtime, path: &Path) -> Result<Option<SpeakConf
     Ok(config)
 }
 
-/// Opens the speak window over the settings at `config_path` and returns when it closes, with
-/// the reason when the window could not be created. Rune reads no process arguments: clap
-/// owns the command line.
+/// Runs the speak window over the settings at `config_path` and returns what [`run_watched`]
+/// returned. Closing the window ends the process inside Rune with exit code 0; nothing returns
+/// then. Rune reads no process arguments: clap owns the command line.
 ///
 /// # Errors
-/// When the settings file cannot be loaded, or the runtime, the HTTP client, or the window's
-/// event loop cannot start.
+/// When the settings file cannot be loaded, the runtime, the HTTP client, or the window's event
+/// loop cannot start, the event loop loses its display, or the window cannot be created.
 pub fn run(config_path: PathBuf) -> Result<Option<String>> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(WORKER_THREADS)

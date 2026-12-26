@@ -116,6 +116,8 @@ pub const COLUMN_ICON: f32 = ICON_SIZE + 2.0 * SPACE_SM;
 pub const TOOLTIP_MAX_CHARS: usize = 500;
 /// A stat tile's narrowest: room for "12,403/s" in the metric type; the strip wraps past it.
 pub const TILE_MIN_WIDTH: f32 = 120.0;
+/// The width a number wider than its stat tile fades out over, inside the tile's padding.
+pub const TILE_FADE: f32 = TYPE_METRIC.size * 0.3;
 /// Inset of a selected row's highlight from the pane edges, and its radius.
 pub const SELECTION_INSET: f32 = 4.0;
 pub const RADIUS_SELECTION: f32 = 6.0;
@@ -136,7 +138,7 @@ pub const SIDEBAR_FIELD_WIDTH: f32 = 220.0;
 /// The room a form's viewport keeps under a field that takes the focus from the keyboard or is
 /// typed in, so the field's issue shows with it. It holds an issue of four lines, the length of
 /// a regular expression's parse error.
-pub const ISSUE_ROOM: f32 = 96.0;
+pub const ISSUE_ROOM: f32 = 104.0;
 /// The caption row over a body editor: tall enough for a regular control, so a button appearing
 /// in it moves nothing.
 pub const CAPTION_ROW_HEIGHT: f32 = CONTROL_HEIGHT;

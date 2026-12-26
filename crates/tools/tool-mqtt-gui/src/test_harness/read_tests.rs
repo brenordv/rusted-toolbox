@@ -353,6 +353,48 @@ fn rules_typed_in_the_sidebar_reach_the_session_and_clear_takes_them_back() {
 }
 
 #[test]
+fn a_second_space_on_apply_rules_keeps_the_applied_rules_and_the_focus() {
+    let mut s = state();
+    s.read.rules = RulesForm::from_filters(RULES_SPEC, &containing(&["eggs"]));
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
+    h.focus("apply-rules");
+
+    let after_each_space = [(); 2].map(|()| {
+        h.key(Key::Text(" ".to_owned()));
+        (
+            h.name_of("read-rules-count"),
+            shared::is_disabled(&h.rt, "apply-rules"),
+            h.focused(),
+        )
+    });
+
+    let kept = (
+        Some("1 rule applied".to_owned()),
+        true,
+        Some("apply-rules".to_owned()),
+    );
+    assert_eq!(after_each_space, [kept.clone(), kept]);
+}
+
+#[test]
+fn tab_passes_apply_rules_while_no_rule_is_typed_or_applied() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+
+    let stops: Vec<_> = (0..30)
+        .filter_map(|_| {
+            h.key(Key::Tab);
+            h.focused()
+        })
+        .collect();
+
+    let reached = |key: &str| stops.iter().any(|stop| stop == key);
+    assert!(
+        reached("text-mode-trigger") && !reached("apply-rules"),
+        "{stops:?}"
+    );
+}
+
+#[test]
 fn the_sidebar_says_where_rules_go_and_locks_them_while_the_session_is_prepared() {
     const NEXT: &str = "Rules apply when you connect.";
     const LOCKED: &str = "Rules can change once connected.";

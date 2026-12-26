@@ -14,7 +14,7 @@ use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_core::engine::EngineEvent;
 use rstest::rstest;
 use rune::Key;
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 
 fn export_options(size: (f32, f32)) -> Harness {
     let mut h = export_selected(size);

@@ -6,8 +6,8 @@ use crate::test_support::{
     report, sample_report, supply_chain,
 };
 use common_gui_rune::test_harness::{
-    a11y_node, a11y_nodes, command, deliver, focus_is_inside, has_key, has_text, label_of, press,
-    press_key, rect, runtime_with_keys, settle, type_into,
+    a11y_node, a11y_nodes, command, deliver, focus_is_inside, focused_key, has_key, has_text,
+    is_disabled, label_of, press, press_key, rect, runtime_with_keys, settle, type_into,
 };
 use common_gui_rune::tokens::SPACE_MD;
 use dep_check_core::advisory::{Cvss, SourceName};
@@ -59,7 +59,7 @@ fn every_string(rt: &Runtime<DepCheckState>) -> Vec<String> {
         .into_iter()
         .filter_map(|element| element.text)
         .collect();
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     for node in a11y_nodes(&tree) {
         for field in ["name", "description"] {
             if let Some(text) = node[field].as_str() {
@@ -121,7 +121,7 @@ fn g10_outside_text_reaches_rows_and_descriptions_on_one_line_with_its_controls_
     let rt = showing(hostile_report(), WINDOW_SIZE);
 
     let strings = every_string(&rt);
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let described = row_node(&tree, "evil-one")["description"]
         .as_str()
         .unwrap_or_default()
@@ -177,6 +177,22 @@ fn g11_type_check_and_read_the_results() {
         label_of(&rt, &status_key("done")).as_deref(),
         Some("3 packages: 1 vulnerable, 1 clean, 1 not found.")
     );
+}
+
+#[test]
+fn check_keeps_the_focus_while_its_check_runs_and_after_it() {
+    let (state, services) = recording("serde");
+    let mut rt = window(state, WINDOW_SIZE);
+
+    press(&mut rt, CHECK_KEY);
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let running = (is_disabled(&rt, CHECK_KEY), focused_key(&rt));
+    answer(&mut rt, sample_report());
+    let ended = (is_disabled(&rt, CHECK_KEY), focused_key(&rt));
+
+    let check = Some(CHECK_KEY.to_owned());
+    assert_eq!(services.requests().len(), 1);
+    assert_eq!((running, ended), ((true, check.clone()), (false, check)));
 }
 
 #[test]
@@ -432,7 +448,7 @@ fn a_cut_sources_line_shows_140_characters_and_describes_the_whole_line() {
         .find(|element| element.key.as_deref() == Some(SOURCES_KEY))
         .and_then(|element| element.text)
         .expect("the sources caption");
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let group = a11y_node(&tree, SOURCES_GROUP_KEY).expect("the cut caption's group");
 
     assert!(
@@ -467,7 +483,7 @@ fn a_long_not_checked_reason_is_cut_in_the_row_and_whole_in_its_description() {
         .filter_map(|element| element.text)
         .find(|text| text.starts_with("no source answered"))
         .expect("the reason line");
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
 
     assert!(
         shown.chars().count() <= 141,
@@ -485,7 +501,7 @@ fn a_long_not_checked_reason_is_cut_in_the_row_and_whole_in_its_description() {
 fn g6_a_check_no_service_answered_shows_the_next_step_and_describes_the_whole_message() {
     let rt = showing(all_blocked_report(), WINDOW_SIZE);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let status = a11y_node(&tree, &status_key("failed")).expect("the status line");
     let Run::Failed { message, .. } = &rt.state.run else {
         panic!("not failed");
@@ -546,7 +562,7 @@ fn set_appearance_says_whether_it_changed_anything() {
 fn g15_every_focusable_node_is_named_and_rows_and_status_read_right() {
     let rt = showing(sample_report(), WINDOW_SIZE);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let unnamed: Vec<&Value> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| {
@@ -579,7 +595,7 @@ fn g15_a_malware_finding_reads_malicious() {
         WINDOW_SIZE,
     );
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
 
     assert_eq!(
         row_node(&tree, "evil@1.0.0")["name"],
@@ -620,7 +636,7 @@ fn many_packages(count: usize) -> Report {
 }
 
 fn mounted_rows(rt: &Runtime<DepCheckState>) -> usize {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_nodes(&tree)
         .into_iter()
         .filter(|node| {
@@ -634,7 +650,7 @@ fn mounted_rows(rt: &Runtime<DepCheckState>) -> usize {
 #[test]
 fn g16_a_thousand_rows_build_only_the_ones_in_view() {
     let mut rt = showing(many_packages(1_000), WINDOW_SIZE);
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     assert_eq!(
         row_node(&tree, "crate0@1.0.0")["name"],
         "Clean, crate0 1.0.0"

@@ -1,9 +1,10 @@
 use super::*;
 use crate::Ds;
 use crate::parts::{LineFieldSpec, line_field};
+use crate::tokens::TYPE_METRIC;
 use rstest::rstest;
 use rune::{FileDialogOptions, FileDialogResult, ScrollSpec, TextEdit, col, el, row};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, RollingText};
 use std::path::PathBuf;
 
 const FIELD_KEY: &str = "name";
@@ -23,7 +24,7 @@ fn view(form: &Form, _: &mut Cx<Form>) -> El {
     let k = form.ds.kit(true);
     let open = Button::new("Open…")
         .variant(ButtonVariant::Neutral)
-        .on_press_tx(|_: &mut Form, tx: &mut Tx| {
+        .on_press(|_: &mut Form, tx: &mut Tx| {
             tx.open_file(
                 FileDialogOptions {
                     title: "Open a file".to_owned(),
@@ -36,7 +37,7 @@ fn view(form: &Form, _: &mut Cx<Form>) -> El {
         .key(OPEN_KEY);
     let copy = Button::new("Copy")
         .variant(ButtonVariant::Ghost)
-        .on_press_tx(|form: &mut Form, tx: &mut Tx| tx.copy(form.name.text.to_string()))
+        .on_press(|form: &mut Form, tx: &mut Tx| tx.copy(form.name.text.to_string()))
         .build(k)
         .key(COPY_KEY);
     col()
@@ -207,6 +208,45 @@ fn past_the_window_names_what_no_scroll_can_bring_into_view(
         .filter_map(|line| line.split_once(": ")?.0.rsplit('/').next())
         .collect();
     assert_eq!(named, expected, "{past:?}");
+}
+
+/// A rolling number whose box starts at `at`.
+struct Rolling {
+    ds: Ds,
+    at: (f32, f32),
+}
+
+fn rolling_view(rolling: &Rolling, _: &mut Cx<Rolling>) -> El {
+    let (x, y) = rolling.at;
+    let number = RollingText::new("number", "1,234")
+        .value(1_234.0)
+        .font(TYPE_METRIC)
+        .build(rolling.ds.kit(true));
+    col()
+        .child(el().w(1.0).h(y))
+        .child(row().child(el().w(x).h(1.0)).child(number))
+}
+
+#[rstest]
+#[case::inside((20.0, 0.0), (false, false))]
+#[case::past_the_bottom((20.0, SIZE.1 - 4.0), (true, false))]
+#[case::past_the_right((SIZE.0 - 4.0, 0.0), (true, true))]
+fn past_the_window_judges_a_rolling_number_by_its_box_and_its_parts_by_their_width(
+    #[case] at: (f32, f32),
+    #[case] expected: (bool, bool),
+) {
+    let rt = runtime_at(Rolling { ds: Ds::new(), at }, rolling_view, SIZE);
+
+    let past = past_the_window(&rt, SIZE);
+
+    let number = element(&rt, "number").path;
+    let of_number = past
+        .iter()
+        .any(|line| line.starts_with(&format!("{number}: ")));
+    let of_a_part = past
+        .iter()
+        .any(|line| line.starts_with(&format!("{number}/")));
+    assert_eq!((of_number, of_a_part), expected, "{past:?}");
 }
 
 #[test]

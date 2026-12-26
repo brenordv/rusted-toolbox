@@ -64,7 +64,7 @@ fn a_typed_secret_reaches_neither_the_element_tree_nor_accessibility() {
     s.form.connection_string.edit_mut().replace_text(MARKER);
     let mut rt = runtime(s);
     let hidden = (
-        rt.accessibility_json().to_string(),
+        common_gui_rune::test_harness::a11y_json(&rt).to_string(),
         format!("{:?}", rt.elements()),
     );
 
@@ -76,7 +76,7 @@ fn a_typed_secret_reaches_neither_the_element_tree_nor_accessibility() {
     rt.invalidate();
     settle(&mut rt);
     let revealed = (
-        rt.accessibility_json().to_string(),
+        common_gui_rune::test_harness::a11y_json(&rt).to_string(),
         format!("{:?}", rt.elements()),
     );
 

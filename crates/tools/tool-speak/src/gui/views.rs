@@ -11,8 +11,8 @@ use crate::design::{
 use common_gui_rune::keys::{area_chord, is_chord, type_newline};
 use common_gui_rune::motion::CONTROL_PAIR;
 use common_gui_rune::parts::{
-    EditorHeight, EditorSpec, LineFieldSpec, StatusLines, Tone, action_row, caption, choice_switch,
-    detail_row, field_label, hairline, line_field, status_line, text_editor,
+    EditorHeight, EditorSpec, KeepsFocus, LineFieldSpec, StatusLines, Tone, action_row, caption,
+    choice_switch, detail_row, field_label, hairline, line_field, status_line, text_editor,
 };
 use common_gui_rune::tokens::{
     CONTROL_HEIGHT, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_MONO,
@@ -274,7 +274,7 @@ fn reaction_button(k: &Kit, index: usize, tag: &str) -> El {
     };
     let button = Button::new(shown)
         .variant(ButtonVariant::Outline)
-        .on_press_tx(move |s: &mut SpeakState, tx: &mut Tx| press_reaction(s, index, tx))
+        .on_press(move |s: &mut SpeakState, tx: &mut Tx| press_reaction(s, index, tx))
         .build(k)
         .key(reaction_key(index))
         .label(format!("Insert {}", reaction_word(&tag)))
@@ -317,7 +317,8 @@ fn compose_actions(s: &SpeakState, k: &Kit) -> El {
             dispatch(s, Input::GeneratePressed);
         })
         .build(k)
-        .key(GENERATE_KEY);
+        .key(GENERATE_KEY)
+        .keep_focus_while(s.is_generating());
     action_row(
         k,
         COMPOSE_ACTIONS_KEY,
@@ -381,9 +382,10 @@ fn settings(s: &SpeakState, k: &Kit, layer: &mut Vec<El>) -> El {
         } else {
             ButtonVariant::Submit
         })
-        .on_press_tx(press_save)
+        .on_press(press_save)
         .build(k)
-        .key(SAVE_KEY);
+        .key(SAVE_KEY)
+        .keep_focus_while(s.is_saving());
     filling_col().child(body).child(action_row(
         k,
         SETTINGS_FOOTER_KEY,

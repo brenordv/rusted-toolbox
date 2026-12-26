@@ -5,10 +5,14 @@ use super::{Harness, shared};
 use crate::state::{Input, SheetPurpose};
 use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PORT_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY};
 use common_gui_rune::tokens::WORKSPACE_SIZE;
-use rune::Key;
+use rstest::rstest;
+use rune::{Key, KeyPlatform};
 
+/// The newest card's View details, its first control.
+const FRONT_DETAILS: &str = "toast-3-details";
 /// The newest card's Close.
 const FRONT_CLOSE: &str = "toast-3-close";
+const TYPED_HOST: &str = "broker.example";
 
 fn fanned_out(h: &Harness) -> bool {
     h.state().notices().toasts().stack().expanded()
@@ -98,11 +102,64 @@ fn alt_t_with_a_control_focused_fans_the_toasts_out_and_escape_folds_them() {
 }
 
 #[test]
-fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
+fn alt_t_over_the_sheet_puts_the_focus_on_the_front_notification() {
     let mut sheet = toasts(WORKSPACE_SIZE);
     sheet.deliver(Input::OpenSheet(SheetPurpose::Connect));
-    sheet.press(HOST_KEY);
-    let in_the_field = shared::focus_is_inside(&sheet.rt, HOST_KEY);
+    sheet.focus(TLS_KEY);
+    let on_the_switch = shared::focus_is_inside(&sheet.rt, TLS_KEY);
+
+    sheet.alt_t();
+
+    assert!(on_the_switch, "the focus did not start on the TLS switch");
+    assert!(fanned_out(&sheet));
+    assert_eq!(sheet.focused().as_deref(), Some(FRONT_DETAILS));
+    assert!(sheet.state().sheet.is_some());
+}
+
+/// The sheet over three toasts with the keyboard rules of `platform`. The focus is in the Host
+/// field, after the last character of [`TYPED_HOST`].
+fn host_field_under_toasts(platform: KeyPlatform) -> Harness {
+    let mut sheet = toasts(WORKSPACE_SIZE);
+    sheet.deliver(Input::OpenSheet(SheetPurpose::Connect));
+    sheet.type_into(HOST_KEY, TYPED_HOST);
+    sheet.rt.set_key_platform(platform);
+    assert!(
+        shared::focus_is_inside(&sheet.rt, HOST_KEY),
+        "the focus did not start in the Host field"
+    );
+    sheet
+}
+
+#[rstest]
+#[case::windows(KeyPlatform::Windows)]
+#[case::linux(KeyPlatform::Linux)]
+fn alt_t_in_a_sheet_field_puts_the_focus_on_the_front_notification_off_macos(
+    #[case] platform: KeyPlatform,
+) {
+    let mut sheet = host_field_under_toasts(platform);
+
+    sheet.alt_t();
+
+    assert!(fanned_out(&sheet));
+    assert_eq!(sheet.focused().as_deref(), Some(FRONT_DETAILS));
+    assert_eq!(sheet.state().form.host.text, TYPED_HOST);
+    assert!(sheet.state().sheet.is_some());
+}
+
+#[test]
+fn option_t_in_a_sheet_field_types_on_macos_and_leaves_the_toasts_folded() {
+    let mut sheet = host_field_under_toasts(KeyPlatform::Mac);
+
+    sheet.alt_t();
+
+    assert_eq!(sheet.state().form.host.text, format!("{TYPED_HOST}t"));
+    assert!(!fanned_out(&sheet));
+    assert!(shared::focus_is_inside(&sheet.rt, HOST_KEY));
+    assert!(sheet.state().sheet.is_some());
+}
+
+#[test]
+fn alt_t_does_nothing_while_the_details_are_open() {
     let mut details = toasts(WORKSPACE_SIZE);
     details.deliver(Input::ShowDetails {
         title: "Connection failed".to_owned(),
@@ -110,10 +167,8 @@ fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
         toast: None,
     });
 
-    sheet.alt_t();
     details.alt_t();
 
-    assert!(in_the_field && !fanned_out(&sheet));
     assert!(details.state().notices().details().is_some());
     assert!(!fanned_out(&details));
 }

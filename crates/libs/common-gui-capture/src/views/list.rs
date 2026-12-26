@@ -282,7 +282,7 @@ fn new_messages_pill<S: 'static>(k: &Kit, tail: &TailState, scroll_key: &'static
             parts::floating_pill(k, "new-messages", &label)
                 .role("button")
                 .label(label.clone())
-                .on_press_tx(move |_: &mut S, tx: &mut Tx| tx.scroll_to_bottom(scroll_key)),
+                .on_press(move |_: &mut S, tx: &mut Tx| tx.scroll_to_bottom(scroll_key)),
         )
 }
 

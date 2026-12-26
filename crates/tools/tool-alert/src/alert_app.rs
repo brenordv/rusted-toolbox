@@ -105,11 +105,13 @@ pub fn exit_code(window_failure: Option<&str>) -> i32 {
     }
 }
 
-/// Runs alert: the tester with `--gui`, the alert otherwise. Returns when the window closes,
-/// with the reason when the window could not be created.
+/// Runs alert, the tester with `--gui` and the alert otherwise, and returns what [`run_watched`]
+/// returned. Closing the window ends the process inside Rune with exit code 0; nothing returns
+/// then.
 ///
 /// # Errors
-/// When the body is blank, or the window's event loop cannot start.
+/// When the body is blank, the window's event loop cannot start or loses its display, or the
+/// window cannot be created.
 pub fn run(args: AlertArgs) -> Result<Option<String>> {
     match mode(args)? {
         Mode::Show(spec) => show(spec),
@@ -117,7 +119,7 @@ pub fn run(args: AlertArgs) -> Result<Option<String>> {
     }
 }
 
-/// What the alert window's event loop failing to start is reported with.
+/// What a failed start of the alert window is reported with: no event loop, or no window.
 pub const ALERT_WINDOW_FAILURE: &str = "Could not start the alert window";
 
 /// Shows the alert above other windows at its fixed size. Rune reads no process arguments:
@@ -139,13 +141,11 @@ pub fn alert_app(spec: AlertSpec) -> App<AlertState> {
     app_spec.on_key = Some(window::window_key);
     let app = App::new(app_spec);
     let poster = app.handle();
-    let options = WindowOptions {
-        always_on_top: true,
-        resizable: false,
-        min_size: Some(ALERT_SIZE),
-        max_size: Some(ALERT_SIZE),
-        ..WindowOptions::default()
-    };
+    let mut options = WindowOptions::default();
+    options.always_on_top = true;
+    options.resizable = false;
+    options.min_size = Some(ALERT_SIZE);
+    options.max_size = Some(ALERT_SIZE);
     app.window_options(options)
         .on_close(window::on_close)
         .init(move || {

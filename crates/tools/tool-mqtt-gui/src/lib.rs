@@ -36,13 +36,15 @@ pub const WORKER_THREADS: usize = 2;
 /// What the window's event loop failing to start is reported with.
 pub const WINDOW_FAILURE: &str = "Could not start the mqtt window";
 
-/// Opens the window and returns once the app quits, with the reason when the window could not be
-/// created. The app starts without profiles when there is no workspace. Rune reads none of the
-/// process's arguments.
+/// Runs the window and returns what [`run_watched`] returned. Any quit ends the process inside
+/// Rune with exit code 0; nothing returns then. That includes the quit after a window that could
+/// not be created: the app keeps running without one until the watch of [`run_watched`] quits it.
+/// The app starts without profiles when there is no workspace. Rune reads none of the process's
+/// arguments.
 ///
 /// # Errors
-/// When the working directory cannot be read, and when the runtime or the window's event loop
-/// cannot start.
+/// When the working directory cannot be read, the runtime or the window's event loop cannot
+/// start, or the event loop loses its display.
 pub fn run(file_logging: FileLogging) -> Result<Option<String>> {
     let launch_folder = std::env::current_dir().context("Failed to read the working directory")?;
     let workspace = locate_workspace();

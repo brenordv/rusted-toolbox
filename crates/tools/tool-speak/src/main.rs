@@ -14,7 +14,8 @@ use tracing::error;
 fn main() {
     let args = initialize();
 
-    // `Ok(Some(reason))` is a window that could not be created; only `--gui` opens one.
+    // `Ok(Some(reason))` is the window watch's reason for ending the app, so only `--gui` gives
+    // one. A window that could not be created is an `Err`.
     let result = config_path().and_then(|config_path| {
         if args.gui {
             gui::run(config_path)

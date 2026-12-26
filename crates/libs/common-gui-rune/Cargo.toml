@@ -10,9 +10,9 @@ license.workspace = true
 [features]
 # Dev-only headless test helpers and contrast-contract helpers. A consumer lists this crate
 # under [dev-dependencies] with the feature on; release builds leave it out.
-test-harness = ["dep:serde_json"]
+test-harness = ["dep:serde_json", "rune/json"]
 # Dev-only `window::run_demo`, for a tool's demo binary. Release builds leave it out.
-demo = []
+demo = ["rune/devtools"]
 
 [dependencies]
 # Internal
@@ -31,5 +31,6 @@ unicode-segmentation = { workspace = true }
 windows = { workspace = true, features = ["UI_ViewManagement"] }
 
 [dev-dependencies]
+rune = { workspace = true, features = ["json"] }
 rstest = { workspace = true }
 serde_json = { workspace = true }

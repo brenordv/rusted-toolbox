@@ -18,7 +18,7 @@ use common_gui_rune::tokens::{
     CONTENT_MIN, INSPECTOR_MAX, INSPECTOR_MIN, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH,
     WORKSPACE_MIN, WORKSPACE_SIZE,
 };
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use rune::{ElementInfo, Key};
 use rune_kit::PaneState;
 

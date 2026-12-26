@@ -182,6 +182,102 @@ fn the_hotkey_fans_out_onto_the_front_card_and_escape_folds() {
     );
 }
 
+/// [`view`]'s toasts over an open sheet.
+fn view_under_a_sheet(host: &Host, _: &mut Cx<Host>) -> El {
+    let k = host.ds.kit(true);
+    let mut layer = Vec::new();
+    crate::parts::sheet(
+        k,
+        crate::parts::SheetFrame {
+            key: "form",
+            title: "Form",
+            width: 400.0,
+        },
+        |_: &mut Host, _: &mut Tx| {},
+        col().child(rune::text("body")),
+        rune::row().child(details_button(k, OPEN_KEY, |_: &mut Host, _: &mut Tx| {})),
+        &mut layer,
+    );
+    toast_stack(host, k, &mut layer);
+    rune_kit::root(col(), layer)
+}
+
+fn shift_tab(rt: &mut Runtime<Host>) {
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(rt);
+}
+
+/// The controls of [`long_three`]'s cards from the front card up, each card's View details
+/// before its Close.
+fn controls_from_the_front(rt: &Runtime<Host>) -> Vec<String> {
+    let entries = rt.state.notices.toasts().entries();
+    entries
+        .iter()
+        .rev()
+        .flat_map(|entry| [details_key(entry.id), close_key(entry.id)])
+        .collect()
+}
+
+#[rstest]
+#[case::alone(view)]
+#[case::over_a_sheet(view_under_a_sheet)]
+fn tab_goes_from_the_front_card_up_the_deck_and_shift_tab_back(
+    #[case] view: fn(&Host, &mut Cx<Host>) -> El,
+) {
+    let mut rt = runtime_with_keys(host(long_three()), view, keys, SIZE);
+    let controls = controls_from_the_front(&rt);
+
+    hotkey(&mut rt);
+    let mut forward = vec![focused_key(&rt).unwrap()];
+    for _ in 1..controls.len() {
+        press_key(&mut rt, Key::Tab);
+        forward.push(focused_key(&rt).unwrap());
+    }
+    let mut back = vec![focused_key(&rt).unwrap()];
+    for _ in 1..controls.len() {
+        shift_tab(&mut rt);
+        back.push(focused_key(&rt).unwrap());
+    }
+
+    assert_eq!(forward, controls);
+    back.reverse();
+    assert_eq!(back, controls);
+}
+
+#[test]
+fn tab_past_the_last_card_goes_back_into_the_sheet() {
+    let mut rt = runtime_with_keys(host(long_three()), view_under_a_sheet, keys, SIZE);
+
+    hotkey(&mut rt);
+    for _ in 0..controls_from_the_front(&rt).len() {
+        press_key(&mut rt, Key::Tab);
+    }
+
+    assert!(focus_is_inside(&rt, "form-dialog"));
+}
+
+#[test]
+fn shift_tab_on_the_first_control_goes_back_into_the_sheet() {
+    let mut rt = runtime_with_keys(host(long_three()), view_under_a_sheet, keys, SIZE);
+
+    hotkey(&mut rt);
+    let started_on = focused_key(&rt);
+    shift_tab(&mut rt);
+
+    assert_eq!(started_on.as_ref(), controls_from_the_front(&rt).first());
+    assert!(
+        focus_is_inside(&rt, "form-dialog"),
+        "focus: {:?}",
+        focused_key(&rt)
+    );
+}
+
 #[test]
 fn the_hotkey_with_no_toast_leaves_focus_alone() {
     let mut rt = runtime_with_keys(host(Notices::default()), view, keys, SIZE);

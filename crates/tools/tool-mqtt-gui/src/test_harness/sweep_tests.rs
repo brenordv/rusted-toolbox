@@ -21,7 +21,7 @@ use common_gui_rune::tokens::{
     CONTENT_MIN, CONTROL_HEIGHT, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM,
     TOOLBAR_HEIGHT, WORKSPACE_MIN, WORKSPACE_SIZE,
 };
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use rune::{ElementInfo, Runtime};
 
 const INTERACTIVE: [&str; 11] = [

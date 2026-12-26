@@ -18,9 +18,10 @@ use common_gui_capture::views::profiles::{
     NEW_PROFILE_NAME_KEY, NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, NOTE_KEY as PROFILE_NOTE_KEY,
     PICKER_KEY, ROW_ISSUE_KEY,
 };
+use common_gui_rune::test_harness::is_disabled;
 use common_gui_rune::tokens::{TYPE_CAPTION, WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use rune::text::{RichLayoutOptions, measure_with};
 use rune::{Key, KeyEvent, Mods};
 
@@ -613,6 +614,19 @@ fn recalled_names_survive_focus_caret_moves_a_method_switch_a_save_and_a_reopen(
     assert!(form.connection_string.is_stored(), "the save settled");
     assert_eq!(form.namespace.text, "orders.servicebus.windows.net");
     assert!(form.recalled_fields().namespace && form.recalled_fields().event_hub);
+}
+
+#[test]
+fn save_config_keeps_the_focus_while_it_saves_and_after_it() {
+    let mut h = recalled_sheet();
+
+    h.press("save-config");
+    let saving = (is_disabled(&h.rt, "save-config"), focused_key(&h.rt));
+    h.deliver(Input::ConfigSaved(Ok(())));
+    let saved = (is_disabled(&h.rt, "save-config"), focused_key(&h.rt));
+
+    let save = Some("save-config".to_owned());
+    assert_eq!((saving, saved), ((true, save.clone()), (false, save)));
 }
 
 #[derive(Clone, Copy, Debug)]

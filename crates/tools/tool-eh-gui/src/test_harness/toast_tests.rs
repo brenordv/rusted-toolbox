@@ -7,7 +7,7 @@ use common_gui_rune::Ds;
 use common_gui_rune::notices::DONE_KEY;
 use common_gui_rune::notices::ToastKind;
 use common_gui_rune::toast::{toast_of_control, toast_size};
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use rune::{Key, KeyEvent, Mods};
 use rune_kit::toast_stack::GAP;
 

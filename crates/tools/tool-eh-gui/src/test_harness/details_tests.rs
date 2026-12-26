@@ -14,7 +14,7 @@ use common_gui_rune::notices::{COPY_KEY, DONE_KEY, FEEDBACK_FOR};
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use eh_core::engine::EngineEvent;
 use eh_core::producer::{SendEnd, SendSummary};
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use rune::{Key, KeyEvent, Mods};
 use std::time::Duration;
 

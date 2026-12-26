@@ -119,7 +119,7 @@ fn a_text_editor_mounts_with_its_label_and_a_height_of_its_roles_lines(#[case] f
         .map(|element| element.rect[3]);
 
     assert_eq!(label_of(&rt, "input").as_deref(), Some("Notes"));
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let input = a11y_nodes(&tree)
         .into_iter()
         .find(|node| node["name"] == "Notes")
@@ -151,7 +151,7 @@ fn a_long_status_shows_cut_and_carries_the_whole_text_as_its_description() {
     let whole = format!("Couldn't reach the server: {}", "x".repeat(200));
     let rt = runtime(form(TYPE_BODY, &whole));
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let status = a11y_node(&tree, STATUS_KEY).unwrap();
     let name = status["name"].as_str().unwrap_or_default();
 
@@ -172,7 +172,7 @@ fn a_long_status_shows_cut_and_carries_the_whole_text_as_its_description() {
 fn a_short_status_is_named_by_its_text_and_has_no_description() {
     let rt = runtime(form(TYPE_BODY, "Saved"));
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let status = a11y_node(&tree, STATUS_KEY).unwrap();
 
     assert_eq!(status["name"], "Saved");
@@ -192,7 +192,7 @@ fn a_one_line_status_stays_one_caption_line_tall() {
 fn a_line_field_is_named_by_its_label_and_shows_its_placeholder() {
     let rt = runtime(form(TYPE_BODY, "ok"));
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let named: Vec<_> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| node["name"] == "Server")
@@ -209,7 +209,7 @@ fn a_line_field_with_an_issue_shows_it_as_a_status_under_the_field() {
     with_issue.line_issue = Some("The server address is blank".to_owned());
     let rt = runtime(with_issue);
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let issue = a11y_node(&tree, LINE_ISSUE_KEY).unwrap();
 
     assert_eq!(issue["role"], "status", "{issue}");

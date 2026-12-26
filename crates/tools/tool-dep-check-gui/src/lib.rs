@@ -34,16 +34,17 @@ pub const USER_AGENT: &str = concat!(
 
 /// The checks run on this many threads.
 pub const WORKER_THREADS: usize = 2;
-/// What the dep-check window's event loop failing to start is reported with.
+/// What a failed start of the dep-check window is reported with: no event loop, or no window.
 pub const WINDOW_FAILURE: &str = "Could not start the dep-check window";
 
-/// Opens the dep-check window and returns once it is closed, with the reason when the window
-/// could not be created. A check still running when the window closes is dropped: its report
-/// was only for the screen, and each source's rate-limit change is saved as that source
-/// finishes. Rune reads none of the process's arguments.
+/// Runs the dep-check window and returns what [`run_watched`] returned. Closing the window ends
+/// the process inside Rune with exit code 0; nothing returns then. A check still running is
+/// dropped: its report was only for the screen, and each source's rate-limit change is saved as
+/// that source finishes. Rune reads none of the process's arguments.
 ///
 /// # Errors
-/// When the runtime, the HTTP clients, or the window's event loop cannot start.
+/// When the runtime, the HTTP clients, or the window's event loop cannot start, the event loop
+/// loses its display, or the window cannot be created.
 pub fn run(file_logging: FileLogging) -> Result<Option<String>> {
     info!(
         version = env!("CARGO_PKG_VERSION"),

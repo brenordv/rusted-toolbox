@@ -80,7 +80,7 @@ fn each_way_of_closing_has_its_log_word(#[case] closed_by: ClosedBy, #[case] wor
 fn the_detached_alert_is_an_untitled_dialog_with_close() {
     let rt = runtime(AlertState::detached());
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let dialog = a11y_node(&tree, ROOT_KEY).unwrap();
 
     assert_eq!(dialog["name"], DEFAULT_DIALOG_NAME, "{dialog}");
@@ -177,7 +177,7 @@ fn the_root_is_a_dialog_named_by_the_title_and_described_by_the_body(
 ) {
     let rt = runtime(shown_long_ago(title, BODY));
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let dialog = a11y_node(&tree, ROOT_KEY).unwrap();
 
     assert_eq!(dialog["role"], "dialog", "{dialog}");
@@ -283,7 +283,7 @@ fn a_posted_sound_issue_shows_as_a_warning_status_and_close_still_closes() {
 
     rt.update_if(|state, _| state.set_sound_issue(Some(SOUND_ISSUE.to_owned())));
     settle(&mut rt);
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let status = a11y_node(&tree, SOUND_ISSUE_KEY).unwrap().clone();
     press(&mut rt, CLOSE_KEY);
 
@@ -358,7 +358,7 @@ fn control_and_bidirectional_characters_in_the_title_and_body_show_as_spaces() {
     let state = not_yet_shown(Some("Done\u{202E}now"), "one\u{7}two\nthree\u{202E}four");
     let rt = runtime(state);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let dialog = a11y_node(&tree, ROOT_KEY).unwrap();
 
     assert_eq!(dialog["name"], "Done now");

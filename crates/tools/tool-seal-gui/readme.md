@@ -121,7 +121,7 @@ Closing the window during a job lets that job finish before the program exits.
 
 File dialogs go through the XDG desktop portal (most desktops ship one; on a
 minimal system install `xdg-desktop-portal` and a backend for your desktop).
-Wayland delivers no dropped files to the window, so use "Add files…" there.
+The Files list takes dropped files on X11 and on Wayland.
 
 ## Exit codes
 

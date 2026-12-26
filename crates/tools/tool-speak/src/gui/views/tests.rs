@@ -4,8 +4,8 @@ use crate::design::{WINDOW_MIN, WINDOW_SIZE};
 use crate::gui::state::FIRST_RUN_STATUS;
 use crate::gui::test_support::{Call, Recording, SERVER, clip, config, config_path, recording};
 use common_gui_rune::test_harness::{
-    self, FRAME, a11y_node, bottom, command, command_mods, focus_is_inside, has_key, has_text,
-    is_disabled, press, press_key, rect, runtime_with_keys, settle, type_into,
+    self, FRAME, a11y_node, bottom, command, command_mods, focus_is_inside, focused_key, has_key,
+    has_text, is_disabled, press, press_key, rect, runtime_with_keys, settle, type_into,
 };
 use rstest::rstest;
 use rune::{Key, Runtime};
@@ -51,7 +51,7 @@ fn focused_among(rt: &Runtime<SpeakState>, keys: &[&'static str]) -> Option<&'st
 }
 
 fn node(rt: &Runtime<SpeakState>, key: &str) -> Value {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_node(&tree, key)
         .cloned()
         .unwrap_or_else(|| panic!("no accessibility node keyed {key}"))
@@ -183,6 +183,41 @@ fn a_second_press_of_generate_while_generating_asks_for_nothing_more() {
     command(&mut rt, Key::Enter);
 
     assert_eq!(services.calls().len(), 1);
+}
+
+#[test]
+fn generate_keeps_the_focus_while_it_works_and_after_it() {
+    let (mut rt, services) = window(Some(config()));
+    type_into(&mut rt, TEXT_KEY, SPOKEN);
+
+    press(&mut rt, GENERATE_KEY);
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let working = (is_disabled(&rt, GENERATE_KEY), focused_key(&rt));
+    deliver(&mut rt, Input::Generated(Ok(clip())));
+    let ended = (is_disabled(&rt, GENERATE_KEY), focused_key(&rt));
+
+    let generate = Some(GENERATE_KEY.to_owned());
+    assert_eq!(services.calls().len(), 1);
+    assert_eq!(
+        (working, ended),
+        ((true, generate.clone()), (false, generate))
+    );
+}
+
+#[test]
+fn save_keeps_the_focus_while_it_works_and_after_it() {
+    let (mut rt, services) = window(Some(config()));
+    command(&mut rt, Key::Command('2'));
+
+    press(&mut rt, SAVE_KEY);
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let working = (is_disabled(&rt, SAVE_KEY), focused_key(&rt));
+    deliver(&mut rt, Input::ConfigSaved(Ok(config())));
+    let ended = (is_disabled(&rt, SAVE_KEY), focused_key(&rt));
+
+    let save = Some(SAVE_KEY.to_owned());
+    assert_eq!(services.calls().len(), 1);
+    assert_eq!((working, ended), ((true, save.clone()), (false, save)));
 }
 
 #[test]

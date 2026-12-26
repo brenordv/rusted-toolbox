@@ -24,7 +24,7 @@ use common_gui_rune::tokens::{
 };
 use eh_core::producer::{SendEnd, SendSummary};
 use rune::Runtime;
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use serde_json::Value;
 use std::time::Duration;
 

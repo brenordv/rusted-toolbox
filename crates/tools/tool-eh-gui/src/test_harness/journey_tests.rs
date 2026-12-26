@@ -3,7 +3,7 @@ use super::journeys::{
     CAPTURED, Capturing, connect_and_capture, namespace_of, orders, send_batched,
 };
 use super::services::ServiceCall;
-use super::{Harness, has_text};
+use super::{Harness, focused_key, has_text};
 use crate::archive::ArchiveInput;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
@@ -12,15 +12,19 @@ use crate::read::InspectorInput;
 use crate::send::SendInput;
 use crate::state::{Input, ListSection};
 use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEND_BUTTON_KEY, SWITCH_KEY};
+use common_capture::filters::TextFilter;
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::archive::BulkExport;
 use common_gui_capture::compose::PacingChoice;
 use common_gui_capture::inspector::{ExportPicks, export_file_name};
 use common_gui_capture::list::RowSource;
+use common_gui_capture::rules::TextMode;
 use common_gui_capture::views::search::SEARCH_KEY;
+use common_gui_rune::test_harness::is_disabled;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_core::engine::EngineCommand;
 use eh_core::producer::{SendEnd, SendSummary};
+use rune::rune_a11y::Action;
 use rune::{FileDialogKind, Key};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -253,6 +257,130 @@ fn cancel_during_a_paced_wait_sets_the_flag_the_worker_polls() {
     assert_eq!(label.as_deref(), Some("Canceling"));
     assert!(h.has_key("send-status-done-cancelled"));
     assert!(!h.state().send.is_running());
+}
+
+/// Whether the button keyed `key` reads as disabled, and the key of what has the focus.
+fn button_and_focus(h: &Harness, key: &str) -> (bool, Option<String>) {
+    (is_disabled(&h.rt, key), focused_key(&h.rt))
+}
+
+#[test]
+fn send_and_its_cancel_keep_the_focus_until_the_run_ends() {
+    let (mut h, run, _) = paced_send();
+    let sending = button_and_focus(&h, SEND_BUTTON_KEY);
+    h.press("send-cancel");
+    let canceling = button_and_focus(&h, "send-cancel");
+    h.deliver(Input::Send(SendInput::Finished {
+        run,
+        summary: finished(1, SendEnd::Cancelled),
+        close_error: None,
+    }));
+    let ended = button_and_focus(&h, SEND_BUTTON_KEY);
+
+    let send = Some(SEND_BUTTON_KEY.to_owned());
+    assert_eq!(
+        [sending, canceling, ended],
+        [
+            (true, send.clone()),
+            (true, Some("send-cancel".to_owned())),
+            (false, send)
+        ]
+    );
+}
+
+#[test]
+fn a_finished_send_leaves_the_focus_on_send() {
+    let (mut h, run, _) = paced_send();
+
+    h.deliver(Input::Send(SendInput::Finished {
+        run,
+        summary: finished(10, SendEnd::Completed),
+        close_error: None,
+    }));
+
+    let send = Some(SEND_BUTTON_KEY.to_owned());
+    assert_eq!(button_and_focus(&h, SEND_BUTTON_KEY), (false, send));
+}
+
+#[test]
+fn export_message_keeps_the_focus_while_its_dialog_is_open_and_after_it() {
+    let mut h = export_dialog_open();
+    let open = button_and_focus(&h, "export-message");
+    h.answer_dialog(None);
+    let answered = button_and_focus(&h, "export-message");
+
+    let export = Some("export-message".to_owned());
+    assert_eq!((open, answered), ((true, export.clone()), (false, export)));
+}
+
+#[test]
+fn search_and_the_bulk_cancel_keep_the_focus_while_they_work() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    h.command(Key::Command('2'));
+    h.press("archive-search-button");
+    let searching = button_and_focus(&h, "archive-search-button");
+    let Some(ServiceCall::SearchArchive(request)) = h.take_calls().pop() else {
+        panic!("Search asked for no page");
+    };
+    h.deliver(Input::Archive(ArchiveInput::PageLoaded {
+        generation: request.generation,
+        elapsed_ms: 1,
+        result: Ok(page(messages(3), None)),
+    }));
+    let found = button_and_focus(&h, "archive-search-button");
+    h.press("bulk-export");
+    h.press("bulk-cancel");
+    let canceling = button_and_focus(&h, "bulk-cancel");
+
+    let search = Some("archive-search-button".to_owned());
+    assert_eq!(
+        [searching, found, canceling],
+        [
+            (true, search.clone()),
+            (false, search),
+            (true, Some("bulk-cancel".to_owned()))
+        ]
+    );
+}
+
+#[test]
+fn a_second_space_on_apply_rules_keeps_the_applied_rules_and_the_focus() {
+    let mut s = state();
+    s.read.rules.text_mode = TextMode::Contains;
+    s.read.rules.text.replace_text("eggs");
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
+    h.rt.accessibility_action("apply-rules", Action::Focus, None);
+    h.settle();
+
+    let after_each_space = [(); 2].map(|()| {
+        h.key(Key::Text(" ".to_owned()));
+        let applied = h.state().read.rules_applied.text.clone();
+        (applied, button_and_focus(&h, "apply-rules"))
+    });
+
+    let kept = (
+        Some(TextFilter::Contains(vec!["eggs".to_owned()])),
+        (true, Some("apply-rules".to_owned())),
+    );
+    assert_eq!(after_each_space, [kept.clone(), kept]);
+}
+
+#[test]
+fn tab_passes_apply_rules_while_no_rule_is_typed_or_applied() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+
+    let stops: Vec<_> = (0..30)
+        .filter_map(|_| {
+            h.key(Key::Tab);
+            focused_key(&h.rt)
+        })
+        .collect();
+
+    let reached = |key: &str| stops.iter().any(|stop| stop == key);
+    assert!(
+        reached("text-mode-trigger") && !reached("apply-rules"),
+        "{stops:?}"
+    );
 }
 
 #[test]

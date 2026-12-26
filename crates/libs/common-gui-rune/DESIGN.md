@@ -8,7 +8,7 @@ differs today and why.
 Shared code lives in this crate (`common-gui-rune`); names in `code` are its items unless a
 section says otherwise. Section 7 lists the parts that still live inside one app and what moving
 one involves. Rune APIs named here were read at the workspace's pinned rev,
-`6cf05a0ee0f445c25a33ceeede066b78bd73ef6a` of `brenordv/rune` (links in section 16); a Rune bump
+`e21fa62461c44817237c911f565ca0e07113b33e` of `brenordv/rune` (links in section 16); a Rune bump
 re-checks the facts in section 7. Pointer and keyboard only; nothing here is sized for touch.
 
 ## 1. Direction
@@ -61,8 +61,10 @@ Rules for every shape:
   and scrolls inside. A box never grows with its content. A box that only scrolls once it
   holds text does not take the wheel while empty. A standing caption, a confirm, and a
   wrapped value take their height from the outer scroll, which exists for them and for large
-  text settings, not for the rest layout: the wheel goes to the innermost scroll viewport and
-  is never handed up.
+  text settings, not for the rest layout.
+- A scroll box at its end hands the wheel to the scroll viewport around it, unless it sets
+  `OverscrollBehavior::Contain`. The boxes of a form set it (`text_editor`, `list_box`,
+  `sample_block`), so the wheel over a box never moves the form. A tool's own box does the same.
 - The primary action is always on screen, in a fixed action row that never scrolls away. An
   area with no single primary action has no `Submit`: its action row carries the status line
   only, and each task's button sits at the trailing end of its own row or form.
@@ -162,7 +164,7 @@ helpers. The library tests every pair built from shared tokens:
 - Not in the contract, per WCAG 2.2's Understanding note for 1.4.11 ("If a control has visible
   content (such as text or a sufficiently contrasting icon) then a border or other indication
   of the overall boundary of the hit area is not required"): the edge of a button with a text
-  label, and a badge's fill, whose text carries the status. Measured at rev 6cf05a0e, the kit's
+  label, and a badge's fill, whose text carries the status. Measured at rev e21fa624, the kit's
   `Outline` ring (`border_muted`) is 1.1 to 2.2:1, and the checkbox's empty edge
   (`border_weak`) 1.2 to 1.4:1. seal-gui's `ChoiceKits` draw the empty checkbox edge and the
   empty radio ring (`border_strong`, 1.23:1 in light) in `icon_muted`, and the selected radio's
@@ -377,6 +379,7 @@ Confirms. An action that cannot be undone asks once, in place.
 | `section_header` | a group's `TYPE_HEADLINE` title | |
 | `action_row(k, key, status, buttons)` | a hairline over the fixed row under an area: the status leading at the width the buttons leave, buttons trailing | |
 | `choice_switch` | a `SegmentedControl` with its accessible name, picking by index; every segment disabled when the choice is | the kit has no control-wide disabled state |
+| `KeepsFocus::keep_focus_while` | keeps the focus on a button that its own press makes unavailable | a disabled or `Loading` button of the kit loses the focus to a control near it |
 | `reveal` | the field-reveal transition (`motion::CONTROL_PAIR`, `REVEAL_OFFSET`) | |
 | `list_box`, `ListRows`, `ListHeight`, `list_height` | a list in a form: the box, its empty text, built or virtual rows, a row count or `Fill` height | |
 | `badge`, `BadgeTone` | a status badge in a fixed-width column, with its five tones | |
@@ -389,7 +392,7 @@ The parts of a workspace window, in the same module:
 | `popover_body`, `form_popover` | a popover body that scrolls inside the window, and a popover wide enough for a form | the kit popover stops at 320 pt |
 | `labeled_switch`, `LabelSide` | a switch whose whole row toggles, with its label at 4.5:1 | the kit's label is under 4.5:1 |
 | `empty_state`, `empty_state_with_note` | the empty state of a content pane | |
-| `stat_tile`, `Metric`, `live_numbers` | a value whose digits roll, and a line of numbers that change in place | |
+| `stat_tile`, `Metric`, `live_numbers` | a value whose digits roll and that fades out inside its tile when it is too wide, and a line of numbers that change in place | the kit's `RollingText` draws past its box |
 | `pill_face`, `status_dot`, `warning_count` | the face of the connection pill, with its dot and its count | |
 | `floating_pill`, `floating_bar` | overlays on the floating material | |
 | `toolbar_reason` | the line under the toolbar that says why a toolbar control is disabled | |
@@ -406,7 +409,7 @@ Beside them, at the crate root and in other modules: `Ds`, `Theme`, `Surface`, `
 `keys::is_newline`, `keys::area_chord`, `keys::type_newline`; `text::breakable` (text with a
 zero-width space between graphemes, for a tooltip that must wrap a path or a topic);
 `appearance::SystemAppearance`; `window::run_watched`, `spawn_window_watch`, `window_failure`,
-`report_failure`, `gpu_hint`. For a workspace window: `panes`, `metrics`, `toast`, `notices`, and
+`report_failure`. For a workspace window: `panes`, `metrics`, `toast`, `notices`, and
 `icons` (section 14). Behind the `test-harness` feature: `test_harness` and `contrast`.
 
 What only a capture tool needs is in `common-gui-capture`:
@@ -446,8 +449,11 @@ same change; it never copies it. Each one was kept in its app because one app us
 - Rune runs a press only on the topmost element with a handler; nothing bubbles.
 - A pressable element is not focusable unless made so. A disabled element takes no focus but
   keeps its press handler unless the view leaves it off.
-- There is no initial-focus API. Focus the first field with `Tx::focus` from the watch's
-  `shown` hook, and return true from the hook so the commit happens.
+- When the control that has the focus becomes disabled or leaves the window, Rune moves the focus
+  to a control near it. An `El::aria_disabled` control reads as disabled, ignores each press, and
+  keeps the focus.
+- A window has no initial-focus API (`El::autofocus` is for a modal). Focus the first field with
+  `Tx::focus` from the watch's `shown` hook, and return true from the hook so the commit happens.
 - A view cannot measure text. State can (`rune::text::measure_with`); otherwise cut by
   characters under a width cap, or let Rune cut at the width (`truncate`, `truncate_middle`).
 - A tooltip (`El::help`, or `help_when_truncated` for one shown only while its text is cut) is
@@ -456,10 +462,17 @@ same change; it never copies it. Each one was kept in its app because one app us
 - `AppSpec::title` is static; a run-time title is set with `Tx::set_title` from `shown`.
 - Rune reads its own flags from the process arguments. Every tool passes `App::args` an empty
   list so clap owns the command line, and tests that a Rune flag is a usage error.
-- `Tx::open_file` returns one path. There is no multi-file dialog at the pinned rev. A dialog
-  answers through a callback, so the app tracks that one is open and refuses a second.
-- OS file drop (`El::on_drop_files`, `El::on_drop_hover`) works on macOS, Windows, and X11.
-  Wayland reports no file drags, so a drop target always has a button that does the same.
+- `Tx::open_file` returns one path, and `Tx::open_files` returns all the paths that the user
+  picks. A dialog answers through a callback, so the app tracks that one is open and refuses a
+  second.
+- OS file drop (`El::on_drop_files`, `El::on_drop_hover`) works on macOS, Windows, X11, and
+  Wayland. A drop target always has a button that does the same, so the keyboard can do it too.
+- The workspace `Cargo.toml` turns off Rune's default features and names each part that the tools
+  use. A part that is missing from that list can compile and do nothing. The shipped tools leave
+  out `retained-paint`, `tooling`, `keys-overlay`, `hot`, `devtools`, and `json`, and the comment
+  there gives the reasons.
+- On Windows and Linux, Rune draws the first frame of a window on the CPU and then moves to the
+  GPU. Without a hardware GPU the window stays on the CPU, where some effects are simpler.
 - Workspace windows also meet: the kit `Select` keys its field `<key>-trigger`, has no
   disabled option, and needs an app-owned open flag; `popover::fit_scroll` must be the popover
   body's direct child; the kit paints overlays in push order, so a picker inside a modal
@@ -541,8 +554,9 @@ A control that changed state is its own confirmation. Nothing is said twice.
 
 ## 9. Accessibility and keyboard
 
-- Rune exposes elements through AccessKit. Secure text is never exposed. A virtual list
-  exposes mounted rows only.
+- Rune's own `rune-a11y` crate exposes elements to UI Automation on Windows, NSAccessibility on
+  macOS, and AT-SPI2 on Linux. Secure text is never exposed. A virtual list exposes mounted rows
+  only.
 - Every control has a name. An `IconButton` carries `.label`. A group of fields under one
   heading is a `group` named by the heading, with the visible label hidden from assistive
   technology so the name is read once.
@@ -569,17 +583,23 @@ Keyboard:
   field types a newline and never submits.
 - Escape closes the topmost layer, one layer per press. With no layer open it does nothing:
   it never closes the window and never clears a form.
-- No shortcut acts behind a modal.
+- No shortcut acts behind a modal. The toasts are not behind a sheet: Alt+T moves the focus to
+  the front toast there too. While the error details are open, Alt+T does nothing.
 - Tab order follows reading order. A press that finds issues moves focus to the first field
   with one and scrolls it into view (`Tx::focus` does not scroll; `Tx::scroll_into_view`
-  does).
-- A form that scrolls keeps `ISSUE_ROOM` as its scroll margin, so a field that Tab reaches shows
-  with its issue. A multi-line editor is a scroll area of its own. It needs
-  `parts::show_focused_editor`.
+  does, just far enough to show the field).
+- A form that scrolls keeps `ISSUE_ROOM` (104) as its scroll margin, so a field that Tab reaches
+  shows with its issue. The room holds an issue of four lines. A multi-line editor is a scroll
+  area of its own. It needs `parts::show_focused_editor`.
 - Focus is requested only for a control that the same transition leaves mounted and enabled.
+- A button keeps the focus while the work or the dialog that its own press started goes on
+  (`parts::KeepsFocus`). Otherwise the next key goes to a control that the user did not choose.
+- A button that its press leaves with nothing to do also keeps the focus when the control next to
+  it deletes something. "Apply rules" is such a button, because "Clear" is next to it.
 - An area switch puts focus on the control that area last had focused, else its first field.
   With the sidebar closed, that is the first field of the content. An area that shows no field
-  gives the focus to its own segment of the area switch.
+  gives the focus to its own segment of the area switch. A Publish button that still runs is an
+  exception. It ignores every press, so the first field gets the focus.
 - When the user's own action unmounts the focused control (a removed row, a confirm that
   goes away), the same transition names the landing: the next sibling of the same kind, else
   the previous, else the control that adds one.
@@ -645,15 +665,20 @@ Window lifecycle:
 - `App::on_close` cannot stop a close. Work that must finish either runs to completion after
   the window is gone, with the entry point waiting on it and late posts dropped, or the app
   keeps running and reopens (`keep_running`, the quit rule of section 14). Pick the first unless losing
-  the work loses user data.
+  the work loses user data. The first needs `rune::orderly_exit` (next rule).
+- A quit ends the process inside Rune with exit code 0. No code after `App::try_run` runs, and no
+  destructor runs. `try_run` returns only an error, unless the entry point calls
+  `rune::orderly_exit` before it runs the app. Section 15 lists what this breaks today.
 - A thread the entry point waits on is stopped by a message it reads in order, not by hoping
   its channel closes: the state that holds the sender may outlive the event loop.
 - A tokio runtime that owns blocking work is ended with `shutdown_background` after the event
   loop returns; dropping it waits without limit.
-- Rune keeps running without a window when it cannot create one. `spawn_window_watch`
-  detects that (`window_failure`, 2 s grace), quits, and hands the entry point the reason,
-  which is logged once with `gpu_hint` before exit 1. The `WindowWatch` must stay alive for
-  the run.
+- When Rune cannot create the first window, it ends the app, and `App::try_run` returns the error.
+  `run_watched` adds its context to the reason from Rune. The entry point logs the error and exits
+  with code 1. A missing GPU is not such an error, because the CPU then draws the window.
+- An app with `keep_running` stays alive without that window. `spawn_window_watch` detects that
+  (`window_failure`, 2 s grace), keeps the reason, and quits the app. The `WindowWatch` must stay
+  alive for the run.
 - Windows does not deliver Rune's theme change on Windows 10; the watch polls `UISettings`
   once a second and the view reads `system_dark.unwrap_or(cx.system_dark())`.
 - A GUI logs to a file at `info` by default, because nobody watches a window's stderr. It
@@ -779,7 +804,8 @@ window. Each rule names the shared item that implements it. An item with the pre
 
 - Numbers change once a second at most, on the tick of the window
   (`common-gui-capture::runtime::spawn_ticker`).
-- A stat tile rolls its digits (`parts::stat_tile`). The words of its value come from `metrics`.
+- A stat tile rolls its digits (`parts::stat_tile`). The words of its value come from `metrics`. A
+  number that is wider than its tile fades out inside the tile (`TILE_FADE`).
 - The connection pill shows a status dot beside a short label (`parts::pill_face`). The dot never
   carries the status alone.
 - New rows join the list four times a second, with no arrival animation.
@@ -803,6 +829,9 @@ window. Each rule names the shared item that implements it. An item with the pre
   toast stays until the user closes it.
 - A repeat of the front toast rings its card and adds no card.
 - While a details sheet from a toast is open, new toasts wait and the clock of the stack stops.
+- A sheet does not block the stack (`El::modal_exempt`). The pointer and Alt+T reach the toasts,
+  and Tab in the sheet skips them. The error details do block the stack.
+- Tab and Shift+Tab on a toast move through the controls of the stack, from the front card up.
 - Focus never stays on a card that is hidden or gone (`notices::keep_toast_focus`,
   `notices::return_toast_focus`).
 - Failure text that is cut has a "View details" button (`notices::details_button`). It opens the
@@ -857,35 +886,54 @@ in `src/test_harness/sequence_tests.rs`.
 1. Light mode has no automated check beyond contrast pairs. It is a standing owner check.
 2. "One `Submit` per surface" cannot be asserted headlessly.
 3. The shared logger has no file-only mode, so a GUI's `info` lines also reach stderr.
+4. No tool calls `rune::orderly_exit`, so no entry point runs after a quit (section 10). A close
+   of seal-gui stops a running job. When eh-gui or mqtt-gui cannot create its window, it exits
+   with code 0, and mqtt-gui does not log the reason.
 
 ## 16. References
 
-Rune at `6cf05a0ee0f445c25a33ceeede066b78bd73ef6a` (base
-`https://raw.githubusercontent.com/brenordv/rune/6cf05a0ee0f445c25a33ceeede066b78bd73ef6a`):
+Rune at `e21fa62461c44817237c911f565ca0e07113b33e` (base
+`https://github.com/brenordv/rune/blob/e21fa62461c44817237c911f565ca0e07113b33e`):
 
-- Model, motion, reduced motion, fonts, accessibility, secure text: `/crates/rune/README.md`
-- Components and contrast floors: `/crates/rune-kit/README.md`
-- `App::on_close` ("Runs whenever the window closes ... before it goes"), `App::keep_running`,
-  `AppHandle::update`, `update_if`, `quit`, `AppSpec::poll`: `/crates/rune/src/app.rs`
-- File drop (`on_drop_files`, `on_drop_hover`, `accepts_files`; "macOS, Windows and X11.
-  Wayland reports no file drags in winit 0.30"): `/crates/rune/src/el/drop.rs`
-- Headless drops (`drag_files`, `drop_files`): `/crates/rune/src/runtime/input/drop.rs`
-- File dialogs (`Tx::open_file`, `save_file`, `open_folder`; `FileDialogOptions { title,
-  directory, file_name, filters }`; `FileDialogResult = Result<Option<PathBuf>,
-  FileDialogError>`): `/crates/rune/src/file_dialog.rs`
+- Model, motion, reduced motion, accessibility, secure text: `/crates/rune/README.md`; the
+  embedded fonts: `/crates/rune-text-fonts/Cargo.toml`
+- Components: `/crates/rune-kit/README.md`; contrast floors of a derived palette:
+  `/crates/rune-kit-core/src/tokens/palette.rs`
+- `App::on_close` ("Runs whenever the window closes ... flush drafts, stop previews"):
+  `/crates/rune-host/src/app/hooks.rs`; `App::keep_running`, `App::try_run`:
+  `/crates/rune-host/src/app/run.rs`; `AppHandle::update`, `update_if`, `quit`:
+  `/crates/rune-host/src/app/handle.rs`; `AppSpec::poll`: `/crates/rune-host/src/app/spec.rs`
+- The end of the process (`orderly_exit`, `fast_exit`; "Nothing after a normal event loop exit
+  runs"): `/crates/rune-host/src/quit/process.rs`
+- The first frame on the CPU (`CpuFirst`): `/crates/rune-host/src/window/cpu_first.rs`
+- File drop (`on_drop_files`, `on_drop_hover`, `accepts_files`; "macOS, Windows, Wayland and
+  X11"): `/crates/rune-el/src/el/drop.rs`
+- Headless drops (`drag_files`, `drop_files`): `/crates/rune-runtime/src/runtime/input/drop.rs`
+- File dialogs (`Tx::open_file`, `open_files`, `save_file`, `open_folder`):
+  `/crates/rune-el/src/file_dialog/tx.rs`; `FileDialogOptions` (`title`, `directory`,
+  `file_name`, `filters`), `FileDialogError`: `/crates/rune-el/src/file_dialog.rs`;
+  `FileDialogResult = Result<Option<PathBuf>, FileDialogError>`:
+  `/crates/rune-el/src/file_dialog/choice.rs`
 - Headless dialogs (`file_dialog`, `resolve_file_dialog`):
-  `/crates/rune/src/runtime/input/file_dialog.rs`
-- Clipboard (`copy`, `copy_secret`, `read_clipboard`): `/crates/rune/src/clipboard/tx.rs`
-- Selectable text, truncation (`El::selectable`, `truncate`, `truncate_middle`, `max_lines`):
-  `/crates/rune/src/el/text.rs`
-- Tooltips (`El::help`, `help_when_truncated`), `El::disabled`: `/crates/rune/src/el/help.rs`,
-  `/crates/rune/src/el/a11y.rs`; tooltip layout and width: `/crates/rune/src/runtime/input/help.rs`,
-  `/crates/rune/src/runtime/input/help_look.rs`
+  `/crates/rune-runtime/src/runtime/input/file_dialog.rs`
+- Clipboard (`copy`, `copy_secret`, `read_clipboard`): `/crates/rune-el/src/clipboard/tx.rs`
+- Selectable text (`El::selectable`): `/crates/rune-el/src/el/text/selection.rs`; truncation
+  (`truncate`, `truncate_middle`, `max_lines`): `/crates/rune-el/src/el/text/wrap.rs`
+- Tooltips (`El::help`, `help_when_truncated`): `/crates/rune-el/src/el/help.rs`; tooltip layout:
+  `/crates/rune-runtime/src/runtime/input/help/draw.rs`; tooltip width:
+  `/crates/rune-el/src/runtime/help_look.rs`
+- `El::disabled`: `/crates/rune-el/src/el/a11y/properties.rs`; the bridges to assistive
+  technology: `/crates/rune-a11y/src/lib.rs`
+- Modals (`El::modal_exempt`): `/crates/rune-el/src/el/focus/modal.rs`
+- The wheel at the end of a viewport (`OverscrollBehavior`):
+  `/crates/rune-el/src/el/scroll/overscroll.rs`; `Tx::scroll_into_view`:
+  `/crates/rune-el/src/el/tx/scroll.rs`
 - Virtual lists (`El::virtual_rows`, `virtual_rows_version`, `on_visible_rows`):
-  `/crates/rune/src/el/virtual_rows.rs`
-- Secure input (`TextInput::secure`, `revealed`): `/crates/rune-kit/src/text_input.rs`
-- `SegmentedControl`: `/crates/rune-kit/src/segmented.rs`; `TabStrip`:
-  `/crates/rune-kit/src/shell/tab_strip.rs`
+  `/crates/rune-el/src/el/virtual_rows/builders.rs`
+- Secure input (`TextInput::secure`): `/crates/rune-kit-core/src/controls/text_input/input.rs`;
+  `revealed`: `/crates/rune-kit-core/src/controls/text_input/mod.rs`
+- `SegmentedControl`: `/crates/rune-kit-core/src/controls/segmented.rs`; `TabStrip`:
+  `/crates/rune-kit-core/src/shell/tab_strip.rs`
 - Window options (`always_on_top`, `resizable`, `min_size`, `max_size`):
-  `/crates/rune/src/window/spec.rs`
+  `/crates/rune-host/src/window/spec/options.rs`
 - License MIT: `/Cargo.toml`

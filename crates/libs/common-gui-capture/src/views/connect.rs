@@ -166,7 +166,7 @@ pub fn storage_group<S: 'static, F: StorageSlot<S>>(s: &S, k: &Kit, words: &Stor
                     Button::new("Change")
                         .variant(ButtonVariant::Outline)
                         .disabled(lock.is_some())
-                        .on_press_tx(choose_data_folder::<S, F>)
+                        .on_press(choose_data_folder::<S, F>)
                         .build(k)
                         .key(CHANGE_FOLDER_KEY),
                 ),

@@ -14,7 +14,7 @@ use common_gui_capture::views::compose::{ComposerSlot, template_sample, template
 use common_gui_rune::keys::{area_chord, is_chord, type_newline};
 use common_gui_rune::metrics::short_duration;
 use common_gui_rune::notices::details_button;
-use common_gui_rune::parts::action_row as fixed_action_row;
+use common_gui_rune::parts::{KeepsFocus, action_row as fixed_action_row};
 use common_gui_rune::tokens::{
     CAPTION_ROW_HEIGHT, ICON_SIZE, SPACE_LG, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_BODY_NUM,
     TYPE_CAPTION, TYPE_LABEL,
@@ -196,7 +196,8 @@ fn action_row(s: &AppState, k: &Kit) -> El {
                 .disabled(requested)
                 .on_press(|s: &mut AppState| dispatch(s, Input::Send(SendInput::CancelPressed)))
                 .build(k)
-                .key("send-cancel"),
+                .key("send-cancel")
+                .keep_focus_while(requested),
         );
     }
     if run_failure_cut(run) {
@@ -206,9 +207,10 @@ fn action_row(s: &AppState, k: &Kit) -> El {
         Button::new("Send")
             .variant(ButtonVariant::Submit)
             .disabled(run.is_running())
-            .on_press_tx(press_send)
+            .on_press(press_send)
             .build(k)
-            .key(SEND_BUTTON_KEY),
+            .key(SEND_BUTTON_KEY)
+            .keep_focus_while(run.is_running()),
     );
     fixed_action_row(k, "send-action-row", Some(status(s, k)), buttons)
 }

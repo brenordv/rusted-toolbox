@@ -135,7 +135,7 @@ pub fn toast<S: 'static>(
             Button::new("View details")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Large)
-                .on_press_tx(actions.details)
+                .on_press(actions.details)
                 .build(k)
                 .key(details_key(id))
                 .description(face.shown),
@@ -149,7 +149,7 @@ pub fn toast<S: 'static>(
             .build(k)
             .key(close_key(id))
             .description(face.shown)
-            .on_press_tx(actions.close),
+            .on_press(actions.close),
     );
     let description = text(face.shown)
         .key("description")

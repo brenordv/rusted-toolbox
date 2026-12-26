@@ -109,7 +109,7 @@ fn test_with_a_blank_body_shows_the_issue_and_starts_nothing() {
 
     press(&mut rt, TEST_KEY);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let issue = a11y_node(&tree, ISSUE_KEY).unwrap();
     assert_eq!(issue["name"], BLANK_BODY, "{issue}");
     assert_eq!(issue["role"], "status", "{issue}");

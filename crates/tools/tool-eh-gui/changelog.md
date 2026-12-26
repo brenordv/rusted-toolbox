@@ -45,6 +45,14 @@
 - A screen reader reads when an export of all matches starts, stops, and ends.
 - A second press on Force quit has no effect. The log gives `force_quit` as the reason for the
   canceled send, where it gave `window_closed`.
+- Tab in the connection sheet stays in the sheet. It used to go on to the toasts. Alt+T still moves
+  the focus to the toasts while the sheet is open.
+- Send, Cancel, Search, Export…, Save config, and Save profile keep the keyboard focus while they
+  work or while their dialog is open. Apply rules keeps it after its press, so a second Space does
+  not clear the rules. The focus used to leave the button.
+- Internal: eh-gui builds on Rune at `e21fa624` of the fork `brenordv/rune`.
+- A GPU is optional: the CPU draws the window when there is none. The log line for a window that
+  could not be created gives the reason from Rune. It no longer says that eh-gui draws with the GPU.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was
