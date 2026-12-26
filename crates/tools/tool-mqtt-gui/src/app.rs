@@ -1,6 +1,7 @@
 //! Glue between the pure state machine and the running app: the `App` builder both binaries use
 //! and the effect runner.
 
+use crate::archive::ArchiveEffect;
 use crate::read::ReadEffect;
 use crate::services::Services;
 use crate::state::{AppState, Effect, Input, Motion, Outcome};
@@ -120,7 +121,11 @@ fn run_effect(services: &dyn Services, state: &AppState, effect: Effect) {
             None => debug!("read rules not sent: the session already ended"),
         },
         Effect::Read(ReadEffect::RebuildSearch(request)) => services.rebuild_search(request),
-        Effect::Read(ReadEffect::ExportOne(request)) => services.export_one(request),
+        Effect::Read(ReadEffect::ExportOne(request))
+        | Effect::Archive(ArchiveEffect::ExportOne(request)) => services.export_one(request),
+        Effect::Archive(ArchiveEffect::Search(request)) => services.search_archive(request),
+        Effect::Archive(ArchiveEffect::BulkExport(request)) => services.bulk_export(request),
+        Effect::Publish(request) => services.publish(request),
         Effect::ReopenWindow => services.reopen_window(),
         Effect::Quit => services.quit(),
     }
@@ -148,7 +153,12 @@ fn services_missing(state: &mut AppState, effect: &Effect) {
         Effect::LoadProfile { .. } => "open the profile",
         Effect::Read(ReadEffect::UpdateFilters(_)) => "change the read rules",
         Effect::Read(ReadEffect::RebuildSearch(_)) => "filter the list",
-        Effect::Read(ReadEffect::ExportOne(_)) => "export the message",
+        Effect::Read(ReadEffect::ExportOne(_)) | Effect::Archive(ArchiveEffect::ExportOne(_)) => {
+            "export the message"
+        }
+        Effect::Archive(ArchiveEffect::Search(_)) => "search the archive",
+        Effect::Archive(ArchiveEffect::BulkExport(_)) => "export the messages",
+        Effect::Publish(_) => "publish",
         Effect::ReopenWindow => "reopen the window",
         Effect::Quit => "quit",
     };

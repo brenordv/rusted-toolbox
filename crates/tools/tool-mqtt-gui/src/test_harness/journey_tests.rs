@@ -58,7 +58,7 @@ fn a_first_connect_runs_from_the_empty_state_to_messages_and_back() {
     h.deliver(stopped(session));
 
     assert_eq!(prepared.1.target.host, "broker.example");
-    assert!(!h.state().sheet_open);
+    assert!(h.state().sheet.is_none());
     assert_eq!(focus.as_deref(), Some(DISCONNECT_KEY));
     assert_eq!(
         [preparing, connecting, subscribing, subscribed, finishing],
@@ -86,7 +86,7 @@ fn a_connect_with_issues_keeps_the_sheet_and_shows_them() {
 
     assert!(!before, "an untouched form shows no issue");
     assert!(h.has_text("A password needs a user name"));
-    assert!(h.state().sheet_open && h.take_calls().is_empty());
+    assert!(h.state().sheet.is_some() && h.take_calls().is_empty());
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn a_connect_the_broker_refused_says_so_and_offers_connect_again() {
     h.press("empty-connect");
 
     assert!(shown);
-    assert!(h.state().sheet_open);
+    assert!(h.state().sheet.is_some());
 }
 
 #[test]

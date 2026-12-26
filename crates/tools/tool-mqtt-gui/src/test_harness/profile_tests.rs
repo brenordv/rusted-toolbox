@@ -306,6 +306,6 @@ fn escape_in_the_name_field_closes_the_row_and_keeps_the_sheet() {
     h.key(Key::Escape);
 
     assert!(!h.has_key(NEW_PROFILE_ROW_KEY));
-    assert!(h.state().sheet_open);
+    assert!(h.state().sheet.is_some());
     assert_eq!(h.focused().as_deref(), Some(NEW_PROFILE_KEY));
 }

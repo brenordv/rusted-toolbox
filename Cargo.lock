@@ -4930,6 +4930,7 @@ dependencies = [
  "common-cli",
  "common-gui-capture",
  "common-gui-rune",
+ "common-mock-data",
  "common-utils",
  "mqtt-core",
  "rstest",

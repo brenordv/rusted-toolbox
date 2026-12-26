@@ -2,18 +2,21 @@
 //! journeys start from.
 
 use super::builders::{
-    self, HOME_BROKER, answered, at, broker_lost, broker_up, home_config, listing, message,
-    profile_home, publish, received, state, stats_of, with_profiles,
+    self, HOME_BROKER, answered, archived, at, broker_lost, broker_up, compose, home_config,
+    listing, message, profile_home, publish, received, state, stats_of, with_profiles,
 };
 use super::services::ServiceCall;
 use super::{Harness, shared};
 use crate::read::ReadInput;
-use crate::state::{AppState, Input};
+use crate::state::{AppState, Input, Section};
 use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
 use chrono::TimeDelta;
+use common_capture::filters::CaptureFilters;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::ConfigLoad;
-use common_capture_store::export::DiskWriteMode;
+use common_capture_store::export::{DiskWriteConfig, DiskWriteMode};
+use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{SearchCursor, SearchQuery};
 use common_capture_store::workspace::ProfileEntry;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use common_gui_capture::views::profiles::{NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY};
@@ -21,7 +24,10 @@ use common_gui_rune::notices::ToastKind;
 use common_gui_rune::tokens::SIDEBAR_MAX;
 use mqtt_core::config::MqttConfig;
 use mqtt_core::link::IncomingPublish;
-use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent};
+use mqtt_core::models::ReceivedMessage;
+use mqtt_core::session::{MessageSink, SessionCommand, SessionEnd, SessionEvent};
+use mqtt_core::storage::archive::{ArchiveSink, open_archive};
+use std::num::NonZeroUsize;
 use tokio::sync::mpsc;
 
 /// The profile picker's button.
@@ -153,6 +159,72 @@ pub fn finishing(size: (f32, f32)) -> Harness {
     let mut h = connected(size);
     h.deliver(Input::DisconnectPressed);
     h
+}
+
+/// A cursor of a real archive; what it points to does not matter to the pages built here.
+pub fn cursor() -> SearchCursor {
+    let root = tempfile::tempdir().unwrap();
+    let archive = open_archive(&DataPaths::new(root.path().join("data"))).unwrap();
+    let no_files = DiskWriteConfig {
+        mode: DiskWriteMode::Off,
+        inbound_dir: root.path().join("inbound"),
+        content_only: false,
+    };
+    let sink = ArchiveSink::new(archive.clone(), no_files, CaptureFilters::default());
+    let store = async {
+        for n in 0..2 {
+            let received = ReceivedMessage::from_publish(publish("home/door", b"open"), at());
+            assert_eq!(sink.store(received).await.unwrap().sequence, n + 1);
+        }
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(store);
+    let query = SearchQuery {
+        limit: NonZeroUsize::new(1),
+        ..SearchQuery::default()
+    };
+    archive.search(&query, &|_| true).unwrap().next.unwrap()
+}
+
+/// The topic of the rows of [`searched`].
+pub const SEARCHED_TOPIC: &str = "home/kitchen/temperature";
+
+/// The Export section after a search whose first 300 matches loaded and more follow.
+pub fn searched(size: (f32, f32)) -> Harness {
+    let mut h = not_connected(size);
+    h.section_chord(Section::Export);
+    h.press("archive-search-button");
+    let items = (1..=300).map(|n| archived(SEARCHED_TOPIC, n)).collect();
+    h.answer_archive(items, Some(cursor()));
+    h
+}
+
+/// Turns the wheel over the element keyed `key` until its content is at its end.
+pub fn wheel_to_the_end(h: &mut Harness, key: &str) {
+    let [x, y, width, height] = shared::rect(&h.rt, key);
+    for _ in 0..40 {
+        h.rt.wheel(x + width / 2.0, y + height / 2.0, -2_000.0);
+        h.rt.frame(shared::FRAME);
+    }
+    shared::settle(&mut h.rt);
+}
+
+/// The Publish section with "21.4" composed for `home/office`.
+pub fn composed(size: (f32, f32)) -> Harness {
+    let mut s = state();
+    compose(&mut s, "home/office", "21.4");
+    let mut h = Harness::new(s, size);
+    h.section_chord(Section::Publish);
+    h
+}
+
+/// Picks the pacing labeled `label` in the Publish sidebar.
+pub fn pick_pacing(h: &mut Harness, label: &str) {
+    h.press("publish-pacing-trigger");
+    h.press_named("publish-pacing-content", label);
 }
 
 /// The window after a connect whose prepare failed with `error`.

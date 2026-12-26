@@ -1,17 +1,20 @@
 //! mqtt-gui: a desktop window over the mqtt engine and archive, built on Rune.
 
 pub mod app;
+pub mod archive;
 pub mod cli_utils;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod design;
 pub mod form;
+pub mod publish;
 pub mod read;
 pub mod services;
 pub mod state;
 pub mod tasks;
 #[cfg(any(test, feature = "test-harness"))]
 pub mod test_harness;
+pub mod topic_text;
 pub mod views;
 
 use anyhow::{Context, Result};

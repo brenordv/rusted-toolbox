@@ -1,8 +1,9 @@
-//! What the inspector shows of a received message: its title, receive time, warning, and metadata.
+//! What the inspector of each list section shows of a message: its title, receive time, warning,
+//! and metadata.
 
 use crate::app::dispatch;
 use crate::read::InspectorInput;
-use crate::state::{AppState, Input, Section};
+use crate::state::{AppState, Input, ListSection};
 use crate::views::message_list::topic_line;
 use chrono::Local;
 use common_gui_capture::inspector::InspectorState;
@@ -17,6 +18,8 @@ use rune_kit::Kit;
 
 /// The Read inspector's Metadata switch key.
 pub const READ_METADATA_KEY: &str = "read-metadata";
+/// The Export inspector's Metadata switch key.
+pub const EXPORT_METADATA_KEY: &str = "export-metadata";
 
 /// The Read section's inspector.
 pub static READ_INSPECTOR: InspectorSpec<MqttMessage> = InspectorSpec {
@@ -28,14 +31,25 @@ pub static READ_INSPECTOR: InspectorSpec<MqttMessage> = InspectorSpec {
     metadata_switch_key: READ_METADATA_KEY,
 };
 
+/// The Export section's inspector.
+pub static EXPORT_INSPECTOR: InspectorSpec<MqttMessage> = InspectorSpec {
+    title,
+    time_line,
+    badge,
+    metadata,
+    file_stem,
+    metadata_switch_key: EXPORT_METADATA_KEY,
+};
+
 impl InspectorHost<MqttMessage> for AppState {
-    fn inspector_mut(&mut self, section: Section) -> &mut InspectorState<MqttMessage> {
+    fn inspector_mut(&mut self, section: ListSection) -> &mut InspectorState<MqttMessage> {
         match section {
-            Section::Read => &mut self.read.inspector,
+            ListSection::Read => &mut self.read.inspector,
+            ListSection::Export => &mut self.archive.inspector,
         }
     }
 
-    fn inspector_input(&mut self, section: Section, input: InspectorInput) {
+    fn inspector_input(&mut self, section: ListSection, input: InspectorInput) {
         dispatch(self, Input::inspector(section, input));
     }
 }

@@ -348,7 +348,7 @@ fn accessibility_problems(row: &Row, h: &Harness) -> Vec<String> {
             }
         }
     }
-    let modal = h.state().sheet_open || h.state().notices().details().is_some();
+    let modal = h.state().sheet.is_some() || h.state().notices().details().is_some();
     for hidden in ["content", PILL_KEY] {
         if modal && shared::a11y_node(&tree, hidden).is_some() {
             problems.push(format!("{hidden} is in the tree behind the modal"));

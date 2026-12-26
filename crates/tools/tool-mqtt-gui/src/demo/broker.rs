@@ -1,6 +1,6 @@
 //! The demo's broker: a made-up [`BrokerLink`] that answers the connect and the subscription,
-//! then sends readings of a small home. It opens no socket, and it sends the same topics whatever
-//! the topic filters are.
+//! then sends readings of a small home, and that confirms every message published to it. It opens
+//! no socket, and it sends the same topics whatever the topic filters are.
 
 use mqtt_core::connection::{Qos, Topic, TopicFilter};
 use mqtt_core::link::{
@@ -66,7 +66,7 @@ impl Pace {
     }
 }
 
-/// A broker for one session.
+/// A broker for one connection.
 pub struct DemoBroker {
     outage: Outage,
     pace: Pace,
@@ -101,15 +101,18 @@ impl BrokerLink for DemoBroker {
                 back_at: Instant::now() + CONNECT_TAKES,
             },
             readings: 0,
+            confirmation: None,
         };
         (DemoRequests(tx), events)
     }
 }
 
-/// What the session asked for.
+/// What the client asked for.
 enum Request {
     /// One entry per topic filter.
     Subscribe(Vec<Qos>),
+    /// A message at this level; the broker keeps nothing of it.
+    Publish(Qos),
     Disconnect,
 }
 
@@ -133,15 +136,14 @@ impl LinkRequests for DemoRequests {
         ))
     }
 
-    /// Takes the message and forgets it.
     fn publish(
         &self,
         _topic: &Topic,
-        _qos: Qos,
+        qos: Qos,
         _retain: bool,
         _payload: Vec<u8>,
     ) -> Result<Queued, LinkError> {
-        Ok(Queued::Yes)
+        self.queue(Request::Publish(qos))
     }
 
     fn disconnect(&self) -> Result<Queued, LinkError> {
@@ -189,10 +191,15 @@ pub struct DemoEvents {
     line: Line,
     /// How many readings went out.
     readings: u32,
+    /// The confirmation of the message just taken, which comes right after it.
+    confirmation: Option<LinkEvent>,
 }
 
 impl LinkEvents for DemoEvents {
     async fn next(&mut self) -> Result<LinkEvent, LinkError> {
+        if let Some(confirmation) = self.confirmation.take() {
+            return Ok(confirmation);
+        }
         match self.line {
             Line::Down { back_at } => {
                 sleep_until(back_at).await;
@@ -244,6 +251,14 @@ impl DemoEvents {
                 Ok(LinkEvent::SubAck {
                     granted: granted.into_iter().map(Some).collect(),
                 })
+            }
+            Some(Request::Publish(qos)) => {
+                self.confirmation = match qos {
+                    Qos::AtMostOnce => None,
+                    Qos::AtLeastOnce => Some(LinkEvent::PubAck),
+                    Qos::ExactlyOnce => Some(LinkEvent::PubComp),
+                };
+                Ok(LinkEvent::PublishWritten)
             }
             Some(Request::Disconnect) => {
                 self.line = Line::Up {

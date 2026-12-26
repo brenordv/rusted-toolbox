@@ -9,29 +9,43 @@ pub mod builders;
 pub mod services;
 
 #[cfg(test)]
+mod area_tests;
+#[cfg(test)]
+mod export_tests;
+#[cfg(test)]
 mod journey_tests;
 #[cfg(test)]
 mod key_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
+mod publish_layout_tests;
+#[cfg(test)]
+mod publish_sign_in_tests;
+#[cfg(test)]
+mod publish_tests;
+#[cfg(test)]
 mod read_tests;
 #[cfg(test)]
 mod read_value_tests;
 #[cfg(test)]
-mod scenes;
+pub(crate) mod scenes;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod sweep_tests;
 
+use crate::archive::PageRequest;
+use crate::publish::PublishRequest;
 use crate::read::ReadInput;
-use crate::state::{AppState, Input};
+use crate::state::{AppState, Input, Section};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture_store::search::SearchCursor;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::runtime::ShellApp;
 use common_gui_rune::test_harness as shared;
+use mqtt_core::models::MqttMessage;
 use mqtt_core::session::{SessionCommand, SessionEvent};
 use rune::accesskit::Action;
 use rune::clipboard::MemoryClipboard;
@@ -161,6 +175,21 @@ impl Harness {
         shared::command(&mut self.rt, Key::Command('f'));
     }
 
+    /// Presses the chord that shows `section`: `mod+1` to `mod+3`.
+    pub fn section_chord(&mut self, section: Section) {
+        let digit = match section {
+            Section::Read => '1',
+            Section::Export => '2',
+            Section::Publish => '3',
+        };
+        shared::command(&mut self.rt, Key::Command(digit));
+    }
+
+    /// Presses `mod+enter`.
+    pub fn mod_enter(&mut self) {
+        shared::command(&mut self.rt, Key::Enter);
+    }
+
     /// Presses `alt+t`.
     pub fn alt_t(&mut self) {
         self.rt.key(KeyEvent {
@@ -250,6 +279,46 @@ impl Harness {
         ))));
     }
 
+    /// Answers the newest recorded archive search with `items` and then `next`, forgets every
+    /// other call recorded since they were last taken, and returns the search.
+    ///
+    /// # Panics
+    /// When no archive search was recorded since the calls were last taken.
+    pub fn answer_archive(
+        &mut self,
+        items: Vec<MqttMessage>,
+        next: Option<SearchCursor>,
+    ) -> PageRequest {
+        let calls = self.take_calls();
+        let shown = format!("{calls:?}");
+        let Some(request) = calls.into_iter().rev().find_map(|call| match call {
+            ServiceCall::SearchArchive(request) => Some(request),
+            _ => None,
+        }) else {
+            panic!("nothing searched the archive: {shown}");
+        };
+        self.deliver(builders::page_loaded(request.generation, items, next));
+        request
+    }
+
+    /// Returns the recorded publish and forgets every other call recorded since they were last
+    /// taken.
+    ///
+    /// # Panics
+    /// When not exactly one publish was recorded since the calls were last taken.
+    pub fn publish_asked(&mut self) -> PublishRequest {
+        let calls = self.take_calls();
+        let shown = format!("{calls:?}");
+        let mut asked = calls.into_iter().filter_map(|call| match call {
+            ServiceCall::Publish(request) => Some(request),
+            _ => None,
+        });
+        match (asked.next(), asked.next()) {
+            (Some(request), None) => request,
+            _ => panic!("expected one publish: {shown}"),
+        }
+    }
+
     /// Removes and returns every call recorded so far.
     pub fn take_calls(&mut self) -> Vec<ServiceCall> {
         self.calls.take()
@@ -264,6 +333,12 @@ impl Harness {
     pub fn name_of(&self, key: &str) -> Option<String> {
         shared::a11y_node(&self.a11y(), key)
             .and_then(|node| node["name"].as_str().map(str::to_owned))
+    }
+
+    /// The accessible description of the node keyed `key`.
+    pub fn description_of(&self, key: &str) -> Option<String> {
+        shared::a11y_node(&self.a11y(), key)
+            .and_then(|node| node["description"].as_str().map(str::to_owned))
     }
 
     /// Whether an element keyed `key` is mounted.

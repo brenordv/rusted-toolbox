@@ -14,6 +14,12 @@ pub enum Job {
     Save,
     /// Export one from the Read inspector.
     ReadMessageExport,
+    /// Export one from the Export inspector.
+    ArchiveMessageExport,
+    /// The Export section's bulk export.
+    BulkExport,
+    /// A publish run, until its connection closed.
+    Publish,
 }
 
 impl QuitJob for Job {
@@ -22,6 +28,9 @@ impl QuitJob for Job {
             Self::Session => "writing the session's message files",
             Self::Save => "saving the config",
             Self::ReadMessageExport => "exporting a message from Read",
+            Self::ArchiveMessageExport => "exporting a message from Export",
+            Self::BulkExport => "writing the export",
+            Self::Publish => "publishing",
         }
     }
 
@@ -32,7 +41,10 @@ impl QuitJob for Job {
                  can write the missing message files"
             }
             Self::Save => "the save may be incomplete",
-            Self::ReadMessageExport => "the file may be incomplete",
+            Self::ReadMessageExport | Self::ArchiveMessageExport | Self::BulkExport => {
+                "the file may be incomplete"
+            }
+            Self::Publish => "the last messages may or may not have reached the broker",
         }
     }
 }
@@ -45,10 +57,21 @@ pub fn still_finishing_text(waited: &[Job]) -> String {
 impl AppState {
     /// The jobs running now that a closed window waits for.
     pub fn running_jobs(&self) -> Vec<Job> {
-        let session = self.connection.session().map(|_| Job::Session);
-        let save = self.save_status.is_saving().then_some(Job::Save);
-        let export = self.read.export_running().then_some(Job::ReadMessageExport);
-        session.into_iter().chain(save).chain(export).collect()
+        let archive = &self.archive;
+        [
+            (self.connection.session().is_some(), Job::Session),
+            (self.save_status.is_saving(), Job::Save),
+            (self.read.export_running(), Job::ReadMessageExport),
+            (
+                archive.inspector.export.is_running(),
+                Job::ArchiveMessageExport,
+            ),
+            (archive.bulk.is_running(), Job::BulkExport),
+            (self.publish.run.is_running(), Job::Publish),
+        ]
+        .into_iter()
+        .filter_map(|(running, job)| running.then_some(job))
+        .collect()
     }
 
     /// The jobs the window reopened for that still run; `None` unless it reopened because a

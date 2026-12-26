@@ -2,7 +2,7 @@
 //! statistics, the selected message, and the read rules. Plain Rust, no window: the app state
 //! forwards Read inputs here and runs the effects that come back.
 
-use crate::state::{ConnectionState, EngineSession, Section};
+use crate::state::{ConnectionState, EngineSession, ListSection};
 use chrono::{DateTime, Utc};
 use common_capture::filters::CaptureFilters;
 use common_capture_store::export::ExportFormat;
@@ -20,7 +20,7 @@ use tracing::debug;
 /// An inspector input over mqtt's message key, the topic and the archive sequence.
 pub type InspectorInput = inspector::InspectorInput<(String, i64)>;
 /// A single-message export of mqtt's messages, answered to one of the sections.
-pub type ExportOneRequest = inspector::ExportOneRequest<MqttMessage, Section>;
+pub type ExportOneRequest = inspector::ExportOneRequest<MqttMessage, ListSection>;
 /// A quick-search rebuild over mqtt's messages.
 pub type RebuildRequest = search::RebuildRequest<MqttMessage>;
 
@@ -202,7 +202,7 @@ impl ReadState {
             }
             ReadInput::Inspector(input) => {
                 let cx = InspectorContext {
-                    section: Section::Read,
+                    section: ListSection::Read,
                     owner: connection.session().map(EngineSession::id),
                     paths: &paths,
                     dropped_answer: DROPPED_ANSWER,

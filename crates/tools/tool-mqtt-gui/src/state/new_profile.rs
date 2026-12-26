@@ -53,7 +53,7 @@ impl AppState {
     /// already, the sheet is closed, there is no workspace, the data folder is held, or a
     /// profile loads.
     pub(super) fn new_profile_opened(&mut self, out: &mut Outcome) {
-        let refusal = if self.sheet_open {
+        let refusal = if self.sheet.is_some() {
             self.create_target().err()
         } else {
             Some("the sheet is closed")
@@ -183,8 +183,9 @@ impl AppState {
     fn profile_saved(&mut self, profile: Profile, out: &mut Outcome) {
         self.form.clear_password();
         let lock = self.data_folder_lock();
-        self.new_profile.saved(lock.is_none() && self.sheet_open);
-        if self.sheet_open {
+        self.new_profile
+            .saved(lock.is_none() && self.sheet.is_some());
+        if self.sheet.is_some() {
             self.refresh_profiles(out);
         }
         let name = profile.name().to_owned();

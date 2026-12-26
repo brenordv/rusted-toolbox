@@ -2,7 +2,7 @@ use super::builders::state;
 use super::scenes::{first_sheet, toasts};
 use super::services::ServiceCall;
 use super::{Harness, shared};
-use crate::state::Input;
+use crate::state::{Input, SheetPurpose};
 use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PORT_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY};
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use rune::Key;
@@ -27,7 +27,7 @@ fn return_in_a_sheet_field_presses_connect() {
         matches!(calls.as_slice(), [ServiceCall::PrepareSession { .. }]),
         "{calls:?}"
     );
-    assert!(!h.state().sheet_open);
+    assert!(h.state().sheet.is_none());
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn return_in_the_topic_filters_adds_a_line_and_does_not_connect() {
     shared::settle(&mut h.rt);
 
     assert_eq!(h.state().form.topics.text, "home/#\ngarage/#");
-    assert!(h.take_calls().is_empty() && h.state().sheet_open);
+    assert!(h.take_calls().is_empty() && h.state().sheet.is_some());
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn escape_closes_the_sheet_and_focus_returns_to_the_connect_that_opened_it() {
 
     h.key(Key::Escape);
 
-    assert!(!h.state().sheet_open);
+    assert!(h.state().sheet.is_none());
     assert_eq!(h.focused().as_deref(), Some("connect"));
 }
 
@@ -62,7 +62,7 @@ fn cancel_closes_the_sheet_and_focus_returns_to_the_connect_that_opened_it() {
 
     h.press("cancel");
 
-    assert!(!h.state().sheet_open);
+    assert!(h.state().sheet.is_none());
     assert_eq!(h.focused().as_deref(), Some("connect"));
 }
 
@@ -100,7 +100,7 @@ fn alt_t_with_a_control_focused_fans_the_toasts_out_and_escape_folds_them() {
 #[test]
 fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
     let mut sheet = toasts(WORKSPACE_SIZE);
-    sheet.deliver(Input::OpenSheet);
+    sheet.deliver(Input::OpenSheet(SheetPurpose::Connect));
     sheet.press(HOST_KEY);
     let in_the_field = shared::focus_is_inside(&sheet.rt, HOST_KEY);
     let mut details = toasts(WORKSPACE_SIZE);
