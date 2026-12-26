@@ -19,7 +19,8 @@
   tool names the exported file (`InspectorSpec::file_stem`).
 - `rules`: `RulesForm`, the draft of a time rule and a text rule. A tool without a time rule sets
   `RulesSpec::time` to `false`.
-- `store_slot`: the `ArchiveAccess` trait, which writes one archived message to a file.
+- `store_slot`: the `ArchiveAccess` trait, which writes one archived message to a file, reads a page
+  of a search, and exports every match.
 - `runtime`: the `ReadApp` trait, `spawn_list_flush`, `spawn_rebuild`, and `spawn_export_one`.
 - `views::list`: `message_list` with the columns of the tool. A column has a fixed width or a share
   of the free width, and it can show an icon.
@@ -28,3 +29,14 @@
   (`LiveListSlot::WRAPS`).
 - The inspector title is cut in the middle when the pane is too narrow. The whole title is then the
   tooltip. A tool can use the same tooltip for its own text (`views::whole_text_tooltip`).
+- `archive`: `ArchiveState`, an archive search with its paged results, its inspector, and the bulk
+  export of every match. A tool can add a condition of its own to a search
+  (`ArchiveContext::also`). The later pages and the bulk export use the same condition.
+- `runtime`: the `ArchiveApp` trait, `spawn_search_archive`, and `spawn_bulk_export`.
+- `views::export`: the results, the search sidebar, and the export bar. The search form scrolls when
+  it does not fit, and the Search button stays in view. A field that the user types in shows with its
+  issue.
+- `compose`: `BodyComposer`, the body, the count, the pacing, and the template of a send form. The
+  tool gives the word for the unit that it sends (`ComposeWords`).
+- `views::compose`: the count and pacing fields, the Template switch with its placeholder list, and
+  the sample. The text fields give each key to the tool first, so its shortcuts work in them.

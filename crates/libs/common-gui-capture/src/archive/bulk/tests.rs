@@ -1,22 +1,32 @@
 use super::*;
-use crate::archive::results::Results;
 use crate::archive::test_support::{messages, page};
-use crate::archive::{ArchiveInput, PageRequest};
+use crate::archive::{ArchiveContext, ArchiveInput, PageRequest, Results};
+use crate::rules::{RulesSpec, TextMode};
+use crate::test_records::TestRecord;
 use common_capture::filters::TextFilter;
-use common_gui_capture::rules::TextMode;
 use rune::TextEdit;
 
+type Archive = ArchiveState<TestRecord>;
+type Outcome = ArchiveOutcome<TestRecord, &'static str>;
+
 fn paths() -> DataPaths {
-    DataPaths::new(".eh-data")
+    DataPaths::new("captures")
 }
 
-fn act(archive: &mut ArchiveState, input: ArchiveInput) -> ArchiveOutcome {
-    archive.apply(input, &paths())
+fn act(archive: &mut Archive, input: ArchiveInput<TestRecord>) -> Outcome {
+    archive.apply(
+        input,
+        ArchiveContext {
+            section: "export",
+            paths: &paths(),
+            also: None,
+        },
+    )
 }
 
 /// An archive whose search for "order" showed two rows.
-fn searched() -> ArchiveState {
-    let mut archive = ArchiveState::default();
+fn searched() -> Archive {
+    let mut archive = Archive::new(RulesSpec { time: true });
     archive.form.text_mode = TextMode::Contains;
     archive.form.text = TextEdit::new("order");
     let out = act(&mut archive, ArchiveInput::SearchPressed);
@@ -35,7 +45,7 @@ fn searched() -> ArchiveState {
     archive
 }
 
-fn started(archive: &mut ArchiveState) -> BulkRequest {
+fn started(archive: &mut Archive) -> BulkRequest<TestRecord> {
     let out = act(archive, ArchiveInput::BulkExportPressed);
     match out.effects.into_iter().next() {
         Some(ArchiveEffect::BulkExport(request)) => request,
@@ -43,7 +53,7 @@ fn started(archive: &mut ArchiveState) -> BulkRequest {
     }
 }
 
-fn done(export: u64, result: Result<ExportOutcome, String>) -> ArchiveInput {
+fn done(export: u64, result: Result<ExportOutcome, String>) -> ArchiveInput<TestRecord> {
     ArchiveInput::BulkDone {
         export,
         elapsed_ms: 5,
@@ -127,7 +137,7 @@ fn options_start_from_the_configs_export_settings() {
 
 #[test]
 fn nothing_exports_before_a_search() {
-    let mut archive = ArchiveState::default();
+    let mut archive = Archive::new(RulesSpec { time: true });
 
     let out = act(&mut archive, ArchiveInput::BulkExportPressed);
 

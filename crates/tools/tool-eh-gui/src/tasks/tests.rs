@@ -1,5 +1,6 @@
 use super::*;
 use crate::read::test_support::captured;
+use common_capture_store::export::ExportFormat;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_persistence::store::test_support::{failing_store, store_with_dead_writer};
@@ -201,6 +202,86 @@ async fn a_reader_still_gets_the_archive_whose_writer_failed() {
             .contains("simulated disk failure")
     );
     assert!(!f.a.base().exists());
+}
+
+/// eh's archive under `folder` holding messages 1 to 3.
+async fn archive_of_three(folder: &DataPaths) -> EhArchive {
+    let store = MessageStore::open(folder).unwrap();
+    bind_and_store_one(&store).await.unwrap();
+    store_one(&store, 1).await.unwrap();
+    store_one(&store, 3).await.unwrap();
+    EhArchive(store)
+}
+
+fn is_odd(message: &CapturedMessage) -> bool {
+    message.key.sequence_number % 2 == 1
+}
+
+#[tokio::test]
+async fn a_search_returns_the_messages_that_pass_the_apps_condition() {
+    let f = folders();
+    let archive = archive_of_three(&f.a).await;
+
+    let page = archive.search(&SearchQuery::default(), &is_odd).unwrap();
+
+    let mut found: Vec<i64> = page
+        .items
+        .iter()
+        .map(|message| message.key.sequence_number)
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, [1, 3]);
+}
+
+/// Options that write one text file per message into `folder`.
+fn into_folder(folder: &DataPaths) -> ExportOptions {
+    ExportOptions {
+        format: ExportFormat::Txt,
+        include_metadata: true,
+        condense_output: false,
+        use_local_time: false,
+        export_folder: folder.base().to_owned(),
+        skip_already_exported: false,
+    }
+}
+
+#[tokio::test]
+async fn an_export_stops_once_its_cancel_flag_is_raised() {
+    let f = folders();
+    let archive = archive_of_three(&f.a).await;
+    let cancel = AtomicBool::new(false);
+
+    let outcome = archive
+        .export(
+            &SearchQuery::default(),
+            &|_| true,
+            &into_folder(&f.b),
+            &mut |_| cancel.store(true, Ordering::Release),
+            &cancel,
+        )
+        .unwrap();
+
+    assert_eq!((outcome.exported, outcome.cancelled), (1, true));
+}
+
+#[tokio::test]
+async fn an_export_writes_the_messages_that_pass_the_apps_condition() {
+    let f = folders();
+    let archive = archive_of_three(&f.a).await;
+    let mut last_counts = None;
+
+    let outcome = archive
+        .export(
+            &SearchQuery::default(),
+            &is_odd,
+            &into_folder(&f.b),
+            &mut |counts| last_counts = Some(counts.clone()),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+
+    assert_eq!(outcome.exported, 2);
+    assert_eq!(last_counts, Some(outcome));
 }
 
 #[tokio::test]

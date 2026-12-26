@@ -1,15 +1,17 @@
 //! Helpers that carry background answers from the tokio runtime to the app's state on the UI
-//! thread, the background work of a message list, and what a session's start and the app's quit
-//! wait for.
+//! thread, the background work of a message list and of an archive search, and what a session's
+//! start and the app's quit wait for.
 
+use crate::archive::{BulkRequest, PageRequest, progress_due};
 use crate::inspector::{ExportOneRequest, InspectorInput};
 use crate::list::ListRecord;
 use crate::search::{REBUILD_DEBOUNCE, RebuildRequest, Rebuilt, scan_result};
 use crate::store_slot::{ArchiveAccess, StoreSlot};
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use common_capture_store::export::ExportOptions;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{RecordPredicate, SearchPage};
 use rune::{AppHandle, Tx};
 use std::future::Future;
 use std::ops::ControlFlow;
@@ -20,7 +22,7 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
 use tokio::time::MissedTickBehavior;
-use tracing::{debug, warn};
+use tracing::{debug, info_span, trace, warn};
 
 /// An app state background work can post inputs to.
 pub trait ShellApp: 'static {
@@ -38,6 +40,26 @@ pub trait ShellApp: 'static {
 pub trait ReadApp: ShellApp {
     /// The input that moves arrived rows onto the list.
     fn list_flush_input() -> Self::Input;
+}
+
+/// An app with an archive search section.
+pub trait ArchiveApp<R: ListRecord>: ShellApp {
+    /// The input that carries a page of search `generation`, or why it could not be read.
+    fn page_loaded(
+        generation: u64,
+        elapsed_ms: u128,
+        result: Result<SearchPage<R>, String>,
+    ) -> Self::Input;
+
+    /// The input that carries the counts of bulk export `export` so far.
+    fn bulk_progress(export: u64, counts: ExportOutcome) -> Self::Input;
+
+    /// The input that carries the end of bulk export `export`.
+    fn bulk_done(
+        export: u64,
+        elapsed_ms: u128,
+        result: Result<ExportOutcome, String>,
+    ) -> Self::Input;
 }
 
 /// Applies `input` on the UI thread through [`ShellApp::apply_input`].
@@ -213,6 +235,128 @@ pub async fn export_one<T: ArchiveAccess<R>, R: ListRecord>(
 /// Fails with the export's own error, or with a text of its own when the task panicked.
 fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
     blocking_result(joined, "Exporting the message stopped unexpectedly")
+}
+
+/// Reads `request`'s page from the archive of its data folder and posts it.
+pub fn spawn_search_archive<A, T, R>(
+    rt: &Handle,
+    handle: AppHandle<A>,
+    slot: Arc<StoreSlot<T>>,
+    request: PageRequest<R>,
+) where
+    A: ArchiveApp<R>,
+    T: ArchiveAccess<R>,
+    R: ListRecord,
+{
+    rt.spawn(async move {
+        let started = Instant::now();
+        let generation = request.generation;
+        let result = search_page(&slot, request)
+            .await
+            .map_err(|error| format!("{error:#}"));
+        apply_from_runtime(
+            &handle,
+            A::page_loaded(generation, started.elapsed().as_millis(), result),
+        );
+    });
+}
+
+/// Reads `request`'s page from the archive of its data folder.
+///
+/// # Errors
+/// Fails when the slot refuses the request's folder, and with what [`ArchiveAccess::search`]
+/// reports.
+pub async fn search_page<T: ArchiveAccess<R>, R: ListRecord>(
+    slot: &StoreSlot<T>,
+    request: PageRequest<R>,
+) -> anyhow::Result<SearchPage<R>> {
+    let PageRequest {
+        generation: _,
+        query,
+        also,
+        paths,
+    } = request;
+    let store = slot.acquire(&paths).await?;
+    let joined =
+        tokio::task::spawn_blocking(move || store.search(&query, condition(also.as_ref()))).await;
+    blocking_result(joined, "Searching the archive stopped unexpectedly")
+}
+
+/// `also` as the archive takes it; every record passes when there is none.
+fn condition<R: 'static>(also: Option<&RecordPredicate<R>>) -> &dyn Fn(&R) -> bool {
+    match also {
+        Some(also) => &**also,
+        None => &|_| true,
+    }
+}
+
+/// Exports every match of `request`'s query, posting throttled progress and then the end.
+pub fn spawn_bulk_export<A, T, R>(
+    rt: &Handle,
+    handle: AppHandle<A>,
+    slot: Arc<StoreSlot<T>>,
+    request: BulkRequest<R>,
+) where
+    A: ArchiveApp<R>,
+    T: ArchiveAccess<R>,
+    R: ListRecord,
+{
+    rt.spawn(async move {
+        let started = Instant::now();
+        let export = request.export;
+        let progress = handle.clone();
+        let post = move |counts| apply_from_runtime(&progress, A::bulk_progress(export, counts));
+        let result = bulk_export(&slot, request, post)
+            .await
+            .map_err(|error| format!("{error:#}"));
+        apply_from_runtime(
+            &handle,
+            A::bulk_done(export, started.elapsed().as_millis(), result),
+        );
+    });
+}
+
+/// Exports every match of `request`'s query from the archive of its data folder, handing
+/// `post` the counts at most once per [`PROGRESS_EVERY`](crate::archive::PROGRESS_EVERY).
+///
+/// # Errors
+/// Fails when the slot refuses the request's folder, and with what [`ArchiveAccess::export`]
+/// reports.
+pub async fn bulk_export<T: ArchiveAccess<R>, R: ListRecord>(
+    slot: &StoreSlot<T>,
+    request: BulkRequest<R>,
+    post: impl Fn(ExportOutcome) + Send + 'static,
+) -> anyhow::Result<ExportOutcome> {
+    let BulkRequest {
+        export,
+        query,
+        also,
+        options,
+        cancel,
+        paths,
+    } = request;
+    let store = slot.acquire(&paths).await?;
+    let joined = tokio::task::spawn_blocking(move || {
+        let _span = info_span!("bulk_export", export).entered();
+        let mut last = None;
+        let mut report = |outcome: &ExportOutcome| {
+            let now = Instant::now();
+            if progress_due(last, now) {
+                last = Some(now);
+                trace!(export, exported = outcome.exported, "bulk export progress");
+                post(outcome.clone());
+            }
+        };
+        store.export(
+            &query,
+            condition(also.as_ref()),
+            &options,
+            &mut report,
+            &cancel,
+        )
+    })
+    .await;
+    blocking_result(joined, "The export stopped unexpectedly")
 }
 
 /// Resolves once `start` fires. A start signal that never comes (its owner panicked) still lets

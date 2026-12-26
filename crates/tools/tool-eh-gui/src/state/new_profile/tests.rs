@@ -1,5 +1,4 @@
 use super::*;
-use crate::archive::bulk::BulkExport;
 use crate::form::{AuthChoice, CredentialChoice, SecretSource};
 use crate::send::Destination;
 use crate::send::run::SendRun;
@@ -14,6 +13,7 @@ use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::pacing::Pacing;
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::paths::DataPaths;
+use common_gui_capture::archive::BulkExport;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::inspector::ExportPhase;
 use common_gui_capture::new_profile::ProfileFocus;

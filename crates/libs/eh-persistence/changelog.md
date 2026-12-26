@@ -20,6 +20,8 @@
   `eh_persistence` no longer selects them.
 - `MessageStore` is built on `Archive<CapturedMessage>`. Its methods and the archive format are
   unchanged.
+- `MessageStore::search_where` and `MessageStore::export_where` take one more condition on the
+  messages. `search` and `export` are the same calls with no condition.
 - Log lines from the archive writer, opening and closing the archive, exports, disk writes, and
   creating the data folder now come from `common_capture_store::archive::writer`,
   `common_capture_store::archive`, `common_capture_store::export`,

@@ -35,7 +35,9 @@
   of the tool (`event 0` for `eh`, `message 0` for `mqtt`). The text of `eh` does not change.
 - New general lib `common-gui-capture` 1.0.0 holds the GUI shell that `eh-gui` had and other
   capture tools need: the bridge from the engine to the window, the archive slot, the quit rule,
-  the session log, the profile picker, and the shared groups of the connect sheet.
+  the session log, the profile picker, and the shared groups of the connect sheet. It also holds
+  the message list with its quick search, the inspector, the live statistics, the archive search
+  with its bulk export, and the shared parts of a send form.
 - `common-gui-rune` 1.5.0 holds the design parts of a workspace window that `eh-gui` had: the
   tokens, the parts, the pane rule, the toasts, the error details sheet, and the Lucide icons.
   Its `DESIGN.md` has a section with the rules of a workspace window. The window of `eh-gui` does

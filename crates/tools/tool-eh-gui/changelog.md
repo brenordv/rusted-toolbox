@@ -19,6 +19,13 @@
 - The debug line "the hub's quiet state changed" now reads "the quiet state changed".
 - The log lines of the list, the live statistics, and the inspector carry
   `common_gui_capture::...` targets. A filter on `eh_gui` no longer matches them.
+- Internal: the Export section and the Send body, count, pacing, and Template parts now come from
+  common-gui-capture. Nothing changes in the window, except the item below.
+- The Search archive form scrolls when the window is too short for it, and Search and Clear stay in
+  view. They used to run past the bottom of the window. The form scrolls to show the issue of a
+  field when you type in the field or go to it with Tab.
+- The archive search, page loading, and bulk export log lines carry `common_gui_capture::archive`
+  and `common_gui_capture::runtime` targets. A filter on `eh_gui` no longer matches them.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

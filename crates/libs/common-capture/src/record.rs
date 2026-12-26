@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Debug;
+use std::hash::Hash;
 
 /// A captured message as a capture tool filters, stores, searches, and exports it.
 pub trait CaptureRecord: Clone + Send + Sync + Serialize + DeserializeOwned + 'static {
@@ -25,7 +26,7 @@ pub trait CaptureRecord: Clone + Send + Sync + Serialize + DeserializeOwned + 's
 /// What a message list needs from a record beyond [`CaptureRecord`].
 pub trait ListRecord: CaptureRecord {
     /// The type of a record's identity in the archive.
-    type Key: Clone + Eq + Debug + Send + Sync + 'static;
+    type Key: Clone + Eq + Hash + Debug + Send + Sync + 'static;
 
     /// The record's identity in the archive.
     fn key(&self) -> Self::Key;

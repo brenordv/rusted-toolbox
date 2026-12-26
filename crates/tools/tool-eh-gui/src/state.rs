@@ -20,11 +20,10 @@ pub use panes::Pane;
 pub use profiles::{PICKER_WORDS, ProfileList, ProfileNote, Recalled, recalled};
 pub use quit::{Job, still_finishing_text};
 
-use crate::archive::bulk::CancelReason;
 use crate::archive::{ArchiveEffect, ArchiveInput, ArchiveState};
 use crate::bridge::{EngineDone, EngineSession, UiDelivery};
 use crate::form::{ConnectForm, PendingSave};
-use crate::read::{InspectorInput, LogKind, ReadEffect, ReadInput, ReadState};
+use crate::read::{InspectorInput, LogKind, RULES_SPEC, ReadEffect, ReadInput, ReadState};
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput, SendState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
@@ -33,6 +32,7 @@ use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileEntry, ProfileName, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::archive::{ArchiveContext, CancelReason};
 use common_gui_capture::new_profile::NewProfileRow;
 use common_gui_capture::profiles::data_folder_text;
 use common_gui_capture::quit::QuitWatch;
@@ -406,7 +406,7 @@ impl AppState {
             notices: Notices::default(),
             quit: QuitWatch::default(),
             read: ReadState::default(),
-            archive: ArchiveState::default(),
+            archive: ArchiveState::new(RULES_SPEC),
             send,
             next_attempt: 1,
         }
@@ -550,7 +550,12 @@ impl AppState {
 
     fn archive_input(&mut self, input: ArchiveInput, out: &mut Outcome) {
         let paths = self.data_paths();
-        let archive = self.archive.apply(input, &paths);
+        let cx = ArchiveContext {
+            section: ListSection::Export,
+            paths: &paths,
+            also: None,
+        };
+        let archive = self.archive.apply(input, cx);
         for (kind, text) in archive.toasts {
             self.toast(kind, text);
         }

@@ -1,8 +1,7 @@
 //! A `Services` that records each request and does nothing else, so a test answers it by
 //! delivering what the real task would post.
 
-use crate::archive::PageRequest;
-use crate::archive::bulk::BulkRequest;
+use crate::archive::{BulkRequest, PageRequest};
 use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::send::SendRequest;
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};

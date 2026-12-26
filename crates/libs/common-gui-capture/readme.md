@@ -12,7 +12,7 @@ The window parts that any tool can use (tokens, parts, toasts, and the error det
 |---|---|
 | `bridge` | `spawn_session`, `EngineSession`, `UiDelivery`, `EngineDone`, and the `UiPort` trait |
 | `store_slot` | `StoreSlot`, the one archive handle of an app, and the `SlotStore` and `ArchiveAccess` traits |
-| `runtime` | the `ShellApp` and `ReadApp` traits, the ticker, and the helpers that post answers to the window |
+| `runtime` | the `ShellApp`, `ReadApp`, and `ArchiveApp` traits, the ticker, and the helpers that post answers to the window |
 | `quit` | `QuitWatch`, the `QuitJob` trait, and `still_finishing_text` |
 | `session_log` | `SessionLog` and `LogLine` |
 | `profiles` | `Profiles`, the model of the profile picker, and `HomeChange` |
@@ -22,6 +22,8 @@ The window parts that any tool can use (tokens, parts, toasts, and the error det
 | `live` | `LiveStats`, the live statistics, with the quiet state and the stale feed |
 | `inspector` | `InspectorState`, the selected message, its copy feedback, and its export |
 | `rules` | `RulesForm`, the draft of a time rule and a text rule |
+| `archive` | `ArchiveState`, the archive search: its form, its `Results`, its inspector, and its `BulkExport` with the `BulkOptions` |
+| `compose` | `BodyComposer`, the body, the count, the pacing, and the template of a send form, with `BodyIssues` and `ComposeWords` |
 | `views::connect` | `secret_field` and `storage_group` of the connect sheet |
 | `views::profiles` | `profile_group` and `PickerWords` |
 | `views::pill` | `session_log_section` and `log_file_row` of the connection popover |
@@ -29,6 +31,8 @@ The window parts that any tool can use (tokens, parts, toasts, and the error det
 | `views::search` | `search_bar` and `evicted_caption`, above a live list. The bar is one line, or takes more lines in a narrow pane with `LiveListSlot::WRAPS` |
 | `views::inspector` | `inspector_pane` and `TitleParts` |
 | `views::rules` | `rules_fields`, the fields of a rules form |
+| `views::export` | `export_content`, `export_sidebar`, and `bulk_bar`, the views of an archive search |
+| `views::compose` | `pacing_fields`, `template_switch`, and `template_sample` of a send form, and `keyed_field` for its other text fields |
 
 ## What a tool supplies
 
@@ -46,15 +50,19 @@ A tool supplies its types through traits, and its sentences through words struct
 | `StorageSlot`, `StorageWords` | its data folder and message files, and the note about its archive |
 | `SecretFieldWords` | the key, the label, and the hint of a secret field |
 | `ListRecord` (in `common-capture`) | the key, the row key, and the search fields of its message type |
-| `ArchiveAccess` | how to write one archived message to a file |
+| `ArchiveAccess` | how to read a page of a search, how to export every match, and how to write one archived message to a file |
 | `ReadApp` | the input that moves new rows onto the list |
+| `ArchiveApp` | the inputs that carry a page of a search, the counts of a bulk export, and the end of a bulk export |
 | `ListHost`, `ListSpec` | its lists and their inputs, and the columns, the keys, and the row labels of each list |
 | `LiveListSlot` | its live list, and the inputs of the quick search |
 | `InspectorHost`, `InspectorSpec` | its inspectors, and the title, the time line, the badge, the metadata card, and the export file name of a message |
 | `RulesSlot`, `RulesSpec` | one rules form in its state, and whether the form has a time rule |
+| `ArchiveHost`, `ArchiveWords` | its archive search, its data folder, and two sentences about what a search finds |
+| `ComposerSlot`, `ComposeWords` | one composer in its state, the word for the unit that it sends, and the sentence for a body that is too large |
+| `PacingKeys`, `TemplateKeys`, `FieldKeys` | the element keys of the send form, and the shortcuts that work in its text fields |
 
-`ProfilesHost` and `session_log_section` need a state that implements `NoticeHost` from
-`common-gui-rune`.
+`ProfilesHost`, `ArchiveHost`, and `session_log_section` need a state that implements `NoticeHost`
+from `common-gui-rune`.
 
 ## The bridge
 
@@ -173,6 +181,45 @@ middle when the pane is too narrow, and `tail` is never cut.
 An export runs in two steps. `ExportPressed` starts the first step, and the pane opens the save
 dialog. The answer gives an `ExportOneRequest`, and `spawn_export_one` writes the file. An answer
 that arrives after the session ended writes nothing, and a toast says so.
+
+## The archive search
+
+`ArchiveState` holds the search form, the results, the selected message, and the bulk export. Pass
+each `ArchiveInput` to `apply`, and run the effects that it returns:
+
+| Effect | Run it with |
+|---|---|
+| `ArchiveEffect::Search` | `spawn_search_archive` |
+| `ArchiveEffect::ExportOne` | `spawn_export_one` |
+| `ArchiveEffect::BulkExport` | `spawn_bulk_export` |
+
+- A tool can add a condition of its own to a search, for example a topic filter. It passes the
+  condition in `ArchiveContext::also`. Only a press of Search reads it.
+- The search keeps its rules and its condition together. The later pages and the bulk export of the
+  search use both. A change to the form has no effect until the next press of Search.
+- A page has 250 messages (`ARCHIVE_PAGE`). The next page loads when the last visible row is within
+  100 rows (`LOAD_AHEAD`) of the end. The rows have the same caps as the live list.
+- An answer to an older search changes nothing.
+- Call `folder_changed` when the data folder changes. It removes the results.
+
+`export_sidebar` shows the form over the Search and Clear buttons. When the form does not fit, it
+scrolls under a line, and the buttons stay in view. When the user types in a field or goes to it
+with Tab, the form also shows an issue of four lines or less under the field. A tool can add one
+field to the form (`extra`). Set `extra_ok` to `false` while that field has an issue. Refuse
+`SearchPressed` in the same state.
+
+## The composer
+
+`BodyComposer` holds the parts that each send form has. The tool adds its own fields around them.
+
+- `validate` gives a `ComposedBody`, or the `BodyIssues` of each wrong part. The count and the
+  interval have the limits of `common-capture`. The body has a limit of 1 MiB (`BODY_CAP`).
+- Call `refresh_template` after each change to the body. The composer then compiles the body again
+  and renders a new sample.
+- `take_sequence` gives the number that a message shows for `{{sequence}}`. The counter starts at 0
+  and lives as long as the composer.
+- Each text field gives a key to the `on_key` function of the tool first. A shortcut of the tool
+  therefore works while the user types.
 
 ## Log lines
 

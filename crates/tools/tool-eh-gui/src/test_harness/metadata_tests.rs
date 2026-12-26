@@ -64,7 +64,7 @@ fn return_in_the_body_types_a_newline_and_the_template_follows_the_new_text() {
     let mut h = send_harness(WORKSPACE_SIZE);
     h.press(SWITCH_KEY);
     h.type_into(BODY_KEY, "{{random.integer}}");
-    let compiled = composer(&h).template().issue().is_none();
+    let compiled = composer(&h).common.template().issue().is_none();
     h.key(Key::End);
     for _ in 0.."eger}}".len() {
         h.key(Key::Left);
@@ -73,8 +73,8 @@ fn return_in_the_body_types_a_newline_and_the_template_follows_the_new_text() {
     h.key(Key::Enter);
 
     assert!(compiled);
-    assert_eq!(composer(&h).body.text, "{{random.int\neger}}");
-    assert!(composer(&h).template().issue().is_some());
+    assert_eq!(composer(&h).common.body.text, "{{random.int\neger}}");
+    assert!(composer(&h).common.template().issue().is_some());
     assert!(start_sends(&mut h).is_empty());
 }
 
@@ -145,7 +145,7 @@ fn count_and_pacing_show_without_scrolling_at_the_smallest_size() {
     let (mut s, _) = send_state();
     s.send.composer.routing = RoutingChoice::PartitionKey;
     s.send.show_issues = true;
-    s.send.composer.count.replace_text("0");
+    s.send.composer.common.count.replace_text("0");
     let h = Harness::new(s, WORKSPACE_MIN);
 
     let pacing =

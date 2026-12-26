@@ -1,6 +1,5 @@
 use super::*;
-use crate::archive::results::{More, Results};
-use crate::archive::{ArchiveEffect, ArchiveInput};
+use crate::archive::{ArchiveEffect, ArchiveInput, Results};
 use crate::bridge::UiDelivery;
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::state::{Effect, Input};
@@ -15,6 +14,7 @@ use crate::test_harness::{
 use common_capture::stats::StatsSnapshot;
 use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::archive::{ArchiveRows, More};
 use common_gui_capture::list::ROW_CAP;
 use common_gui_rune::tokens::WORKSPACE_MIN;
 use eh_core::engine::EngineEvent;
@@ -403,7 +403,7 @@ fn clicking_a_row_opens_the_inspector_and_escape_closes_it() {
 #[case::no_matches(
     Results::Shown {
         generation: 1,
-        rows: crate::archive::results::ArchiveRows::default(),
+        rows: ArchiveRows::default(),
         more: More::End,
     },
     "export-no-matches"
@@ -459,7 +459,7 @@ fn a_running_export_shows_its_counts_and_cancel() {
 
     assert!(matches!(
         rt.state.archive.bulk,
-        crate::archive::bulk::BulkExport::Running {
+        common_gui_capture::archive::BulkExport::Running {
             cancel_requested: true,
             ..
         }
@@ -485,7 +485,7 @@ fn a_finished_export_shows_done_which_returns_to_idle() {
 
     assert!(matches!(
         rt.state.archive.bulk,
-        crate::archive::bulk::BulkExport::Idle
+        common_gui_capture::archive::BulkExport::Idle
     ));
     assert!(has_key(&rt, "bulk-export"));
 }
@@ -638,7 +638,7 @@ fn return_in_the_body_types_a_newline_and_sends_nothing() {
 
     press_key(&mut rt, Key::Enter);
 
-    assert_eq!(rt.state.send.composer.body.text, "\n");
+    assert_eq!(rt.state.send.composer.common.body.text, "\n");
     assert_eq!(sends.sends(), 0);
 }
 
@@ -753,11 +753,11 @@ fn picking_paced_reveals_the_interval_and_batched_removes_it() {
     let mut rt = runtime(s);
     let hidden = has_key(&rt, crate::views::send::sidebar::INTERVAL_KEY);
 
-    rt.state.send.composer.pacing = crate::send::compose::PacingChoice::Paced;
+    rt.state.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Paced;
     rt.invalidate();
     settle(&mut rt);
     let shown = has_key(&rt, crate::views::send::sidebar::INTERVAL_KEY);
-    rt.state.send.composer.pacing = crate::send::compose::PacingChoice::Batched;
+    rt.state.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Batched;
     rt.invalidate();
     settle(&mut rt);
 
@@ -768,9 +768,9 @@ fn picking_paced_reveals_the_interval_and_batched_removes_it() {
 #[test]
 fn an_invalid_interval_shows_its_issue_reachable_in_the_smallest_window() {
     let (mut s, _) = send_state();
-    s.send.composer.pacing = crate::send::compose::PacingChoice::Paced;
+    s.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Paced;
     s.send.composer.routing = crate::send::compose::RoutingChoice::PartitionKey;
-    s.send.composer.interval.replace_text("0");
+    s.send.composer.common.interval.replace_text("0");
     s.apply(Input::Send(crate::send::SendInput::SendPressed));
 
     let mut rt = runtime_at(s, WORKSPACE_MIN);
@@ -794,13 +794,13 @@ fn an_invalid_interval_shows_its_issue_reachable_in_the_smallest_window() {
 #[test]
 fn a_send_with_issues_moves_focus_into_the_first_invalid_field() {
     let (mut s, sends) = send_state();
-    s.send.composer.count.replace_text("0");
+    s.send.composer.common.count.replace_text("0");
     let mut rt = send_runtime(s, (1280.0, 800.0));
 
     press(&mut rt, crate::views::send::SEND_BUTTON_KEY);
 
     assert_eq!(sends.sends(), 0);
-    assert!(rt.state.send.composer.count.focused);
+    assert!(rt.state.send.composer.common.count.focused);
 }
 
 #[test]
@@ -812,7 +812,7 @@ fn pasting_into_the_body_with_template_on_recompiles_it() {
     rt.paste("{{random.integer min=4 max=4}}");
     settle(&mut rt);
 
-    let template = rt.state.send.composer.template().template();
+    let template = rt.state.send.composer.common.template().template();
     assert_eq!(template.map(|t| t.placeholder_count()), Some(1));
     assert!(has_text(&rt, "4"));
 }
@@ -821,16 +821,17 @@ fn pasting_into_the_body_with_template_on_recompiles_it() {
 fn return_in_the_body_with_template_on_recompiles_it() {
     let (s, _) = template_state("{{nope}}");
     let mut rt = send_runtime(s, (1280.0, 800.0));
-    rt.state.send.composer.body = rune::TextEdit::new("{{random.integer}}");
-    let stale = rt.state.send.composer.template().issue().is_some();
+    rt.state.send.composer.common.body = rune::TextEdit::new("{{random.integer}}");
+    let stale = rt.state.send.composer.common.template().issue().is_some();
     press(&mut rt, crate::views::send::BODY_KEY);
     press_key(&mut rt, Key::End);
 
     press_key(&mut rt, Key::Enter);
 
     assert!(stale);
-    assert_eq!(rt.state.send.composer.body.text, "{{random.integer}}\n");
-    assert!(rt.state.send.composer.template().template().is_some());
+    let common = &rt.state.send.composer.common;
+    assert_eq!(common.body.text, "{{random.integer}}\n");
+    assert!(common.template().template().is_some());
 }
 
 #[test]
@@ -877,13 +878,13 @@ fn the_placeholder_list_opens_and_mod_enter_closes_it() {
     assert!(listed);
     assert!(clock_listed);
     assert!(counter_listed);
-    assert!(!rt.state.send.composer.placeholders_open);
+    assert!(!rt.state.send.composer.common.placeholders_open);
 }
 
 #[test]
 fn the_placeholder_list_stays_inside_the_smallest_window() {
     let (mut s, _) = template_state("{{person.email}}");
-    s.send.composer.placeholders_open = true;
+    s.send.composer.common.placeholders_open = true;
 
     let rt = runtime_at(s, WORKSPACE_MIN);
 
@@ -934,7 +935,7 @@ fn a_template_issue_at_the_smallest_size_keeps_eight_editor_lines_and_send_on_sc
 )]
 #[case::cut("{{internet.password length=20000}}", "Sample cut at 16 KB")]
 #[case::over_cap(
-    &"x".repeat(crate::send::compose::BODY_CAP + 1),
+    &"x".repeat(common_gui_capture::compose::BODY_CAP + 1),
     "No sample for bodies over 1 MB"
 )]
 #[case::no_placeholders("plain", "The template has no placeholders; every event is the same")]
@@ -958,8 +959,8 @@ fn regenerate_draws_a_new_sample() {
     press(&mut rt, crate::views::send::template::REGENERATE_KEY);
 
     assert!(matches!(
-        rt.state.send.composer.template(),
-        crate::send::template::TemplateState::Ready { generation: 1, .. }
+        rt.state.send.composer.common.template(),
+        common_gui_capture::compose::TemplateState::Ready { generation: 1, .. }
     ));
 }
 

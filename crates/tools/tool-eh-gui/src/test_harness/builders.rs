@@ -1,14 +1,12 @@
 //! App states the journeys, sweeps, sequences, and view tests start from.
 
 use super::services::{CallLog, RecordingServices};
-use crate::archive::results::Results;
 use crate::archive::test_support::{cursor, messages, page};
-use crate::archive::{ArchiveEffect, ArchiveInput};
+use crate::archive::{ArchiveEffect, ArchiveInput, Results};
 use crate::bridge::UiDelivery;
 use crate::form::{AuthChoice, ConnectForm};
 use crate::read::ReadInput;
 use crate::read::test_support::captured;
-use crate::send::compose::PacingChoice;
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput};
 use crate::state::{AppState, Effect, Input, Section, SheetPurpose};
@@ -21,6 +19,7 @@ use common_capture_store::workspace::{
 };
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::compose::PacingChoice;
 use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use std::collections::BTreeMap;
@@ -152,9 +151,9 @@ pub fn send_state() -> (AppState, CallLog) {
 /// seconds in; returns its run id.
 pub fn send_running(s: &mut AppState, paced: bool) -> u64 {
     if paced {
-        s.send.composer.pacing = PacingChoice::Paced;
+        s.send.composer.common.pacing = PacingChoice::Paced;
     }
-    s.send.composer.count.replace_text("1000");
+    s.send.composer.common.count.replace_text("1000");
     let out = s.apply(Input::Send(SendInput::SendPressed));
     let [Effect::Send(SendEffect::StartSend(request))] = out.effects.as_slice() else {
         panic!("expected StartSend, got {:?}", out.effects);
@@ -177,8 +176,8 @@ pub fn send_running(s: &mut AppState, paced: bool) -> u64 {
 /// The Send section with `body` and Template on.
 pub fn template_state(body: &str) -> (AppState, CallLog) {
     let (mut s, log) = send_state();
-    s.send.composer.body.replace_text(body);
-    s.send.composer.set_template(true);
+    s.send.composer.common.body.replace_text(body);
+    s.send.composer.common.set_template(true);
     (s, log)
 }
 
