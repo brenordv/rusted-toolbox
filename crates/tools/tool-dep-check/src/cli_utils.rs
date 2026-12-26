@@ -1,4 +1,4 @@
-use crate::models::{DepCheckArgs, ExitCode, Format};
+use crate::models::{DepCheckArgs, ExitCode, Format, Input};
 use clap::Parser;
 use clap::error::ErrorKind;
 use common_cli::common_tool_args::CommonToolArgsNoVerbose;
@@ -6,6 +6,7 @@ use common_cli::tool_log_level::ToolLogLevel;
 use common_utils::string_utils::display_lines;
 use dep_check_core::ecosystem::Ecosystem;
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 /// The tool and its version, as the report names it.
 pub const TOOL: &str = concat!("dep-check ", env!("CARGO_PKG_VERSION"));
@@ -16,16 +17,26 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/brenordv/rusted-toolbox)"
 );
 
+/// The three forms of the command line, as the help and every usage error show them.
+const USAGE: &str = "dep-check [OPTIONS] --ecosystem <ECOSYSTEM> [PACKAGE]...
+       dep-check [OPTIONS] --file <PATH>
+       dep-check [OPTIONS] --all [--follow-links]";
+
+/// The refusal for flags that do not name one way to give the packages.
+pub const ONE_INPUT: &str = "give the packages one way: --ecosystem with a package list, --file, or --all; --follow-links goes with --all";
+
 /// Checks packages of one ecosystem for known vulnerabilities.
 ///
 /// Asks OSV.dev, deps.dev, and the GitHub Advisory Database about each package and prints one
 /// merged report. A package without a version is checked at its latest version. With no PACKAGE, the packages are read
-/// from stdin, one per line. No flag changes which services are asked or where.
+/// from stdin, one per line. With --file the packages come from one lock or project file, and
+/// with --all from every such file under the current folder. No flag changes which services
+/// are asked or where.
 ///
 /// Exit codes: 0 nothing found, 1 vulnerabilities found, 2 usage or input error, 3 some
 /// packages could not be checked or are not known, 4 no service answered.
 #[derive(Parser, Debug)]
-#[command(author, version, about, long_about)]
+#[command(author, version, about, long_about, override_usage = USAGE)]
 pub struct CliArgs {
     /// Packages as name or name@version; read from stdin, one per line, when none is given
     pub packages: Vec<String>,
@@ -33,8 +44,28 @@ pub struct CliArgs {
     /// The packages' ecosystem: cargo, nuget, pypi, npm, rubygems (also rust, crates,
     /// crates.io, dotnet, csharp, c#, python, pip, node, javascript, js, typescript, ts, ruby,
     /// gem)
-    #[arg(short, long, value_name = "ECOSYSTEM", value_parser = parse_ecosystem)]
-    pub ecosystem: Ecosystem,
+    #[arg(
+        short,
+        long,
+        value_name = "ECOSYSTEM",
+        value_parser = parse_ecosystem,
+        required_unless_present_any = ["file", "all"]
+    )]
+    pub ecosystem: Option<Ecosystem>,
+
+    /// Check the packages of one lock or project file: Cargo.lock, package-lock.json, uv.lock,
+    /// pyproject.toml, a pip requirements file (*.txt), *.csproj, or *.props
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["all", "ecosystem", "packages"])]
+    pub file: Option<PathBuf>,
+
+    /// Check every lock and project file under the current folder
+    #[arg(long, conflicts_with_all = ["file", "ecosystem", "packages"])]
+    pub all: bool,
+
+    /// With --all, follow links. A link can point outside the folder, so use this flag only
+    /// for a project you trust
+    #[arg(long, requires = "all", conflicts_with_all = ["file", "ecosystem", "packages"])]
+    pub follow_links: bool,
 
     /// Output format
     #[arg(short, long, value_enum, default_value_t = Format::Text)]
@@ -46,12 +77,26 @@ pub struct CliArgs {
 
 impl CliArgs {
     /// The parsed values without the logging flags.
-    pub fn into_args(self) -> DepCheckArgs {
-        DepCheckArgs {
-            ecosystem: self.ecosystem,
+    ///
+    /// # Errors
+    /// A usage error when the flags do not name exactly one way to give the packages.
+    pub fn into_args(self) -> Result<DepCheckArgs, EarlyExit> {
+        let no_packages = self.packages.is_empty();
+        let input = match (self.ecosystem, self.file, self.all) {
+            (Some(ecosystem), None, false) if !self.follow_links => Input::Packages {
+                ecosystem,
+                packages: self.packages,
+            },
+            (None, Some(path), false) if no_packages && !self.follow_links => Input::File(path),
+            (None, None, true) if no_packages => Input::All {
+                follow_links: self.follow_links,
+            },
+            _ => return Err(EarlyExit::usage(ONE_INPUT.to_owned())),
+        };
+        Ok(DepCheckArgs {
+            input,
             format: self.format,
-            packages: self.packages,
-        }
+        })
     }
 }
 
@@ -150,8 +195,10 @@ where
 /// What to print and the code to exit with when the run ends before a check; logging is not
 /// booted then.
 pub fn initialize() -> Result<DepCheckArgs, EarlyExit> {
-    let args = parse_command_line(std::env::args_os())?;
-    args.common.app_boot_up_with_level(
+    let cli = parse_command_line(std::env::args_os())?;
+    let common = cli.common.clone();
+    let args = cli.into_args()?;
+    common.app_boot_up_with_level(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
         ToolLogLevel::Warn,
@@ -159,7 +206,7 @@ pub fn initialize() -> Result<DepCheckArgs, EarlyExit> {
         false,
         None::<fn()>,
     );
-    Ok(args.into_args())
+    Ok(args)
 }
 
 #[cfg(test)]
@@ -260,9 +307,19 @@ mod tests {
         #[case] ecosystem: Ecosystem,
         #[case] packages: usize,
     ) {
-        let args = CliArgs::try_parse_from(command_line).unwrap().into_args();
+        let args = CliArgs::try_parse_from(command_line)
+            .unwrap()
+            .into_args()
+            .unwrap();
 
-        assert_eq!((args.ecosystem, args.packages.len()), (ecosystem, packages));
+        let Input::Packages {
+            ecosystem: parsed,
+            packages: list,
+        } = args.input
+        else {
+            panic!("not a package list: {:?}", args.input);
+        };
+        assert_eq!((parsed, list.len()), (ecosystem, packages));
     }
 
     #[test]
@@ -271,7 +328,7 @@ mod tests {
 
         for (alias, ecosystem) in ALIASES {
             let args = CliArgs::try_parse_from(["dep-check", "-e", alias]).unwrap();
-            assert_eq!(args.ecosystem, *ecosystem, "{alias}");
+            assert_eq!(args.ecosystem, Some(*ecosystem), "{alias}");
             assert!(
                 help.iter().any(|word| word == alias),
                 "{alias} is not a word of the --ecosystem help: {help:?}"
@@ -330,6 +387,116 @@ mod tests {
         let args = CliArgs::try_parse_from(["dep-check", "-e", "cargo", flag]).unwrap();
 
         assert_eq!(check_stdout(&args), Ok(()));
+    }
+
+    #[test]
+    fn a_missing_ecosystem_names_the_flag_and_shows_the_three_forms() {
+        let early = parse_command_line(["dep-check", "serde"]).unwrap_err();
+
+        assert_eq!((early.to_stdout, early.code), (false, 2));
+        assert!(
+            early.text.contains("--ecosystem <ECOSYSTEM>"),
+            "{}",
+            early.text
+        );
+        for form in [
+            "dep-check [OPTIONS] --file <PATH>",
+            "dep-check [OPTIONS] --all [--follow-links]",
+        ] {
+            assert!(early.text.contains(form), "{}", early.text);
+        }
+    }
+
+    #[test]
+    fn a_file_parses_to_its_path() {
+        let args = CliArgs::try_parse_from(["dep-check", "--file", "src/Cargo.lock"])
+            .unwrap()
+            .into_args()
+            .unwrap();
+
+        assert_eq!(args.input, Input::File(PathBuf::from("src/Cargo.lock")));
+    }
+
+    #[rstest]
+    #[case::alone(&["dep-check", "--all"], false)]
+    #[case::following_links(&["dep-check", "--all", "--follow-links"], true)]
+    fn all_parses_with_and_without_follow_links(
+        #[case] command_line: &[&str],
+        #[case] follow_links: bool,
+    ) {
+        let args = CliArgs::try_parse_from(command_line)
+            .unwrap()
+            .into_args()
+            .unwrap();
+
+        assert_eq!(args.input, Input::All { follow_links });
+    }
+
+    #[rstest]
+    #[case::file_with_an_ecosystem(&["dep-check", "--file", "Cargo.lock", "-e", "cargo"])]
+    #[case::file_with_packages(&["dep-check", "--file", "Cargo.lock", "serde"])]
+    #[case::file_with_all(&["dep-check", "--file", "Cargo.lock", "--all"])]
+    #[case::all_with_an_ecosystem(&["dep-check", "--all", "-e", "cargo"])]
+    #[case::all_with_packages(&["dep-check", "--all", "serde"])]
+    #[case::follow_links_with_a_file(&["dep-check", "--file", "Cargo.lock", "--follow-links"])]
+    #[case::follow_links_with_an_ecosystem(&["dep-check", "-e", "cargo", "--follow-links"])]
+    fn two_ways_to_give_the_packages_are_a_usage_error(#[case] command_line: &[&str]) {
+        let error = CliArgs::try_parse_from(command_line).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn follow_links_alone_is_a_usage_error() {
+        let error = CliArgs::try_parse_from(["dep-check", "--follow-links"]).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+    }
+
+    fn cli(ecosystem: Option<Ecosystem>, file: Option<&str>, all: bool) -> CliArgs {
+        CliArgs {
+            packages: Vec::new(),
+            ecosystem,
+            file: file.map(PathBuf::from),
+            all,
+            follow_links: false,
+            format: Format::Text,
+            common: CommonToolArgsNoVerbose::default(),
+        }
+    }
+
+    #[rstest]
+    #[case::no_input(cli(None, None, false))]
+    #[case::file_and_all(cli(None, Some("Cargo.lock"), true))]
+    #[case::ecosystem_and_file(cli(Some(Ecosystem::Cargo), Some("Cargo.lock"), false))]
+    #[case::ecosystem_and_all(cli(Some(Ecosystem::Cargo), None, true))]
+    #[case::file_with_packages(CliArgs {
+        packages: vec!["serde".to_owned()],
+        ..cli(None, Some("Cargo.lock"), false)
+    })]
+    #[case::all_with_packages(CliArgs {
+        packages: vec!["serde".to_owned()],
+        ..cli(None, None, true)
+    })]
+    #[case::follow_links_with_a_file(CliArgs {
+        follow_links: true,
+        ..cli(None, Some("Cargo.lock"), false)
+    })]
+    #[case::follow_links_with_an_ecosystem(CliArgs {
+        follow_links: true,
+        ..cli(Some(Ecosystem::Cargo), None, false)
+    })]
+    fn values_that_name_no_single_input_are_a_usage_error(#[case] values: CliArgs) {
+        let early = values.into_args().unwrap_err();
+
+        assert_eq!(
+            early,
+            EarlyExit {
+                text: ONE_INPUT.to_owned(),
+                to_stdout: false,
+                code: 2
+            }
+        );
     }
 
     #[rstest]

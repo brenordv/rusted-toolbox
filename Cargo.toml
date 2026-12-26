@@ -86,6 +86,9 @@ reqwest = { version = "0.13.5", features = ["json"] }
 # Sound playback behind `common-audio`. Only the output device and the decoders for the formats
 # the tools accept; on Linux the build needs the ALSA development files (`libasound2-dev`).
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav", "mp3", "flac", "vorbis"] }
+# XML reader for dep-check's .csproj and .props files; already in the tree through Rune's
+# font stack.
+roxmltree = "0.21.2"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-native-tls"] }
 # Only for setting the process crypto provider (eh-core's `tls`); default
@@ -125,6 +128,9 @@ surge-ping = "0.9.1"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
+# TOML reader for dep-check's Cargo.lock, uv.lock, and pyproject.toml files. Parse only; the
+# `unbounded` feature stays off, so nesting stops at 80 levels.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tracing = "0.1.44"
 tracing-log = "0.2.0"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
