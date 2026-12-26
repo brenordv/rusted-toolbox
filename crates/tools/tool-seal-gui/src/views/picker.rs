@@ -10,7 +10,8 @@ use crate::state::recipients::{BookEntry, EntryId, MSG_BAD_KEY, Picker, truncate
 use crate::state::text::TextInput;
 use crate::state::{AppState, DialogPurpose, Input};
 use common_gui_rune::parts::{
-    LineFieldSpec, ListHeight, ListRows, detail_row, line_field, list_box, section_header,
+    KeepsFocus, LineFieldSpec, ListHeight, ListRows, detail_row, line_field, list_box,
+    section_header,
 };
 use common_gui_rune::tokens::{CONTROL_HEIGHT, SPACE_MD, SPACE_SM, TYPE_BODY, TYPE_MONO};
 use common_utils::string_utils::display_line;
@@ -169,7 +170,7 @@ fn recipient_row(
         .min_h(CONTROL_HEIGHT)
         .gap(SPACE_SM)
         .center_y()
-        .on_press_tx(toggle)
+        .on_press(toggle)
         .child(checkbox)
         .child(
             text(label)
@@ -199,11 +200,12 @@ pub fn identity(s: &AppState, k: &Kit, picker: Picker) -> El {
     let choose = Button::new("Choose identity file…")
         .variant(ButtonVariant::Ghost)
         .disabled(s.dialog.is_some())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::DialogOpened(DialogPurpose::Identity(picker)));
         })
         .build(k)
-        .key(keys.choose_identity);
+        .key(keys.choose_identity)
+        .keep_focus_while(s.dialog.is_some());
     col()
         .w_full()
         .child(section_header(k, "Identity").mb(SPACE_SM))

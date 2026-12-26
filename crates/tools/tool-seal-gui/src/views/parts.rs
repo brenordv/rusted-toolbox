@@ -2,7 +2,7 @@
 
 use common_gui_rune::tokens::{FOCUS_RING_WIDTH, HAIRLINE, RADIUS_CONTROL, SPACE_SM, TYPE_MONO};
 use common_gui_rune::{Surface, drop_fill, surface};
-use rune::{El, ScrollSpec, col, text};
+use rune::{El, OverscrollBehavior, ScrollSpec, col, text};
 use rune_kit::{Kit, ScrollBar};
 
 /// A read-only box for a result keyed `key` and named `label`: selectable `mono` text that
@@ -19,6 +19,7 @@ pub fn output_box(k: &Kit, key: &str, label: &str, value: &str, min_lines: f32) 
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .overscroll_behavior_y(OverscrollBehavior::Contain)
             .child(
                 text(value)
                     .font(TYPE_MONO)

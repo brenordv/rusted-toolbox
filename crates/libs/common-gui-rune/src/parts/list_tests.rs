@@ -1,6 +1,6 @@
 use super::*;
 use crate::Ds;
-use crate::test_harness::{a11y_node, a11y_nodes, rect, runtime_at};
+use crate::test_harness::{a11y_node, a11y_nodes, rect, runtime_at, wheel_past_the_end};
 use rstest::rstest;
 use rune::{Cx, Runtime};
 
@@ -121,11 +121,51 @@ fn a_fill_list_takes_the_height_its_column_gives_it() {
     );
 }
 
+/// A page taller than the window that scrolls, with a two-row list of three rows at its top.
+fn page_view(form: &Form, _: &mut Cx<Form>) -> El {
+    let k = form.ds.kit(true);
+    let rows = (0..3)
+        .map(|index| el().key(format!("row-{index}")).h(CONTROL_HEIGHT))
+        .collect();
+    col()
+        .key("page")
+        .w_full()
+        .h_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(list_box(
+            k,
+            (LIST_KEY, LABEL),
+            ListRows::Built(rows),
+            EMPTY,
+            form.height,
+        ))
+        .child(el().key("rest").w_full().h(1_000.0))
+}
+
+#[test]
+fn the_wheel_at_the_end_of_a_list_leaves_the_page_where_it_is() {
+    let form = Form {
+        ds: Ds::new(),
+        shown: Shown::ThreeBuilt,
+        height: ListHeight::Rows(2.0),
+    };
+    let mut rt = runtime_at(form, page_view, ROOMY);
+    let list_top = rect(&rt, LIST_KEY)[1];
+    let row_top = rect(&rt, "row-0")[1];
+
+    wheel_past_the_end(&mut rt, LIST_KEY);
+
+    assert!(rect(&rt, "row-0")[1] < row_top, "the list did not scroll");
+    assert_eq!(rect(&rt, LIST_KEY)[1], list_top, "the page scrolled");
+}
+
 #[test]
 fn built_rows_sit_in_a_group_named_by_the_label() {
     let rt = runtime(Shown::ThreeBuilt, ListHeight::Rows(3.0), ROOMY);
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let group = a11y_node(&tree, LIST_KEY).unwrap_or_else(|| panic!("no list in {tree}"));
     let inside = a11y_nodes(group);
 

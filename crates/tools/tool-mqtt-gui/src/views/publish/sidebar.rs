@@ -114,7 +114,7 @@ fn destination(s: &AppState, k: &Kit, to: &Destination, issue: Option<&str>) -> 
     let mut edit = Button::new(label)
         .variant(ButtonVariant::Outline)
         .disabled(locked.is_some())
-        .on_press_tx(edit_broker)
+        .on_press(edit_broker)
         .build(k)
         .key(TARGET_KEY);
     if let Some(reason) = locked {

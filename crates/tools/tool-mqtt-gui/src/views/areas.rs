@@ -4,7 +4,7 @@
 use super::inspector::{EXPORT_INSPECTOR, READ_INSPECTOR};
 use super::message_list::{EXPORT_LIST, READ_LIST};
 use super::publish::sidebar::SCROLL_KEY;
-use super::publish::{BODY_KEY, TOPIC_KEY};
+use super::publish::{BODY_KEY, PUBLISH_KEY, TOPIC_KEY};
 use super::sections;
 use super::shell::TOOLBAR_KEYS;
 use crate::app::dispatch;
@@ -73,7 +73,12 @@ fn show_section(s: &mut AppState, index: usize, focused: Focused, tx: &mut Tx) {
     // The focus leaves the switch first, so a layout that finds it on a segment finds it in the
     // section.
     tx.blur();
-    if let Some(key) = s.enter_area() {
+    // A running Publish can hold the focus, but it ignores every press. The first field, which takes
+    // what the user types, gets the focus instead.
+    let publishing = s.publish.run.is_running();
+    if let Some(key) = s.enter_area()
+        && !(publishing && key == PUBLISH_KEY)
+    {
         tx.focus(key, true);
     }
 }
@@ -84,9 +89,11 @@ fn restore_scroll(s: &AppState, section: Section, tx: &mut Tx) {
     let scroll = &s.scroll;
     match section {
         Section::Read => {
-            scroll
-                .list(ListSection::Read)
-                .restore(READ_LIST.scroll_key, tx);
+            if s.read.list.tail().rows_from_bottom > 0 {
+                scroll
+                    .list(ListSection::Read)
+                    .restore(READ_LIST.scroll_key, tx);
+            }
             let inspector = &s.read.inspector.scroll;
             inspector.restore(READ_INSPECTOR.scroll_key, tx);
         }

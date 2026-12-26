@@ -7,13 +7,13 @@ use crate::tokens::{
     FLOATING_HEIGHT, FOCUS_RING_WIDTH, FORM_POPOVER_WIDTH, HAIRLINE, ICON_SIZE, LIST_ROW_HEIGHT,
     LIVE_DOT_SIZE, POPOVER_WIDTH, PRESS_SCALE, RADIUS_BADGE, RADIUS_SELECTION, RADIUS_SHEET,
     RADIUS_TILE, SAMPLE_LINES, SELECTION_INSET, SHEET_TOP, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
-    SPACE_XS, SPACE_XXL, TILE_MIN_WIDTH, TILE_STAGGER, TYPE_BODY, TYPE_BODY_NUM, TYPE_CAPTION,
-    TYPE_DISPLAY, TYPE_HEADLINE, TYPE_LABEL, TYPE_METRIC, TYPE_MONO, TYPE_TITLE,
+    SPACE_XS, SPACE_XXL, TILE_FADE, TILE_MIN_WIDTH, TILE_STAGGER, TYPE_BODY, TYPE_BODY_NUM,
+    TYPE_CAPTION, TYPE_DISPLAY, TYPE_HEADLINE, TYPE_LABEL, TYPE_METRIC, TYPE_MONO, TYPE_TITLE,
 };
 use crate::{Surface, floating_tint, motion, selected_secondary_text, selection_fill, surface};
 use rune::{
-    Align, Color, El, Icon, KeyEvent, ScrollSpec, TextEdit, Transition, Tx, col, el, icon, row,
-    spacer, text,
+    Align, Color, El, Icon, KeyEvent, OverscrollBehavior, ScrollSpec, TextEdit, Transition, Tx,
+    col, el, icon, row, spacer, text,
 };
 use rune_kit::{IconButton, IconButtonVariant, Kit, RollingText, ScrollBar, Switch, popover};
 
@@ -225,7 +225,7 @@ pub fn sheet<S: 'static>(
         .label("Close")
         .build(k)
         .key("close")
-        .on_press_tx(close.clone());
+        .on_press(close.clone());
     let header = row()
         .key("header")
         .w_full()
@@ -300,8 +300,9 @@ pub fn footer_status(k: &Kit, key: &str, line: &str, lines: usize) -> El {
         .min_w(0.0)
 }
 
-/// A stat tile: a caption over a metric whose digits roll on change. `order` staggers the
-/// tiles' entrance, which plays when the strip first appears.
+/// A stat tile: a caption over a metric whose digits roll on change. A number wider than the
+/// tile fades out in the tile's padding. `order` staggers the tiles' entrance, which plays when
+/// the strip first appears.
 pub fn stat_tile(k: &Kit, key: &str, label: &str, value: Metric, order: usize) -> El {
     let color = if value.warning {
         k.c.warning.fg
@@ -330,7 +331,13 @@ pub fn stat_tile(k: &Kit, key: &str, label: &str, value: Metric, order: usize) -
                 .font(TYPE_METRIC)
                 .color(color)
                 .spring(motion::CONTROL)
-                .build(k),
+                .build(k)
+                // The fade lies in padding that the margins take back, so it never dims a number
+                // that fits.
+                .px(TILE_FADE)
+                .ml(-TILE_FADE)
+                .mr(-TILE_FADE)
+                .clip_fade_x(TILE_FADE),
         )
 }
 
@@ -583,6 +590,7 @@ pub fn sample_block(k: &Kit, key: &str, title: &str, action: El, body: El) -> El
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .overscroll_behavior_y(OverscrollBehavior::Contain)
         .child(body)
         .scroll_bar(k);
     col()

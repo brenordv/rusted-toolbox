@@ -26,7 +26,7 @@ use common_gui_capture::runtime::{
 };
 use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
-use common_gui_rune::window::{GPU_BACKENDS, window_failure};
+use common_gui_rune::window::window_failure;
 use eh_core::connection::EventHubTarget;
 use eh_core::engine::{CaptureEngine, EngineEvent, RunSummary};
 use eh_core::models::CapturedMessage;
@@ -437,9 +437,9 @@ impl ArchiveApp<CapturedMessage> for AppState {
 
 /// Posts a tick once a second; ticks that change nothing do not redraw. Each tick also reads
 /// the system appearance (Windows) and posts it when it changed. Until the window has been
-/// seen on screen, it checks for a window failure, counting each tick as a second waited: Rune
-/// keeps running windowless when it cannot create the window (no GPU adapter or device), so
-/// that failure is caught here, logged, flagged in `window_failed`, and ends the app.
+/// seen on screen, it checks for a window failure, counting each tick as a second waited: the
+/// app keeps running when Rune cannot create its window, so that failure is caught here, logged,
+/// flagged in `window_failed`, and ends the app.
 pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed: Arc<AtomicBool>) {
     let mut appearance = SystemAppearance::default();
     let mut shown = false;
@@ -447,7 +447,7 @@ pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed
         shown = shown || handle.is_visible();
         let error = if shown { None } else { handle.window_error() };
         if let Some(reason) = window_failure(Duration::from_secs(ticks), shown, error) {
-            error!(reason = %reason, "the window could not be created; {}", gpu_hint());
+            error!(reason = %reason, "the window could not be created; {CLI_HINT}");
             window_failed.store(true, Ordering::Release);
             handle.quit();
             return ControlFlow::Break(());
@@ -460,10 +460,8 @@ pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed
     spawn_ticker(rt, handle, hook);
 }
 
-/// What a window failure means for the user, on every platform.
-pub fn gpu_hint() -> String {
-    format!("eh-gui draws with the GPU ({GPU_BACKENDS}); on a machine without one, use the eh CLI")
-}
+/// What the user can do about a window failure, for the text that reports it.
+pub const CLI_HINT: &str = "the eh CLI works without a window";
 
 /// Delivers a session's output to the app through its handle.
 pub(crate) struct AppPort(pub(crate) AppHandle<AppState>);

@@ -645,7 +645,7 @@ fn export_canceled_with_failures(archive: &mut ArchiveState<TestRecord>) {
 /// What a screen reader hears as the bulk export moves on: the name of the bar's live region,
 /// which holds nothing else that is read out.
 fn announced(rt: &Runtime<Host>) -> Option<String> {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     let node = a11y_node(&tree, PHASE_KEY)?;
     let states = node["states"].as_array().unwrap();
     assert!(

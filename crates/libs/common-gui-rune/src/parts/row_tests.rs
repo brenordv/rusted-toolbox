@@ -166,7 +166,7 @@ fn a_disabled_switch_calls_nothing_and_reads_as_disabled() {
     press_segment(&mut rt, "Two");
 
     assert!(rt.state.picks.is_empty());
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let segments: Vec<_> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| LABELS.iter().any(|label| node["name"] == *label))
@@ -184,7 +184,7 @@ fn a_disabled_switch_calls_nothing_and_reads_as_disabled() {
 fn the_switch_is_named_by_its_label() {
     let rt = runtime(form(None));
 
-    let tree = rt.accessibility_json();
+    let tree = crate::test_harness::a11y_json(&rt);
     let named = a11y_nodes(&tree)
         .into_iter()
         .any(|node| node["name"] == "Direction");

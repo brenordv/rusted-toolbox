@@ -98,7 +98,7 @@ pub fn bottom<S: 'static>(rt: &Runtime<S>, key: &str) -> f32 {
 /// # Panics
 /// When no accessibility node is keyed `key`.
 pub fn is_disabled<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
-    let tree = rt.accessibility_json();
+    let tree = a11y_json(rt);
     let node = a11y_node(&tree, key).unwrap_or_else(|| panic!("no accessibility node keyed {key}"));
     node["states"]
         .as_array()
@@ -187,6 +187,21 @@ pub fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     settle(rt);
 }
 
+/// Turns the wheel down over the centre of the element keyed `key`, far enough to pass the end of
+/// what it scrolls, three times. Rune keeps the wheel on the viewport a turn began on for half a
+/// second, which is one settle, so the later turns begin with that viewport already at its end.
+///
+/// # Panics
+/// When nothing is keyed `key`.
+pub fn wheel_past_the_end<S: 'static>(rt: &mut Runtime<S>, key: &str) {
+    let [x, y, width, height] = rect(rt, key);
+    for _ in 0..3 {
+        rt.wheel(x + width / 2.0, y + height / 2.0, -2_000.0);
+        settle(rt);
+        settle(rt);
+    }
+}
+
 /// The tooltip the element keyed `key` shows once the pointer has rested on its centre past the
 /// hover delay: its text and its box (`[x, y, width, height]`), or `None` when it shows none.
 ///
@@ -249,8 +264,9 @@ pub fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
 
 /// The elements whose box passes an edge of a window `size` large, as `path: [x, y, width,
 /// height]`. What sits inside a scroll viewport is left out, since the viewport can bring it into
-/// view, and so is what sits in a box with no width or height, a closed pane; a viewport that
-/// itself passes the edge is not.
+/// view, and so are what sits in a box with no width or height, a closed pane, and a part of a
+/// text that passes only the top or the bottom edge: the digit strips of a rolling number, which
+/// the number clips. A viewport or a text that itself passes the edge is not.
 pub fn past_the_window<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> Vec<String> {
     let elements = rt.elements();
     elements
@@ -265,7 +281,17 @@ pub fn past_the_window<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> Vec<Str
                 std::iter::successors(element.parent, |&at| elements[at].parent)
                     .any(|at| elements[at].rect[2] < 0.5 || elements[at].rect[3] < 0.5)
             };
-            !inside_window(element.rect, size) && !element.exiting && !scrolls() && !closed()
+            let digit_strip = || {
+                let [x, _, width, _] = element.rect;
+                inside([x, 0.0, width, 0.0], [0.0, 0.0, size.0, 0.0])
+                    && std::iter::successors(element.parent, |&at| elements[at].parent)
+                        .any(|at| elements[at].role == "text")
+            };
+            !inside_window(element.rect, size)
+                && !element.exiting
+                && !scrolls()
+                && !closed()
+                && !digit_strip()
         })
         .map(|element| format!("{}: {:?}", element.path, element.rect))
         .collect()
@@ -305,6 +331,17 @@ pub fn a11y_node<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
     a11y_nodes(tree)
         .into_iter()
         .find(|node| node["key"].as_str() == Some(key))
+}
+
+/// The accessibility tree of `rt` as `serde_json` reads it.
+///
+/// # Panics
+/// When Rune gives no tree, as it does when it is built without its `accessibility` feature.
+pub fn a11y_json<S: 'static>(rt: &Runtime<S>) -> Value {
+    let text = rune::rune_json::to_string(&rt.accessibility_json()).expect("a tree serializes");
+    let tree: Value = serde_json::from_str(&text).expect("the accessibility tree is JSON");
+    assert!(!tree.is_null(), "Rune gives no accessibility tree");
+    tree
 }
 
 #[cfg(test)]

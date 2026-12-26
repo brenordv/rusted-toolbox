@@ -9,7 +9,7 @@ use crate::inspector::{
 };
 use crate::list::{ListRecord, Selected};
 use common_capture_store::export::ExportFormat;
-use common_gui_rune::parts::{self, LabelSide};
+use common_gui_rune::parts::{self, KeepsFocus, LabelSide};
 use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO, TYPE_TITLE};
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
@@ -159,7 +159,7 @@ fn actions<S: InspectorHost<R>, R: ListRecord>(
                 } else {
                     k.glyph.copy
                 })
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                .on_press(move |s: &mut S, tx: &mut Tx| {
                     copy_selected_body(s, tx, section);
                 })
                 .build(k)
@@ -168,7 +168,7 @@ fn actions<S: InspectorHost<R>, R: ListRecord>(
         .child(
             Button::new(label(FeedbackKind::CopiedJson, "Copy as JSON", "Copied"))
                 .variant(ButtonVariant::Neutral)
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| copy_json(s, tx, section))
+                .on_press(move |s: &mut S, tx: &mut Tx| copy_json(s, tx, section))
                 .build(k)
                 .key("copy-json"),
         )
@@ -240,11 +240,12 @@ fn export<S: InspectorHost<R>, R: ListRecord>(
             Button::new(label)
                 .variant(ButtonVariant::Outline)
                 .disabled(!state.export.is_idle())
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                .on_press(move |s: &mut S, tx: &mut Tx| {
                     open_export_dialog(s, tx, section, spec.file_stem);
                 })
                 .build(k)
-                .key("export-message"),
+                .key("export-message")
+                .keep_focus_while(!state.export.is_idle()),
         );
     if state.format == ExportFormat::Csv {
         group = group.child(parts::caption(k, CSV_CAPTION));

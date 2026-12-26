@@ -336,8 +336,13 @@ async fn the_partition_fail_scenario_ends_with_a_failed_partition() {
     ));
 }
 
-fn seeded(scenario: Scenario, root: &Path, rt: &tokio::runtime::Runtime) -> AppState {
-    initial_state(scenario, root, Box::new(NoServices), rt.handle())
+fn seeded(scenario: Scenario, root: &Path, rt: &tokio::runtime::Runtime) -> Box<AppState> {
+    Box::new(initial_state(
+        scenario,
+        root,
+        Box::new(NoServices),
+        rt.handle(),
+    ))
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -417,7 +422,7 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
         partitions,
     ] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),
@@ -631,7 +636,7 @@ fn the_profile_scenarios_reach_their_states_through_apply_and_render() {
     assert!(unavailable.sheet.is_some() && unavailable.workspace().is_err());
     for state in [plain, locked, failed, unavailable] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),
@@ -675,7 +680,7 @@ fn the_send_scenarios_open_the_send_section() {
     ));
     for state in [idle, paced] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),

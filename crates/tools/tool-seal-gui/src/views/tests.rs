@@ -6,8 +6,8 @@ use crate::test_support::{Recording, recording_state, state_with_book};
 use crate::worker::{JobEvent, JobOutcome, JobRequest};
 use common_gui_rune::test_harness::{
     self, a11y_node, a11y_nodes, answer_dialog, bottom, clipboard_text, command, command_mods,
-    focus_is_inside, has_key, has_text, is_disabled, press, press_key, rect, runtime_with_keys,
-    settle, type_into, use_memory_clipboard,
+    focus_is_inside, focused_key, has_key, has_text, is_disabled, press, press_key, rect,
+    runtime_with_keys, settle, type_into, use_memory_clipboard,
 };
 use common_gui_rune::tokens::TYPE_MONO;
 use rune::{FileDialogKind, Key, KeyEvent, Runtime};
@@ -36,7 +36,7 @@ fn first_id(rt: &Runtime<AppState>) -> EntryId {
 }
 
 fn node(rt: &Runtime<AppState>, key: &str) -> Value {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_node(&tree, key)
         .cloned()
         .unwrap_or_else(|| panic!("no accessibility node keyed {key}"))
@@ -140,7 +140,7 @@ fn v4_while_a_job_runs_the_seal_button_is_busy_and_a_second_start_asks_nothing()
         Work::Running(RunningJob::Text(Direction::Encrypt))
     );
     assert!(is_disabled(&rt, TEXT_SUBMIT_KEY));
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let segments: Vec<&Value> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| node["name"] == "Seal" || node["name"] == "Unseal")
@@ -163,7 +163,7 @@ fn v5_a_press_with_a_blank_input_marks_it_and_moves_focus_to_it() {
     assert!(!is_disabled(&rt, TEXT_SUBMIT_KEY));
     assert!(focus_is_inside(&rt, INPUT_KEY));
     assert!(has_text(&rt, "Enter some text first."));
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let input = a11y_nodes(&tree)
         .into_iter()
         .find(|node| node["name"] == "Input")
@@ -204,12 +204,69 @@ fn v6_choose_identity_file_opens_one_dialog_and_its_answer_sets_the_row() {
 }
 
 #[test]
+fn choose_identity_file_keeps_the_focus_while_its_dialog_is_open_and_after_it() {
+    let (mut rt, _) = window(&["Alice"], WINDOW_SIZE);
+    deliver(
+        &mut rt,
+        Input::Text(crate::state::text::TextInput::DirectionPicked(
+            Direction::Decrypt,
+        )),
+    );
+
+    press(&mut rt, CHOOSE_IDENTITY_KEY);
+    let open = (is_disabled(&rt, CHOOSE_IDENTITY_KEY), focused_key(&rt));
+    answer_dialog(&mut rt, FileDialogKind::Open, None);
+    let answered = (is_disabled(&rt, CHOOSE_IDENTITY_KEY), focused_key(&rt));
+
+    let choose = Some(CHOOSE_IDENTITY_KEY.to_owned());
+    assert_eq!((open, answered), ((true, choose.clone()), (false, choose)));
+}
+
+#[test]
+fn the_text_job_button_keeps_the_focus_while_its_job_runs_and_after_it() {
+    let (mut rt, services) = window(&["Alice"], WINDOW_SIZE);
+    type_into(&mut rt, INPUT_KEY, "hello");
+    let alice = first_id(&rt);
+    press(&mut rt, &recipient_key(Picker::Text, alice));
+
+    press(&mut rt, TEXT_SUBMIT_KEY);
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let running = (is_disabled(&rt, TEXT_SUBMIT_KEY), focused_key(&rt));
+    deliver(
+        &mut rt,
+        Input::Job(JobEvent::Finished(JobOutcome::Text(ARMOR.to_owned()))),
+    );
+    let ended = (is_disabled(&rt, TEXT_SUBMIT_KEY), focused_key(&rt));
+
+    let submit = Some(TEXT_SUBMIT_KEY.to_owned());
+    assert_eq!(services.run_count(), 1);
+    assert_eq!((running, ended), ((true, submit.clone()), (false, submit)));
+}
+
+#[test]
+fn a_running_text_job_leaves_the_focus_where_the_user_moves_it() {
+    let (mut rt, _) = window(&["Alice"], WINDOW_SIZE);
+    type_into(&mut rt, INPUT_KEY, "hello");
+    let alice = first_id(&rt);
+    press(&mut rt, &recipient_key(Picker::Text, alice));
+    press(&mut rt, TEXT_SUBMIT_KEY);
+
+    press(&mut rt, INPUT_KEY);
+    deliver(
+        &mut rt,
+        Input::Job(JobEvent::Finished(JobOutcome::Text(ARMOR.to_owned()))),
+    );
+
+    assert!(focus_is_inside(&rt, INPUT_KEY));
+}
+
+#[test]
 fn v7_every_focusable_node_has_a_name() {
     let (mut rt, _) = window(&["Alice", "Bea"], WINDOW_SIZE);
     rt.state.text.output = ARMOR.to_owned();
     settle(&mut rt);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let unnamed: Vec<&Value> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| {

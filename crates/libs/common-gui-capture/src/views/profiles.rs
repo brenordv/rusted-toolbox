@@ -10,7 +10,7 @@ use crate::profiles::{
 use common_capture_store::config_file::{CONFIG_FILE_NAME, ToolConfigFile};
 use common_capture_store::workspace::ConfigHome;
 use common_gui_rune::notices::{NoticeHost, NoticeInput, details_button};
-use common_gui_rune::parts;
+use common_gui_rune::parts::{self, KeepsFocus};
 use common_gui_rune::tokens::{SHEET_FIELD_WIDTH, SPACE_SM};
 use common_utils::string_utils::{display_line, error_preview};
 use rune::{El, Key, KeyEvent, LiveRegion, TextEdit, Tx, col, row, spacer};
@@ -170,7 +170,7 @@ where
         let mut button = Button::new("Save as profile…")
             .variant(ButtonVariant::Outline)
             .disabled(lock.is_some())
-            .on_press_tx(|s: &mut S, tx: &mut Tx| {
+            .on_press(|s: &mut S, tx: &mut Tx| {
                 s.row_opened();
                 move_profile_focus(s, tx);
             })
@@ -247,9 +247,10 @@ where
     })
     .variant(ButtonVariant::Outline)
     .disabled(creating || lock.is_some())
-    .on_press_tx(press_create::<S, C, K>)
+    .on_press(press_create::<S, C, K>)
     .build(k)
-    .key(NEW_PROFILE_SAVE_KEY);
+    .key(NEW_PROFILE_SAVE_KEY)
+    .keep_focus_while(creating);
     if let Some(text) = confirm {
         save = save.description(text);
     }
@@ -261,7 +262,7 @@ where
             Button::new("Cancel")
                 .variant(ButtonVariant::Ghost)
                 .disabled(creating)
-                .on_press_tx(|s: &mut S, tx: &mut Tx| {
+                .on_press(|s: &mut S, tx: &mut Tx| {
                     s.row_cancelled();
                     move_profile_focus(s, tx);
                 })

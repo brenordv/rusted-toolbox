@@ -313,7 +313,7 @@ fn sound_issue_line(k: &Kit, issue: &str) -> El {
 fn footer(k: &Kit) -> El {
     let close = Button::new("Close")
         .variant(ButtonVariant::Submit)
-        .on_press_tx(close_pressed)
+        .on_press(close_pressed)
         .build(k)
         .key(CLOSE_KEY)
         .default_button();

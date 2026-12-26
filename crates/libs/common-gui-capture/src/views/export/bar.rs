@@ -7,7 +7,7 @@ use crate::list::ListRecord;
 use crate::views::inspector::{CSV_CAPTION, FORMAT_LABELS, FORMATS};
 use common_capture_store::export::{ExportFormat, ExportOutcome};
 use common_gui_rune::notices::details_button;
-use common_gui_rune::parts::{self, LabelSide};
+use common_gui_rune::parts::{self, KeepsFocus, LabelSide};
 use common_gui_rune::tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use common_utils::string_utils::error_preview;
 use rune::{El, FileDialogOptions, LiveRegion, Tx, col, row};
@@ -60,7 +60,8 @@ pub fn bulk_bar<S: ArchiveHost<R>, R: ListRecord>(
                     .disabled(*cancel_requested)
                     .on_press(|s: &mut S| s.archive_input(ArchiveInput::CancelBulk))
                     .build(k)
-                    .key("bulk-cancel"),
+                    .key("bulk-cancel")
+                    .keep_focus_while(*cancel_requested),
             ]
         }
         BulkExport::Done { result, .. } => {
@@ -290,7 +291,7 @@ fn options<S: ArchiveHost<R>, R: ListRecord>(s: &S, k: &Kit) -> El {
                 .child(
                     Button::new("Change")
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(pick_destination::<S, R>)
+                        .on_press(pick_destination::<S, R>)
                         .build(k)
                         .key("bulk-destination"),
                 ),

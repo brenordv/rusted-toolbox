@@ -51,8 +51,8 @@ pub use common_gui_rune::test_harness::{
 use common_gui_rune::test_harness::{clipboard_text, type_into, use_memory_clipboard};
 use eh_core::engine::{EngineCommand, EngineEvent};
 use eh_core::models::CapturedMessage;
-use rune::accesskit::{Action, Role};
 use rune::clipboard::MemoryClipboard;
+use rune::rune_a11y::{Action, Role};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 use services::{CallLog, ServiceCall};
@@ -113,7 +113,7 @@ pub fn lists(node: &Value, field: &str, word: &str) -> bool {
 /// The app's view in a headless runtime with recording services and a virtual clock. Inputs a
 /// background task would post go through [`Harness::deliver`]; nothing waits on the wall clock.
 pub struct Harness {
-    pub rt: Runtime<AppState>,
+    pub rt: Box<Runtime<AppState>>,
     pub calls: CallLog,
     /// Frames each action runs after it; [`SETTLE_FRAMES`] unless a test needs fewer.
     pub settle_frames: usize,
@@ -127,7 +127,7 @@ impl Harness {
     /// in-memory clipboard.
     pub fn new(mut state: AppState, size: (f32, f32)) -> Self {
         let calls = builders::record(&mut state);
-        let mut rt = runtime_at(state, size);
+        let mut rt = Box::new(runtime_at(state, size));
         rt.on_key = Some(window_key);
         let clipboard = use_memory_clipboard(&mut rt);
         Self {
@@ -414,7 +414,7 @@ impl Harness {
 
     /// The accessibility tree as JSON (see [`a11y_nodes`]).
     pub fn a11y(&self) -> Value {
-        self.rt.accessibility_json()
+        common_gui_rune::test_harness::a11y_json(&self.rt)
     }
 
     /// Whether an element keyed `key` is mounted.

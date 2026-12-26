@@ -13,8 +13,8 @@ use crate::state::files::{FileRow, FilesInput, OutputChoice, RowStatus};
 use crate::state::recipients::Picker;
 use crate::state::{AppState, Blocked, DialogPurpose, Input, Tab};
 use common_gui_rune::parts::{
-    BadgeTone, ListHeight, ListRows, action_row, badge, choice_switch, detail_row, field_label,
-    issue, list_box, reveal, section_header, warning,
+    BadgeTone, KeepsFocus, ListHeight, ListRows, action_row, badge, choice_switch, detail_row,
+    field_label, issue, list_box, reveal, section_header, warning,
 };
 use common_gui_rune::text::breakable;
 use common_gui_rune::tokens::{
@@ -148,7 +148,7 @@ fn mode_row(s: &AppState, (k, choice_kit): (&Kit, &Kit)) -> El {
         .h(CONTROL_HEIGHT)
         .gap(SPACE_SM)
         .center_y()
-        .on_press_tx(toggle)
+        .on_press(toggle)
         .child(
             Checkbox::new(s.files.overwrite)
                 .label(OVERWRITE_LABEL)
@@ -195,15 +195,16 @@ fn file_list(s: &AppState, k: &Kit, system_dark: bool) -> El {
     let add = Button::new("Add files…")
         .variant(ButtonVariant::Ghost)
         .disabled(s.dialog.is_some())
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::DialogOpened(DialogPurpose::AddFile));
         })
         .build(k)
-        .key(ADD_FILES_KEY);
+        .key(ADD_FILES_KEY)
+        .keep_focus_while(s.dialog.is_some());
     let clear = Button::new("Clear list")
         .variant(ButtonVariant::Ghost)
         .disabled(running || s.files.rows.is_empty())
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Files(FilesInput::ClearList));
         })
         .build(k)
@@ -309,7 +310,7 @@ fn file_row(k: &Kit, index: usize, file: &FileRow, (warn_skip, removable): (bool
     let remove = Button::new("Remove")
         .variant(ButtonVariant::Ghost)
         .disabled(!removable)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Files(FilesInput::RemoveRow(removed.clone())));
         })
         .build(k)
@@ -393,11 +394,12 @@ fn output(s: &AppState, (k, choice_kit): (&Kit, &Kit)) -> El {
             let choose = Button::new("Choose folder…")
                 .variant(ButtonVariant::Ghost)
                 .disabled(s.dialog.is_some())
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
                     dispatch(s, tx, Input::DialogOpened(DialogPurpose::OutputFolder));
                 })
                 .build(k)
-                .key(CHOOSE_FOLDER_KEY);
+                .key(CHOOSE_FOLDER_KEY)
+                .keep_focus_while(s.dialog.is_some());
             group = group.child(
                 reveal(
                     row()
@@ -433,11 +435,12 @@ fn actions(s: &AppState, k: &Kit) -> El {
     let submit = Button::new(label)
         .variant(variant)
         .disabled(disabled)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Files(FilesInput::StartPressed));
         })
         .build(k)
         .key(FILES_SUBMIT_KEY)
+        .keep_focus_while(s.running_on(Tab::Files))
         .default_button();
     action_row(
         k,

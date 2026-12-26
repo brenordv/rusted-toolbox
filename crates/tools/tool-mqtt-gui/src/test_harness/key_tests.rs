@@ -7,6 +7,8 @@ use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PORT_KEY, TLS_KEY, TOPICS_K
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use rune::Key;
 
+/// The newest card's View details, its first control.
+const FRONT_DETAILS: &str = "toast-3-details";
 /// The newest card's Close.
 const FRONT_CLOSE: &str = "toast-3-close";
 
@@ -98,11 +100,21 @@ fn alt_t_with_a_control_focused_fans_the_toasts_out_and_escape_folds_them() {
 }
 
 #[test]
-fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
+fn alt_t_over_the_sheet_puts_the_focus_on_the_front_notification() {
     let mut sheet = toasts(WORKSPACE_SIZE);
     sheet.deliver(Input::OpenSheet(SheetPurpose::Connect));
     sheet.press(HOST_KEY);
     let in_the_field = shared::focus_is_inside(&sheet.rt, HOST_KEY);
+
+    sheet.alt_t();
+
+    assert!(in_the_field && fanned_out(&sheet));
+    assert_eq!(sheet.focused().as_deref(), Some(FRONT_DETAILS));
+    assert!(sheet.state().sheet.is_some());
+}
+
+#[test]
+fn alt_t_does_nothing_while_the_details_are_open() {
     let mut details = toasts(WORKSPACE_SIZE);
     details.deliver(Input::ShowDetails {
         title: "Connection failed".to_owned(),
@@ -110,10 +122,8 @@ fn alt_t_does_nothing_while_the_sheet_or_the_details_are_open() {
         toast: None,
     });
 
-    sheet.alt_t();
     details.alt_t();
 
-    assert!(in_the_field && !fanned_out(&sheet));
     assert!(details.state().notices().details().is_some());
     assert!(!fanned_out(&details));
 }

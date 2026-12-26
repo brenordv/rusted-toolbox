@@ -98,11 +98,9 @@ fn an_assistive_click_does_what_a_press_does(
     assert_eq!(effect(&activated), expected);
 }
 
-#[rstest::rstest]
-#[case::only_a_newline("\n")]
-#[case::blank_line_before_the_last("{\n\n")]
-#[case::blank_line_between_two("{\n\n}")]
-fn a_blank_line_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) {
+/// Types `body` into the message body and checks that its accessible text runs hold all of it,
+/// each run as long as the lengths of its characters say.
+fn assert_accessible_text_is_whole(body: &str) {
     let mut h = send_idle(WORKSPACE_SIZE);
     h.type_into(BODY_KEY, body);
 
@@ -116,6 +114,23 @@ fn a_blank_line_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) 
             .all(|(text, lengths)| text.len() == bytes(lengths)),
         "a run's text is not as long as its characters: {runs:?}"
     );
+}
+
+#[rstest::rstest]
+#[case::only_a_newline("\n")]
+#[case::blank_line_before_the_last("{\n\n")]
+#[case::blank_line_between_two("{\n\n}")]
+fn a_blank_line_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) {
+    assert_accessible_text_is_whole(body);
+}
+
+#[rstest::rstest]
+#[case::of_255_bytes(&format!("e{}", "\u{301}".repeat(127)))]
+#[case::of_257_bytes(&format!("e{}", "\u{301}".repeat(128)))]
+#[case::of_401_bytes(&format!("e{}", "\u{301}".repeat(200)))]
+#[case::of_401_bytes_inside_text(&format!("ab e{} cd\n\nx", "\u{301}".repeat(200)))]
+fn a_long_character_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) {
+    assert_accessible_text_is_whole(body);
 }
 
 #[test]
