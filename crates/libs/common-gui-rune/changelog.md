@@ -38,6 +38,9 @@
 - `window::run_watched` returns an error when Rune cannot create the window of an app without
   `keep_running`. The error has the context from the caller and the reason from Rune. Before, the
   app quit with exit code 0.
+- `window::run_watched` returns the reason when Rune cannot create the window of an app with
+  `keep_running`. Before, the process ended with exit code 0, and the reason was lost.
+- `test_harness::child`: runs a test program again as a child process, with a limit of 120 seconds.
 - Removed: `window::gpu_hint`, `window::GPU_BACKENDS`, and the `hint` field in the log line of
   `window::report_failure`. They said that a window needs a GPU. With this version of Rune, a GPU is
   optional, and the CPU draws the window when there is none.

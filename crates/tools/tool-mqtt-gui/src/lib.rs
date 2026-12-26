@@ -36,9 +36,9 @@ pub const WORKER_THREADS: usize = 2;
 /// What the window's event loop failing to start is reported with.
 pub const WINDOW_FAILURE: &str = "Could not start the mqtt window";
 
-/// Runs the window and returns what [`run_watched`] returned. Any quit ends the process inside
-/// Rune with exit code 0; nothing returns then. That includes the quit after a window that could
-/// not be created: the app keeps running without one until the watch of [`run_watched`] quits it.
+/// Runs the window and returns what [`run_watched`] returned. A user's quit ends the process
+/// inside Rune with exit code 0; nothing returns then. A window that could not be created returns
+/// the reason: the app keeps running without one until the watch of [`run_watched`] quits it.
 /// The app starts without profiles when there is no workspace. Rune reads none of the process's
 /// arguments.
 ///

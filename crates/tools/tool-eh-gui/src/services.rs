@@ -439,7 +439,7 @@ impl ArchiveApp<CapturedMessage> for AppState {
 /// the system appearance (Windows) and posts it when it changed. Until the window has been
 /// seen on screen, it checks for a window failure, counting each tick as a second waited: the
 /// app keeps running when Rune cannot create its window, so that failure is caught here, logged,
-/// flagged in `window_failed`, and ends the app.
+/// flagged in `window_failed`, and ends the app with an orderly exit, so its run returns.
 pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed: Arc<AtomicBool>) {
     let mut appearance = SystemAppearance::default();
     let mut shown = false;
@@ -449,6 +449,10 @@ pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed
         if let Some(reason) = window_failure(Duration::from_secs(ticks), shown, error) {
             error!(reason = %reason, "the window could not be created; {CLI_HINT}");
             window_failed.store(true, Ordering::Release);
+            // Asked for here, not before the run: a user's quit, Force quit above all, must not
+            // wait for the state to drop, which can hold the archive's last handle. No window
+            // means no session, so nothing holds the archive now.
+            rune::orderly_exit();
             handle.quit();
             return ControlFlow::Break(());
         }
