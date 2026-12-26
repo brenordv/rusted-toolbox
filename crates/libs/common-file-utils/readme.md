@@ -38,6 +38,10 @@ File-system helpers for the toolbox:
   the closure's error is returned unchanged.
 - The temp file is created next to the destination so the final rename never
   crosses filesystems.
+- Windows refuses the rename while another program has the destination open. The
+  function tries again for half a second and blocks its thread for that time.
+  Then it fails, and the destination keeps its content. A folder or a read-only
+  destination gives the same error, so that failure also comes after the wait.
 - A replaced destination keeps its own permissions; a fresh one gets what a
   plain `File::create` would produce (Unix `0o666 & !umask`, Windows the
   directory's ACL).
