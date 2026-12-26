@@ -2,6 +2,9 @@ use crate::models::MqttConfig;
 use anyhow::Result;
 use common_utils::string_utils::escape_for_terminal_display;
 use common_utils_ext::new_guid::new_guid;
+use mqtt_core::session::backoff::{
+    INITIAL_RECONNECT_DELAY, MAX_RECONNECT_DELAY, log_connection_error,
+};
 use rumqttc::{AsyncClient, Event, EventLoop, Incoming, MqttOptions, Outgoing, QoS};
 use std::borrow::Cow;
 use std::io::{self, Write};
@@ -9,13 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::sleep;
-use tracing::{debug, error, info, warn};
-
-/// First retry delay after a failed poll; doubled per consecutive failure.
-const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(500);
-
-/// Ceiling for the reconnect backoff.
-const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(30);
+use tracing::{debug, info, warn};
 
 /// Longest uninterrupted sleep slice, so Ctrl+C stays responsive even in the
 /// middle of a long backoff wait.
@@ -34,19 +31,6 @@ async fn sleep_unless_shutdown(total: Duration, shutdown: &AtomicBool) -> bool {
         remaining = remaining.saturating_sub(slice);
     }
     shutdown.load(Ordering::Relaxed)
-}
-
-/// Logs a failed poll once per distinct error: the first occurrence at error
-/// level, identical repeats at debug, so a dead broker cannot flood the log
-/// with the same line every retry. `last_error` carries the previously logged
-/// rendering; a recovery clears it (see the call sites).
-fn log_connection_error(rendered: String, last_error: &mut Option<String>) {
-    if last_error.as_deref() == Some(rendered.as_str()) {
-        debug!(error = %rendered, "broker connection error repeated");
-    } else {
-        error!(error = %rendered, "broker connection error; retrying with backoff");
-        *last_error = Some(rendered);
-    }
 }
 
 /// Renders a raw MQTT payload for stdout. Bytes decode through lossy UTF-8
@@ -73,6 +57,7 @@ pub async fn read_messages(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resu
 
     info!("Waiting for messages...");
     let mut reconnect_delay = INITIAL_RECONNECT_DELAY;
+    let mut failed_attempts: u32 = 0;
     let mut last_error: Option<String> = None;
 
     loop {
@@ -84,6 +69,7 @@ pub async fn read_messages(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resu
         match event_loop.poll().await {
             Ok(event) => {
                 reconnect_delay = INITIAL_RECONNECT_DELAY;
+                failed_attempts = 0;
                 if last_error.take().is_some() {
                     info!("Broker connection recovered");
                 }
@@ -112,7 +98,13 @@ pub async fn read_messages(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resu
                 }
             }
             Err(e) => {
-                log_connection_error(format!("{e:?}"), &mut last_error);
+                failed_attempts = failed_attempts.saturating_add(1);
+                log_connection_error(
+                    format!("{e:?}"),
+                    reconnect_delay,
+                    failed_attempts,
+                    &mut last_error,
+                );
                 if sleep_unless_shutdown(reconnect_delay, &shutdown).await {
                     info!("Shutdown requested; stopping subscriber");
                     return Ok(());
@@ -169,6 +161,7 @@ pub async fn post_message(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resul
 
     info!("Message published. Waiting for it to be flushed...");
     let mut reconnect_delay = INITIAL_RECONNECT_DELAY;
+    let mut failed_attempts: u32 = 0;
     let mut last_error: Option<String> = None;
 
     loop {
@@ -179,6 +172,7 @@ pub async fn post_message(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resul
         match event_loop.poll().await {
             Ok(event) => {
                 reconnect_delay = INITIAL_RECONNECT_DELAY;
+                failed_attempts = 0;
                 if last_error.take().is_some() {
                     info!("Broker connection recovered");
                 }
@@ -197,7 +191,13 @@ pub async fn post_message(args: &MqttConfig, shutdown: Arc<AtomicBool>) -> Resul
                 }
             }
             Err(e) => {
-                log_connection_error(format!("{e:?}"), &mut last_error);
+                failed_attempts = failed_attempts.saturating_add(1);
+                log_connection_error(
+                    format!("{e:?}"),
+                    reconnect_delay,
+                    failed_attempts,
+                    &mut last_error,
+                );
                 if sleep_unless_shutdown(reconnect_delay, &shutdown).await {
                     anyhow::bail!("interrupted before the broker acknowledged the publication");
                 }
@@ -273,20 +273,6 @@ mod tests {
 
         assert_eq!(display, "a\u{FFFD}b");
         assert!(lossy);
-    }
-
-    #[test]
-    fn log_connection_error_remembers_the_last_distinct_error() {
-        let mut last_error = None;
-
-        log_connection_error("refused".to_string(), &mut last_error);
-        assert_eq!(last_error.as_deref(), Some("refused"));
-
-        log_connection_error("refused".to_string(), &mut last_error);
-        assert_eq!(last_error.as_deref(), Some("refused"));
-
-        log_connection_error("timeout".to_string(), &mut last_error);
-        assert_eq!(last_error.as_deref(), Some("timeout"));
     }
 
     #[tokio::test]

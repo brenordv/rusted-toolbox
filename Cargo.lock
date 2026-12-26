@@ -4875,9 +4875,32 @@ dependencies = [
  "common-signal-monitor",
  "common-utils",
  "common-utils-ext",
+ "mqtt-core",
  "rumqttc",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "mqtt-core"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "common-capture",
+ "common-mock-data",
+ "common-utils",
+ "common-utils-ext",
+ "mqtt-core",
+ "rstest",
+ "rumqttc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
