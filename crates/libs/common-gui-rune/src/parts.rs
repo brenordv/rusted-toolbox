@@ -89,24 +89,47 @@ pub fn reveal(content: El) -> El {
 /// [`SPACE_LG`] side insets. `status` leads and takes the width `buttons` leave; with none,
 /// nothing is mounted in its place. The status wraps or cuts as the caller built it.
 pub fn action_row(k: &Kit, key: &str, status: Option<El>, buttons: Vec<El>) -> El {
+    col()
+        .w_full()
+        .child(hairline(k))
+        .child(status_and_buttons(key, status, buttons))
+}
+
+/// [`action_row`] under a centred form column at most `form_width` wide, in an area with
+/// [`SPACE_LG`] side insets: the hairline still spans the area, and the status and the buttons end
+/// at the column's edges.
+pub fn form_action_row(
+    k: &Kit,
+    key: &str,
+    form_width: f32,
+    status: Option<El>,
+    buttons: Vec<El>,
+) -> El {
+    col()
+        .w_full()
+        .items_center()
+        .child(hairline(k))
+        .child(status_and_buttons(key, status, buttons).max_w(form_width + 2.0 * SPACE_LG))
+}
+
+/// The row of an action row, keyed `key`, with its insets.
+fn status_and_buttons(key: &str, status: Option<El>, buttons: Vec<El>) -> El {
     // A row, so a status that grows takes the width; in a column it would grow in height and
     // leave the wrapper with none of its own.
     let status = match status {
         Some(status) => row().grow(1.0).min_w(0.0).center_y().child(status),
         None => spacer(),
     };
-    col().w_full().child(hairline(k)).child(
-        row()
-            .key(key)
-            .w_full()
-            .min_h(CONTROL_HEIGHT + 2.0 * SPACE_MD)
-            .gap(SPACE_MD)
-            .center_y()
-            .px(SPACE_LG)
-            .py(SPACE_MD)
-            .child(status)
-            .child(row().gap(SPACE_SM).center_y().children(buttons)),
-    )
+    row()
+        .key(key)
+        .w_full()
+        .min_h(CONTROL_HEIGHT + 2.0 * SPACE_MD)
+        .gap(SPACE_MD)
+        .center_y()
+        .px(SPACE_LG)
+        .py(SPACE_MD)
+        .child(status)
+        .child(row().gap(SPACE_SM).center_y().children(buttons))
 }
 
 /// A button that can keep the keyboard focus when its own press makes it unavailable: while the

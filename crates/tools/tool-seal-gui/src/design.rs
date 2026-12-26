@@ -1,6 +1,7 @@
 //! The seal window's own sizes, and the one color role it draws differently from the shared
 //! kits. Everything else (colors, spacing, type, motion) comes from `common-gui-rune`.
 
+use common_gui_rune::tokens::SPACE_LG;
 use common_gui_rune::{Ds, Surface, surface};
 use rune::Color;
 use rune_kit::Kit;
@@ -14,9 +15,9 @@ pub const WINDOW_SIZE: (f32, f32) = (980.0, 720.0);
 /// header + 8 + 3 rows of 32 + 8, then 12 + 16 + 4 + 28 for Other key), Output (24 + 28 + 4
 /// + 80), and the action row (1 + 52): 676, under the design system's 680 ceiling.
 pub const WINDOW_MIN: (f32, f32) = (760.0, 680.0);
-/// The form column's widest width: 64 columns of armored text in `mono` with the box's
-/// padding.
-pub const FORM_MAX_WIDTH: f32 = 640.0;
+/// The form column's widest width: it fills the window at [`WINDOW_SIZE`], so a key field and a
+/// file path show as much as they can, and it stays readable in a maximized window.
+pub const FORM_MAX_WIDTH: f32 = WINDOW_SIZE.0 - 2.0 * SPACE_LG;
 /// The fewest lines the input and output boxes show.
 pub const TEXT_MIN_LINES: f32 = 4.0;
 /// The recipient rows the Text tab's list shows before it scrolls.

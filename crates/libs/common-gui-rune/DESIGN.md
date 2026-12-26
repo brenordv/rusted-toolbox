@@ -213,7 +213,8 @@ list row); `HAIRLINE` 1; `FOCUS_RING_WIDTH` 2; icons 16 pt with a 1.5 pt stroke.
 
 - The form column is centred with `SPACE_LG` insets and a maximum width token in the tool's
   `design.rs` (472 in speak). An area whose hero is a list or an editor sets a wider maximum
-  (640 fits 64-column armored text in `mono` with its padding).
+  (640 in dep-check-gui). In seal-gui the maximum is 948, because its keys and file paths are
+  long. That form fills the window at its opening width of 980.
 - A `field_label` sits above its field with `SPACE_XS` between; an `issue` or hint caption
   sits under the field with `SPACE_XS`. Rows are `SPACE_MD` apart. Groups are `SPACE_XL`
   apart with no hairline between them.
@@ -378,6 +379,7 @@ Confirms. An action that cannot be undone asks once, in place.
 | `lines_editor` | a fixed-height `key=value` box that scrolls only once it holds text | |
 | `section_header` | a group's `TYPE_HEADLINE` title | |
 | `action_row(k, key, status, buttons)` | a hairline over the fixed row under an area: the status leading at the width the buttons leave, buttons trailing | |
+| `form_action_row(k, key, form_width, status, buttons)` | `action_row` under a centred form column, with the status and the buttons at the column's edges | |
 | `choice_switch` | a `SegmentedControl` with its accessible name, picking by index; every segment disabled when the choice is | the kit has no control-wide disabled state |
 | `KeepsFocus::keep_focus_while` | keeps the focus on a button that its own press makes unavailable | a disabled or `Loading` button of the kit loses the focus to a control near it |
 | `reveal` | the field-reveal transition (`motion::CONTROL_PAIR`, `REVEAL_OFFSET`) | |
