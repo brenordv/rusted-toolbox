@@ -3,28 +3,33 @@
 
 use super::builders::{
     self, HOME_BROKER, answered, archived, at, broker_lost, broker_up, compose, home_config,
-    listing, message, profile_home, publish, received, state, stats_of, with_profiles,
+    listing, message, profile_home, publish, publish_at, publish_ended, publish_progress, received,
+    state, stats_of, with_profiles,
 };
 use super::services::ServiceCall;
 use super::{Harness, shared};
+use crate::archive::ArchiveInput;
 use crate::read::ReadInput;
 use crate::state::{AppState, Input, Section};
+use crate::views::publish::sidebar::{COUNT_KEY, TARGET_KEY};
+use crate::views::publish::{PUBLISH_KEY, TEMPLATE_KEYS};
 use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
 use chrono::TimeDelta;
 use common_capture::filters::CaptureFilters;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::ConfigLoad;
-use common_capture_store::export::{DiskWriteConfig, DiskWriteMode};
+use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportOutcome};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::search::{SearchCursor, SearchQuery};
 use common_capture_store::workspace::ProfileEntry;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use common_gui_capture::views::profiles::{NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY};
-use common_gui_rune::notices::ToastKind;
+use common_gui_rune::notices::{ToastInput, ToastKind};
 use common_gui_rune::tokens::SIDEBAR_MAX;
 use mqtt_core::config::MqttConfig;
 use mqtt_core::link::IncomingPublish;
 use mqtt_core::models::ReceivedMessage;
+use mqtt_core::publisher::PublishEnd;
 use mqtt_core::session::{MessageSink, SessionCommand, SessionEnd, SessionEvent};
 use mqtt_core::storage::archive::{ArchiveSink, open_archive};
 use std::num::NonZeroUsize;
@@ -202,6 +207,64 @@ pub fn searched(size: (f32, f32)) -> Harness {
     h
 }
 
+/// The Export section before its first search.
+pub fn export_section(size: (f32, f32)) -> Harness {
+    let mut h = not_connected(size);
+    h.section_chord(Section::Export);
+    h
+}
+
+/// The Export section while its first search runs.
+pub fn searching(size: (f32, f32)) -> Harness {
+    let mut h = export_section(size);
+    h.press("archive-search-button");
+    h
+}
+
+/// [`searched`] with its first match in the inspector.
+pub fn searched_inspecting(size: (f32, f32)) -> Harness {
+    let mut h = searched(size);
+    h.press("s1");
+    h
+}
+
+/// [`searched`] while an export of every match runs.
+pub fn bulk_running(size: (f32, f32)) -> Harness {
+    let mut h = searched(size);
+    h.press("bulk-export");
+    h
+}
+
+/// [`searched`] after its export ended with `result`.
+pub fn bulk_ended(size: (f32, f32), result: Result<ExportOutcome, String>) -> Harness {
+    let mut h = bulk_running(size);
+    h.deliver(Input::Archive(ArchiveInput::BulkDone {
+        export: 1,
+        elapsed_ms: 1,
+        result,
+    }));
+    h
+}
+
+pub fn bulk_done(size: (f32, f32)) -> Harness {
+    let outcome = ExportOutcome {
+        exported: 300,
+        ..ExportOutcome::default()
+    };
+    bulk_ended(size, Ok(outcome))
+}
+
+/// The Export section with an archive that could not be searched, for a long reason.
+pub fn archive_unreadable(size: (f32, f32)) -> Harness {
+    let mut h = searching(size);
+    h.deliver(Input::Archive(ArchiveInput::PageLoaded {
+        generation: 1,
+        elapsed_ms: 1,
+        result: Err(long_error()),
+    }));
+    h
+}
+
 /// Turns the wheel over the element keyed `key` until its content is at its end.
 pub fn wheel_to_the_end(h: &mut Harness, key: &str) {
     let [x, y, width, height] = shared::rect(&h.rt, key);
@@ -225,6 +288,63 @@ pub fn composed(size: (f32, f32)) -> Harness {
 pub fn pick_pacing(h: &mut Harness, label: &str) {
     h.press("publish-pacing-trigger");
     h.press_named("publish-pacing-content", label);
+}
+
+/// [`composed`] after a press on Publish that a count of zero refused.
+pub fn publish_refused(size: (f32, f32)) -> Harness {
+    let mut h = composed(size);
+    h.type_into(COUNT_KEY, "0");
+    h.press(PUBLISH_KEY);
+    h
+}
+
+/// [`composed`] while its first run has the message with the broker, not yet confirmed.
+pub fn publishing(size: (f32, f32)) -> Harness {
+    let mut h = composed(size);
+    h.press(PUBLISH_KEY);
+    h.deliver(publish_at(1, publish_progress(1, 0)));
+    h
+}
+
+pub fn published(size: (f32, f32)) -> Harness {
+    let mut h = publishing(size);
+    h.deliver(publish_ended(1, 1, PublishEnd::Completed));
+    h
+}
+
+pub fn publish_failed_long(size: (f32, f32)) -> Harness {
+    let mut h = publishing(size);
+    h.deliver(publish_ended(1, 0, PublishEnd::Failed(long_error())));
+    h
+}
+
+/// The Publish section with a template and its sample.
+pub fn template(size: (f32, f32)) -> Harness {
+    let mut s = state();
+    compose(
+        &mut s,
+        "home/office",
+        "{\"id\": {{random.integer min=1 max=9}}}",
+    );
+    s.publish.composer.common.set_template(true);
+    let mut h = Harness::new(s, size);
+    h.section_chord(Section::Publish);
+    h
+}
+
+pub fn placeholders_open(size: (f32, f32)) -> Harness {
+    let mut h = template(size);
+    h.press(TEMPLATE_KEYS.placeholders);
+    h
+}
+
+/// The sheet that sets the broker a publish goes to.
+pub fn publish_sheet(size: (f32, f32)) -> Harness {
+    let mut h = Harness::new(with_profiles(state()), size);
+    h.section_chord(Section::Publish);
+    h.press(TARGET_KEY);
+    answer_listing(&mut h, Ok(listing()));
+    h
 }
 
 /// The window after a connect whose prepare failed with `error`.
@@ -295,6 +415,13 @@ pub fn toasts(size: (f32, f32)) -> Harness {
             true
         });
     }
+    h
+}
+
+/// [`toasts`] fanned out.
+pub fn toasts_fanned(size: (f32, f32)) -> Harness {
+    let mut h = toasts(size);
+    h.deliver(Input::Toast(ToastInput::Hotkey));
     h
 }
 

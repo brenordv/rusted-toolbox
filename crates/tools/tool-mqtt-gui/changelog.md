@@ -22,6 +22,10 @@
   that you leave keeps its fields, its results, and its position.
 - Profiles: open, save, and create the profiles that `mqtt --profile` uses. The window never reads
   a `config.json` file from the launch folder.
+- When you close the window, mqtt-gui stops the running work and quits when the work ends. After 30
+  seconds, the window opens again with Force quit.
+- The window shows a short form of a long error, and View details shows the full text. A notification
+  tells you when work in another section fails.
 - The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs` at `info` by default.
 - Dev-only demo mode (`--features demo`, binary `mqtt-gui-demo`): the window with a made-up broker
   and a temporary folder. Release builds leave it out.

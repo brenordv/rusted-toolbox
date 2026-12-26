@@ -555,10 +555,7 @@ pub(super) fn show_first_issue(s: &AppState, tx: &mut Tx) {
     .into_iter()
     .find_map(|(issue, keys)| issue.is_some().then_some(keys));
     if let Some((control, block)) = first {
-        let hidden = control == TOPICS_KEY && s.sheet == Some(SheetPurpose::PublishTarget);
-        if !hidden {
-            tx.focus(control, true);
-        }
+        tx.focus(control, true);
         tx.scroll_into_view(block);
     }
 }

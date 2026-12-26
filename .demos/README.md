@@ -10,7 +10,7 @@ crates/tools/<tool-folder>/.demo/
   browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
   browser/<stem>.gif its recording
   gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (alert,
-                     dep-check-gui, eh-gui, seal-gui, speak)
+                     dep-check-gui, eh-gui, mqtt-gui, seal-gui, speak)
   gui/<stem>.gif     its recording
 ```
 
@@ -198,18 +198,18 @@ folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
 
 A desktop tool records through its dev-only demo binary, which runs the real window over a
 temporary folder, with made-up services where the app would reach a service or a device:
-`eh-gui-demo`, `speak-demo`, `alert-demo`, `seal-gui-demo`, and `dep-check-gui-demo`, each
-built with its crate's `demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
+`eh-gui-demo`, `mqtt-gui-demo`, `speak-demo`, `alert-demo`, `seal-gui-demo`, and
+`dep-check-gui-demo`, each built with its crate's `demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
 own renderer with no window on screen, and writes the frames to a video through ffmpeg;
 `record.sh gui` then turns the video into a GIF.
 
-A script is JSON in `.demo/gui/`. A tool whose demo has scenarios (eh-gui, speak) names the
-script `<scenario>--<name>.json`, and the scenario is the state the script starts from:
+A script is JSON in `.demo/gui/`. A tool whose demo has scenarios (eh-gui, mqtt-gui, speak) names
+the script `<scenario>--<name>.json`, and the scenario is the state the script starts from:
 `live--read.json` runs under `EH_GUI_DEMO=live`, `configured--compose.json` under
 `SPEAK_DEMO=configured` (the package name upper-cased, dashes as underscores, then `_DEMO`).
-Any other name sets no scenario, and the demo starts in its default one. eh-gui's scenarios
-are listed in its readme, under "Demo mode (development)"; speak's are `first-run` (the
-default) and `configured`.
+Any other name sets no scenario, and the demo starts in its default one. The readmes of eh-gui and
+mqtt-gui list their scenarios under "Demo mode (development)". The scenarios of speak are
+`first-run` (the default) and `configured`.
 
 ```json
 {"events": [
@@ -231,7 +231,7 @@ The rules:
   `\n` and `\u` escapes), `..`, or a string that starts with `/` or a drive letter: Rune hands
   a file dialog's answer to the app as written, and the demo writes where it points. Type a
   line break as a `key` event named `Enter`.
-- The window records at its own size (eh-gui 1280x800, seal-gui 980x720, dep-check-gui
+- The window records at its own size (eh-gui and mqtt-gui 1280x800, seal-gui 980x720, dep-check-gui
   760x720, speak 720x560, alert 440x220) with Rune's keycaps (the keys typed, bottom left) and a ripple at each tap. The GIF
   is at most 960 pixels wide; a narrower window keeps its size.
 - seal-gui's scripts answer its file dialogs with files from `.demo/` (`report.txt`), and the
@@ -259,8 +259,9 @@ refuses a `DEMO_TMP` inside your home folder or with a folder named after your u
 Besides `ok`, `ok (oversize)`, `failed (exit N)`, `failed (no binary)`, and `timed out`, a
 GUI script can report `failed (no video)`, `failed (gif encode)`, or `failed (no gif)`.
 
-Before committing, step through every frame. The demo's paths are short temporary ones, but
-eh-gui's inspector prints each message's time in UTC and in the machine's local time zone.
+Before committing, step through every frame. The demo's paths are short temporary ones, but the
+inspectors of eh-gui and mqtt-gui print each message's time in UTC and in the machine's local time
+zone.
 
 ## Recording in CI
 

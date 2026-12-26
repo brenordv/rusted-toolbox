@@ -5,18 +5,21 @@ use super::scenes::{
     popover, preparing, profiles_sheet, retrying, retrying_long, save_failed, saving,
     session_stopped, still_finishing, toasts, topics_open, widest_sidebar,
 };
+use super::section_rows::SECTIONS;
+use super::worst_cases::WORST;
 use super::{Harness, lists, shared};
 use crate::state::{AppState, SaveStatus};
 use crate::views::{
-    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, NO_PASSWORD_KEY, PILL_KEY, READ_METADATA_KEY,
-    SAVE_PROFILE_KEY, SAVE_STATUS_KEY, TLS_KEY,
+    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, DONE_KEY as PUBLISH_SHEET_DONE_KEY,
+    NO_PASSWORD_KEY, PILL_KEY, READ_METADATA_KEY, SAVE_PROFILE_KEY, SAVE_STATUS_KEY, TLS_KEY,
 };
 use common_gui_capture::views::profiles::{
     NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY,
 };
 use common_gui_rune::notices::{COPY_KEY, DONE_KEY};
 use common_gui_rune::tokens::{
-    CONTENT_MIN, SIDEBAR_MIN, SPACE_SM, TOOLBAR_HEIGHT, WORKSPACE_MIN, WORKSPACE_SIZE,
+    CONTENT_MIN, CONTROL_HEIGHT, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM,
+    TOOLBAR_HEIGHT, WORKSPACE_MIN, WORKSPACE_SIZE,
 };
 use rune::accesskit::Action;
 use rune::{ElementInfo, Runtime};
@@ -37,12 +40,12 @@ const INTERACTIVE: [&str; 11] = [
 
 /// One state of the window: what a pointer can reach on its top layer, what shows disabled, and
 /// what an overlay covers.
-struct Row {
-    name: &'static str,
-    build: fn((f32, f32)) -> Harness,
-    reachable: &'static [&'static str],
-    disabled: &'static [&'static str],
-    covered: &'static [&'static str],
+pub(super) struct Row {
+    pub(super) name: &'static str,
+    pub(super) build: fn((f32, f32)) -> Harness,
+    pub(super) reachable: &'static [&'static str],
+    pub(super) disabled: &'static [&'static str],
+    pub(super) covered: &'static [&'static str],
 }
 
 const BEHIND: &[&str] = &["empty-connect", "connect"];
@@ -333,7 +336,7 @@ fn accessibility_problems(row: &Row, h: &Harness) -> Vec<String> {
         let named = node["name"]
             .as_str()
             .is_some_and(|name| !name.trim().is_empty());
-        if INTERACTIVE.contains(&role) && !named {
+        if (INTERACTIVE.contains(&role) || lists(node, "actions", "focus")) && !named {
             problems.push(format!("unnamed {role} keyed {:?}", node["key"]));
         }
     }
@@ -396,12 +399,35 @@ fn layout_problems(row: &Row, h: &mut Harness, size: (f32, f32)) -> Vec<String> 
     {
         problems.push(format!("the toasts reach y {}", stack.rect[1]));
     }
+    for (key, least_width, least_height) in LEAST {
+        if let Some(part) = element(&h.rt, key) {
+            let [_, _, w, h] = part.rect;
+            if !inside(part.rect, window) || w < least_width - 0.5 || h < least_height - 0.5 {
+                problems.push(format!("{key} is at {:?}", part.rect));
+            }
+        }
+    }
     problems.extend(footer_problems(&h.rt));
     problems
 }
 
+/// The parts that stay whole inside the window in each state that shows them, with the least
+/// width and height of each.
+const LEAST: [(&str, f32, f32); 4] = [
+    ("read-list", CONTENT_MIN, LIST_ROW_HEIGHT),
+    ("archive-list", CONTENT_MIN, LIST_ROW_HEIGHT),
+    ("publish-action-row", CONTENT_MIN, CONTROL_HEIGHT),
+    ("inspector-scroll", INSPECTOR_MIN, LIST_ROW_HEIGHT),
+];
+
 /// The sheet's footer from left to right.
-const FOOTER: [&str; 4] = ["cancel", SAVE_STATUS_KEY, SAVE_PROFILE_KEY, CONNECT_KEY];
+const FOOTER: [&str; 5] = [
+    "cancel",
+    SAVE_STATUS_KEY,
+    SAVE_PROFILE_KEY,
+    CONNECT_KEY,
+    PUBLISH_SHEET_DONE_KEY,
+];
 
 /// What is wrong with the open sheet's footer: a part outside the sheet's panel, one that
 /// reaches into the part after it, or a save status that is due and has no width.
@@ -440,8 +466,13 @@ fn footer_problems(rt: &Runtime<AppState>) -> Vec<String> {
 /// `#[values]` lists below name each shard once.
 const SHARDS: usize = 4;
 
-fn shard(part: usize) -> impl Iterator<Item = &'static Row> {
-    ROWS.iter().skip(part).step_by(SHARDS)
+/// The states of the window at rest.
+pub(super) fn rows() -> impl Iterator<Item = &'static Row> {
+    ROWS.iter().chain(SECTIONS)
+}
+
+pub(super) fn shard(part: usize) -> impl Iterator<Item = &'static Row> {
+    rows().chain(WORST).skip(part).step_by(SHARDS)
 }
 
 #[rstest::rstest]
@@ -477,7 +508,7 @@ fn every_state_keeps_its_actions_on_screen_and_uncovered(
 
 #[test]
 fn the_window_itself_does_not_scroll_at_its_smallest() {
-    for row in ROWS {
+    for row in rows() {
         let h = (row.build)(WORKSPACE_MIN);
 
         let shell = shared::rect(&h.rt, "shell");
