@@ -113,18 +113,25 @@ impl AppState {
         result: Result<ConfigLoad<MqttConfig>, String>,
         out: &mut Outcome,
     ) {
-        let form = match (loaded_config(&result), change.to()) {
-            (Ok(config), home) => ConnectForm::from_config(config, home),
+        let defaults;
+        let config = match (loaded_config(&result), change.to()) {
+            (Ok(config), _) => config,
             (Err(text), ConfigHome::Profile(profile)) => {
                 let name = profile.name().to_owned();
                 self.set_profile_note(ProfileNote::LoadFailed { name, text });
                 return;
             }
             // "No profile" has no file to fail on.
-            (Err(_), ConfigHome::CurrentFolder(_)) => ConnectForm::default(),
+            (Err(_), ConfigHome::CurrentFolder(_)) => {
+                defaults = MqttConfig::defaults();
+                &defaults
+            }
         };
         let typed = self.form.password_is_typed();
-        self.form = form;
+        self.form = ConnectForm::from_config(config, change.to());
+        let export = &config.storage.export;
+        self.read
+            .reseed(&config.read.filters, export.format, export.include_metadata);
         self.profiles.apply_home(change);
         self.save_status = SaveStatus::Idle;
         match &self.connection {

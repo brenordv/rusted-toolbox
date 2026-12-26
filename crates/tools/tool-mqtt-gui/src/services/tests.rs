@@ -2,9 +2,13 @@ use super::*;
 use crate::form::{ConnectForm, relative_ca_file};
 use crate::state::Effect;
 use crate::tasks::new_slot;
-use crate::test_harness::builders::{HOME_BROKER, home_config, profile_name, state};
+use crate::test_harness::builders::{HOME_BROKER, home_config, profile_name, publish, state};
 use common_capture_store::config_file::CONFIG_FILE_NAME;
+use common_capture_store::export::{ExportFormat, ExportOptions};
+use common_gui_capture::store_slot::ArchiveAccess;
 use mqtt_core::config::TlsConfig;
+use mqtt_core::models::ReceivedMessage;
+use mqtt_core::session::MessageSink;
 use mqtt_core::storage::archive::DEFAULT_DATA_FOLDER;
 use rstest::rstest;
 use std::path::Path;
@@ -148,6 +152,54 @@ async fn a_ca_file_that_is_gone_stops_the_connect() {
     let error = session_parts(&request, &slot).await.err().unwrap();
 
     assert!(format!("{error:#}").contains("ca.crt"), "{error:#}");
+}
+
+// Exporting one message.
+
+/// Exports the message at `key` as json with metadata, from an archive under `root` whose one
+/// message, the first of `home/door`, is six bytes that are not text.
+async fn exported(root: &TempDir, key: (&str, i64), destination: &Path) -> anyhow::Result<()> {
+    let request = connect_request(home_config(), typed(), root);
+    let slot = new_slot(request.paths.clone());
+    let (_, sink) = session_parts(&request, &slot).await.unwrap();
+    let received = ReceivedMessage::from_publish(publish("home/door", b"\xff\xfeopen"), Utc::now());
+    sink.store(received).await.unwrap();
+    let archive = slot.acquire(&request.paths).await.unwrap();
+    let options = ExportOptions {
+        format: ExportFormat::Json,
+        include_metadata: true,
+        condense_output: false,
+        use_local_time: false,
+        export_folder: root.path().to_owned(),
+        skip_already_exported: false,
+    };
+    archive.export_one(&(key.0.to_owned(), key.1), &options, destination)
+}
+
+#[tokio::test]
+async fn an_exported_message_keeps_the_bytes_that_are_not_text() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("one.json");
+
+    let result = exported(&root, ("home/door", 1), &file).await;
+
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert!(written.contains("//5vcGVu"), "{written}");
+}
+
+#[tokio::test]
+async fn a_message_the_archive_does_not_hold_is_not_exported() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("one.json");
+
+    let error = exported(&root, ("home/door", 2), &file).await.unwrap_err();
+
+    assert!(
+        format!("{error:#}").starts_with("No message is stored at"),
+        "{error:#}"
+    );
+    assert!(!file.exists());
 }
 
 #[test]

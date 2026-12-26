@@ -12,6 +12,8 @@ pub enum Job {
     Session,
     /// A save into a profile.
     Save,
+    /// Export one from the Read inspector.
+    ReadMessageExport,
 }
 
 impl QuitJob for Job {
@@ -19,6 +21,7 @@ impl QuitJob for Job {
         match self {
             Self::Session => "writing the session's message files",
             Self::Save => "saving the config",
+            Self::ReadMessageExport => "exporting a message from Read",
         }
     }
 
@@ -29,6 +32,7 @@ impl QuitJob for Job {
                  can write the missing message files"
             }
             Self::Save => "the save may be incomplete",
+            Self::ReadMessageExport => "the file may be incomplete",
         }
     }
 }
@@ -43,7 +47,8 @@ impl AppState {
     pub fn running_jobs(&self) -> Vec<Job> {
         let session = self.connection.session().map(|_| Job::Session);
         let save = self.save_status.is_saving().then_some(Job::Save);
-        session.into_iter().chain(save).collect()
+        let export = self.read.export_running().then_some(Job::ReadMessageExport);
+        session.into_iter().chain(save).chain(export).collect()
     }
 
     /// The jobs the window reopened for that still run; `None` unless it reopened because a

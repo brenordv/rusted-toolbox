@@ -12,6 +12,7 @@ use common_capture_store::export::ExportOutcome;
 use common_gui_capture::bridge;
 use common_utils::string_utils::display_line;
 use mqtt_core::config::{MqttConfig, TargetConfig, TlsConfig};
+use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SessionSummary};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,6 +35,20 @@ pub enum Subscription {
     /// At least one filter is granted: a session whose every filter is refused ends.
     Answered { granted: usize, refused: usize },
 }
+
+/// The broker's whole answer to a connection's topic filters: the granted ones, each with the QoS
+/// it granted, and the refused ones.
+#[derive(PartialEq, Eq)]
+pub(super) struct FilterAnswer {
+    granted: Vec<(TopicFilter, Qos)>,
+    refused: Vec<TopicFilter>,
+}
+
+/// The log line of a connection that keeps ending right after it opened. The app makes its own
+/// client id, so the usual cause, two clients with one id, does not apply; the line names what
+/// the user can look at.
+const UNSTABLE: &str = "The broker keeps closing the connection right after it opens. It may be \
+     refusing a topic filter; check the Subscribed lines.";
 
 /// Where the connection is. No state is final: the app can always connect again. `target` is the
 /// config the session was asked for, so nothing that describes the session's broker reads the
@@ -192,10 +207,12 @@ impl AppState {
 
         let attempt = self.next_attempt;
         self.next_attempt += 1;
-        let (config, given) = self.form.to_config();
+        let (config, given) = self.config_with_rules();
         let config = Arc::new(config);
         info!(attempt, "connecting");
         self.session_log.clear();
+        self.logged_answer = None;
+        self.read.start_session(attempt);
         self.connection = ConnectionState::Connecting {
             attempt,
             session: None,
@@ -342,19 +359,24 @@ impl AppState {
             return;
         }
         self.clock = delivery.at;
+        self.read.live.delivered(delivery.at, delivery.stats);
         for event in delivery.events {
             match event {
                 SessionEvent::Connected { attempts, .. } => self.broker_connected(attempts, out),
                 SessionEvent::Subscribed { granted, refused } => {
-                    self.subscribed(granted.len(), refused.len(), out);
+                    self.subscribed(FilterAnswer { granted, refused }, out);
                 }
+                // The event's permit is dropped with it, which gives its share of the view's byte
+                // budget back while the message goes on to the list.
+                SessionEvent::Message { message, permit: _ } => self.read.message(*message),
                 SessionEvent::ConnectionLost {
                     error, retry_in, ..
                 } => self.connection_lost(error, retry_in, out),
-                // Dropping a view event gives its share of the byte budget back.
-                SessionEvent::Message { .. }
-                | SessionEvent::Skipped { .. }
-                | SessionEvent::Unstable { .. } => {}
+                SessionEvent::Unstable { .. } => {
+                    self.log_line(LogKind::Connection, UNSTABLE.to_owned(), out);
+                }
+                // The strip's "Filtered out" counts it.
+                SessionEvent::Skipped { .. } => {}
             }
         }
     }
@@ -394,17 +416,34 @@ impl AppState {
         }
     }
 
-    fn subscribed(&mut self, granted: usize, refused: usize, out: &mut Outcome) {
+    /// The broker answered the topic filters. The session asks again on every connection, so the
+    /// log gets lines only for an answer that differs from the last one it tells.
+    fn subscribed(&mut self, answer: FilterAnswer, out: &mut Outcome) {
         match &mut self.connection {
             ConnectionState::Connected { subscription, .. } => {
-                *subscription = Subscription::Answered { granted, refused };
+                *subscription = Subscription::Answered {
+                    granted: answer.granted.len(),
+                    refused: answer.refused.len(),
+                };
                 out.changed = true;
             }
             ConnectionState::Disconnected
             | ConnectionState::Connecting { .. }
             | ConnectionState::Stopping { .. }
-            | ConnectionState::Failed(_) => {}
+            | ConnectionState::Failed(_) => return,
         }
+        if self.logged_answer.as_ref() == Some(&answer) {
+            return;
+        }
+        for (filter, qos) in &answer.granted {
+            let filter = display_line(filter.as_str().chars());
+            self.log_progress(format!("Subscribed to {filter} (QoS {})", qos.level()), out);
+        }
+        for filter in &answer.refused {
+            let filter = display_line(filter.as_str().chars());
+            self.log_line(LogKind::Error, format!("The broker refused {filter}"), out);
+        }
+        self.logged_answer = Some(answer);
     }
 
     /// A connect failed or the connection dropped, and the session tries again. The log gets one
@@ -450,6 +489,7 @@ impl AppState {
             out.changed = false;
             return;
         };
+        self.read.end_session();
         let stage = match &self.connection {
             ConnectionState::Connecting { .. } => FailureStage::Starting,
             ConnectionState::Connected { .. }

@@ -2,9 +2,11 @@
 //! view event is built with a permit that holds nothing, since no session runs.
 
 use super::services::{CallLog, RecordingServices};
+use crate::read::RebuildRequest;
 use crate::state::{AppState, ConnectionState, Effect, EngineDone, Input, UiDelivery};
 use chrono::{DateTime, TimeZone, Utc};
-use common_capture::stats::StatsTracker;
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::stats::{SourceStats, StatsSnapshot, StatsTracker};
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::workspace::{
@@ -12,11 +14,13 @@ use common_capture_store::workspace::{
 };
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::search::Rebuilt;
 use mqtt_core::config::{AuthConfig, MqttConfig, TargetConfig, TlsConfig};
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::IncomingPublish;
 use mqtt_core::models::ReceivedMessage;
 use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SessionSummary, ViewPermit};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -56,11 +60,20 @@ pub fn at() -> DateTime<Utc> {
 
 /// `events` from `session`, delivered at [`at`].
 pub fn delivery(session: u64, events: Vec<SessionEvent>) -> Input {
+    delivery_with(session, events, None)
+}
+
+/// `events` and `stats` from `session`, delivered at [`at`].
+pub fn delivery_with(
+    session: u64,
+    events: Vec<SessionEvent>,
+    stats: Option<StatsSnapshot>,
+) -> Input {
     Input::Delivery(UiDelivery {
         session,
         at: at(),
         events,
-        stats: None,
+        stats,
     })
 }
 
@@ -99,18 +112,73 @@ pub fn answered(granted: usize, refused: usize) -> SessionEvent {
     }
 }
 
-/// A received message on `topic`.
-pub fn message(topic: &str, sequence: i64) -> SessionEvent {
-    let publish = IncomingPublish {
+/// What the broker sends for `payload` on `topic`: QoS 0, neither retained nor sent again.
+pub fn publish(topic: &str, payload: &[u8]) -> IncomingPublish {
+    IncomingPublish {
         topic: topic.to_owned(),
         qos: Qos::AtMostOnce,
         retain: false,
         dup: false,
-        payload: b"21.4".to_vec(),
-    };
+        payload: payload.to_vec(),
+    }
+}
+
+/// `publish`, received at [`at`] and archived under `sequence`.
+pub fn received(publish: IncomingPublish, sequence: i64) -> SessionEvent {
     SessionEvent::Message {
         message: Box::new(ReceivedMessage::from_publish(publish, at()).with_sequence(sequence)),
         permit: ViewPermit::none(),
+    }
+}
+
+/// A received message on `topic`.
+pub fn message(topic: &str, sequence: i64) -> SessionEvent {
+    received(publish(topic, b"21.4"), sequence)
+}
+
+/// The answer the services give to a quick search's `request`.
+pub fn rebuilt(request: &RebuildRequest) -> Rebuilt {
+    Rebuilt {
+        generation: request.current,
+        matcher: request.matcher.clone(),
+        result: request
+            .scan()
+            .ok_or_else(|| "the search moved on".to_owned()),
+        upto: request.upto,
+        follow_up: request.follow_up,
+        scanned: request.rows.len(),
+        elapsed_ms: 0,
+    }
+}
+
+/// The rules that pass the messages containing any of `keywords`.
+pub fn containing(keywords: &[&str]) -> CaptureFilters {
+    let keywords = keywords.iter().map(|word| (*word).to_owned()).collect();
+    CaptureFilters {
+        time: None,
+        text: Some(TextFilter::Contains(keywords)),
+    }
+}
+
+/// The statistics of a session whose topics sent `counts`, all stored.
+pub fn stats_of(counts: impl IntoIterator<Item = (String, u64)>) -> StatsSnapshot {
+    let per_source: BTreeMap<String, SourceStats> = counts
+        .into_iter()
+        .map(|(topic, received)| {
+            let source = SourceStats {
+                received,
+                ..SourceStats::default()
+            };
+            (topic, source)
+        })
+        .collect();
+    let received = per_source.values().map(|source| source.received).sum();
+    StatsSnapshot {
+        received,
+        stored: received,
+        per_source,
+        started_at: at(),
+        ..StatsSnapshot::default()
     }
 }
 

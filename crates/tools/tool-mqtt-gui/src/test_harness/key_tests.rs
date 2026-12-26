@@ -3,7 +3,7 @@ use super::scenes::{first_sheet, toasts};
 use super::services::ServiceCall;
 use super::{Harness, shared};
 use crate::state::Input;
-use crate::views::{HOST_KEY, PASSWORD_KEY, PORT_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY};
+use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PORT_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY};
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use rune::Key;
 
@@ -64,6 +64,17 @@ fn cancel_closes_the_sheet_and_focus_returns_to_the_connect_that_opened_it() {
 
     assert!(!h.state().sheet_open);
     assert_eq!(h.focused().as_deref(), Some("connect"));
+}
+
+#[test]
+fn escape_closes_the_connection_popover() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    h.press(PILL_KEY);
+    let open = h.state().pill_open;
+
+    h.key(Key::Escape);
+
+    assert!(open && !h.state().pill_open);
 }
 
 #[test]

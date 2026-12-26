@@ -6,7 +6,7 @@ use crate::read::InspectorInput;
 use crate::state::{AppState, Input, ListSection};
 use chrono::Local;
 use common_gui_capture::inspector::InspectorState;
-use common_gui_capture::list::Selected;
+use common_gui_capture::list::{ListRecord, Selected};
 use common_gui_capture::views::inspector::{InspectorHost, InspectorSpec, TitleParts};
 use common_gui_rune::parts;
 use common_utils::string_utils::display_line;
@@ -25,6 +25,7 @@ pub static READ_INSPECTOR: InspectorSpec<CapturedMessage> = InspectorSpec {
     time_line,
     badge,
     metadata,
+    file_stem: ListRecord::row_key,
     metadata_switch_key: READ_METADATA_KEY,
 };
 
@@ -34,6 +35,7 @@ pub static EXPORT_INSPECTOR: InspectorSpec<CapturedMessage> = InspectorSpec {
     time_line,
     badge,
     metadata,
+    file_stem: ListRecord::row_key,
     metadata_switch_key: EXPORT_METADATA_KEY,
 };
 

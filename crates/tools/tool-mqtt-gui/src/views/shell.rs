@@ -1,10 +1,12 @@
 //! The window frame: the toolbar with the connection controls, the sidebar, and the content area.
 
+use super::inspector::READ_INSPECTOR;
 use super::{details, form_broker, sections};
 use crate::app::dispatch;
-use crate::state::{AppState, ConnectionState, Input, LogKind, Subscription, broker_line};
+use crate::state::{AppState, ConnectionState, Input, LogKind, Section, Subscription, broker_line};
 use common_gui_capture::session_log::LogLine;
 use common_gui_capture::views::display_path;
+use common_gui_capture::views::inspector::inspector_pane;
 use common_gui_capture::views::pill::{log_file_row, session_log_section};
 use common_gui_rune::notices::details_button;
 use common_gui_rune::tokens::{FRAME_INSET, SPACE_SM, TYPE_HEADLINE};
@@ -22,7 +24,7 @@ pub const PILL_SCROLL_KEY: &str = "pill-popover-scroll";
 /// The toolbar's Disconnect.
 pub const DISCONNECT_KEY: &str = "disconnect";
 
-pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     let trailing = row()
         .gap(SPACE_SM)
         .center_y()
@@ -42,17 +44,27 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> E
         .h_full()
         .min_h(0.0)
         .fill(surface(k, Surface::Content))
-        .child(sections::content(s, k));
+        .child(sections::content(s, k, dark, layer));
 
-    let mut shown = s.sidebar;
+    let (mut sidebar, mut inspector) = (s.sidebar, s.read.inspector.pane);
     if let Some(window) = cx.layout_with(SHELL_KEY, |rect| rect[2].floor()) {
-        shown.set_width(s.pane_fit(window).sidebar);
+        let fit = s.pane_fit(window);
+        sidebar.set_width(fit.sidebar);
+        if let Some(width) = fit.inspector {
+            inspector.set_width(width);
+        }
     }
-    // The pane's handlers cannot read the view's layout, so they read the copy the layout report
-    // leaves in the state; the view reads the layout itself, so the pane fits in the frame a
+    let rules = sections::sidebar(s, k, layer);
+    // The panes' handlers cannot read the view's layout, so they read the copy the layout report
+    // leaves in the state; the view reads the layout itself, so the panes fit in the frame a
     // resize lands in.
     SplitView::new(main)
-        .sidebar(&shown, AppState::held_pane, sections::sidebar(s, k))
+        .sidebar(&sidebar, AppState::held_pane, rules)
+        .inspector(
+            &inspector,
+            AppState::held_inspector,
+            inspector_pane(s, k, Section::Read, &READ_INSPECTOR),
+        )
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
         .frame_inset(FRAME_INSET)
@@ -64,8 +76,9 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> E
         })
 }
 
-/// The pill's dot color and label for each connection state.
-fn pill_status(k: &Kit, connection: &ConnectionState) -> (Color, String) {
+/// The pill's dot color and label for each connection state. A connected session whose feed
+/// stopped says so, also while it reconnects: a session that works reports then too.
+fn pill_status(k: &Kit, connection: &ConnectionState, feed_stale: bool) -> (Color, String) {
     match connection {
         ConnectionState::Disconnected => (k.c.icon_faint, "Not connected".to_owned()),
         ConnectionState::Connecting { session: None, .. } => {
@@ -81,6 +94,9 @@ fn pill_status(k: &Kit, connection: &ConnectionState) -> (Color, String) {
             retry_error: Some(_),
             ..
         } => (k.c.warning.fg, "Retrying".to_owned()),
+        ConnectionState::Connected { .. } if feed_stale => {
+            (k.c.warning.fg, "Not receiving updates".to_owned())
+        }
         ConnectionState::Connected {
             reconnecting: Some(_),
             ..
@@ -103,7 +119,7 @@ fn pill_status(k: &Kit, connection: &ConnectionState) -> (Color, String) {
 
 /// The connection pill; pressing it shows the connection's details and its session log.
 fn pill(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
-    let (dot, label) = pill_status(k, &s.connection);
+    let (dot, label) = pill_status(k, &s.connection, s.read.live.feed_stale);
     let mut face = parts::pill_face(k, dot, &label);
     let unseen = s.session_log.unseen();
     if unseen > 0 {

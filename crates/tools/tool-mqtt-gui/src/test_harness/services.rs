@@ -1,8 +1,10 @@
 //! A `Services` that records each request and does nothing else, so a test answers it by
 //! delivering what the real task would post.
 
+use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use crate::state::EngineSession;
+use common_capture::filters::CaptureFilters;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,6 +19,13 @@ pub enum ServiceCall {
     },
     /// The id of the session asked to stop.
     StopSession(u64),
+    /// The id of the session the rules went to.
+    UpdateFilters {
+        session: u64,
+        filters: CaptureFilters,
+    },
+    RebuildSearch(RebuildRequest),
+    ExportOne(ExportOneRequest),
     SaveConfig(SaveRequest),
     SwitchDataFolder(DataPaths),
     ListProfiles {
@@ -71,6 +80,23 @@ impl Services for RecordingServices {
     fn stop_session(&self, session: &EngineSession) {
         self.0.push(ServiceCall::StopSession(session.id()));
         session.stop();
+    }
+
+    /// Records the rules and sends them on, so a test can read them from the session's commands.
+    fn update_filters(&self, session: &EngineSession, filters: CaptureFilters) {
+        self.0.push(ServiceCall::UpdateFilters {
+            session: session.id(),
+            filters: filters.clone(),
+        });
+        session.update_filters(filters);
+    }
+
+    fn rebuild_search(&self, request: RebuildRequest) {
+        self.0.push(ServiceCall::RebuildSearch(request));
+    }
+
+    fn export_one(&self, request: ExportOneRequest) {
+        self.0.push(ServiceCall::ExportOne(request));
     }
 
     fn save_config(&self, request: SaveRequest) {

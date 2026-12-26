@@ -1,10 +1,13 @@
 //! The app's one archive handle ([`common_gui_capture::store_slot`]), over mqtt's archive.
 
 use common_capture_store::archive::Archive;
+use common_capture_store::export::ExportOptions;
 use common_capture_store::paths::DataPaths;
-use common_gui_capture::store_slot::{self, SlotStore};
+use common_gui_capture::store_slot::{self, ArchiveAccess, SlotStore};
 use mqtt_core::models::MqttMessage;
 use mqtt_core::storage::archive::open_archive;
+use mqtt_core::storage::layout::MqttLayout;
+use std::path::Path;
 
 /// The archive the slot holds, whose clones share one open file.
 #[derive(Clone)]
@@ -25,6 +28,18 @@ impl SlotStore for MqttArchive {
 
     async fn close(self) -> anyhow::Result<()> {
         self.0.close().await
+    }
+}
+
+impl ArchiveAccess<MqttMessage> for MqttArchive {
+    fn export_one(
+        &self,
+        (topic, sequence): &(String, i64),
+        options: &ExportOptions,
+        destination: &Path,
+    ) -> anyhow::Result<()> {
+        self.0
+            .export_one((topic, *sequence), options, &MqttLayout, destination)
     }
 }
 
