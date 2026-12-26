@@ -10,10 +10,11 @@ use super::{AppState, ConnectionState, Effect, Outcome, SaveStatus, ToastKind};
 use crate::form::{ConnectForm, SecretKind};
 use crate::read::rows::display_line;
 use common_capture::filters::CaptureFilters;
+use common_capture_store::config_file::{ConfigLoad, ExportSettings};
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::paths::{DataPaths, plain_relative};
-use eh_persistence::config::{ConfigLoad, ExportSettings, StorageConfig, ToolConfig};
-use eh_persistence::workspace::{ConfigHome, ProfileEntry, Workspace};
+use common_capture_store::workspace::{ConfigHome, ProfileEntry, Workspace};
+use eh_persistence::config::{StorageConfig, ToolConfig};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
@@ -38,16 +39,16 @@ pub enum ProfileList {
     /// A listing runs; `previous` keeps the last entries on screen meanwhile.
     Loading {
         request: u64,
-        previous: Option<Vec<ProfileEntry>>,
+        previous: Option<Vec<ProfileEntry<ToolConfig>>>,
     },
-    Loaded(Vec<ProfileEntry>),
+    Loaded(Vec<ProfileEntry<ToolConfig>>),
     /// The workspace could not be listed; the text says why.
     Failed(String),
 }
 
 impl ProfileList {
     /// The entries to show: the listed ones, or the previous ones while a listing runs.
-    pub fn entries(&self) -> Option<&[ProfileEntry]> {
+    pub fn entries(&self) -> Option<&[ProfileEntry<ToolConfig>]> {
         match self {
             Self::Loaded(entries) => Some(entries),
             Self::Loading { previous, .. } => previous.as_deref(),
@@ -170,7 +171,7 @@ impl Recalled {
 /// and a folder it names outside the launch folder is replaced by its default before anything
 /// reads the config (see [`keep_folders_inside`]). A failed read logs once and leaves the
 /// defaults.
-pub fn recalled(home: &ConfigHome, load: Result<ConfigLoad, String>) -> Recalled {
+pub fn recalled(home: &ConfigHome, load: Result<ConfigLoad<ToolConfig>, String>) -> Recalled {
     match load {
         Ok(ConfigLoad::Missing) => Recalled::defaults(None),
         Ok(ConfigLoad::Foreign) => Recalled::defaults(Some(FOREIGN_CAPTION.to_owned())),
@@ -462,7 +463,7 @@ impl AppState {
     pub(super) fn profiles_listed(
         &mut self,
         request: u64,
-        result: Result<Vec<ProfileEntry>, String>,
+        result: Result<Vec<ProfileEntry<ToolConfig>>, String>,
         out: &mut Outcome,
     ) {
         let current = match &self.profiles.list {
@@ -528,7 +529,7 @@ impl AppState {
     pub(super) fn profile_loaded(
         &mut self,
         request: u64,
-        result: Result<ConfigLoad, String>,
+        result: Result<ConfigLoad<ToolConfig>, String>,
         out: &mut Outcome,
     ) {
         let to = match std::mem::take(&mut self.profiles.switch) {
@@ -567,7 +568,7 @@ impl AppState {
     fn apply_load(
         &mut self,
         to: ConfigHome,
-        result: Result<ConfigLoad, String>,
+        result: Result<ConfigLoad<ToolConfig>, String>,
         out: &mut Outcome,
     ) {
         if let Some((name, text)) = profile_failure(&to, &result) {
@@ -635,7 +636,7 @@ impl AppState {
 /// config; `None` for a config, and always for the launch folder.
 fn profile_failure(
     to: &ConfigHome,
-    result: &Result<ConfigLoad, String>,
+    result: &Result<ConfigLoad<ToolConfig>, String>,
 ) -> Option<(String, String)> {
     let profile = match to {
         ConfigHome::CurrentFolder(_) => return None,

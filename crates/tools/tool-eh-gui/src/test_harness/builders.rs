@@ -15,15 +15,14 @@ use crate::send::{SendEffect, SendInput};
 use crate::state::{AppState, Effect, Input, Section, SheetPurpose};
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::stats::StatsTracker;
+use common_capture_store::config_file::StoredSecret;
 use common_capture_store::export::ExportFormat;
-use common_cli::app_logger::FileLogging;
-use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
-use eh_persistence::config::{
-    AuthMethodConfig, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
-};
-use eh_persistence::workspace::{
+use common_capture_store::workspace::{
     ConfigHome, Profile, ProfileEntry, ProfileName, ProfileState, Workspace,
 };
+use common_cli::app_logger::FileLogging;
+use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -262,7 +261,7 @@ pub fn billing_config() -> ToolConfig {
 }
 
 /// The entry of profile `name` that loads `config`.
-pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry {
+pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry<ToolConfig> {
     ProfileEntry {
         profile: profile(name),
         state: ProfileState::Ready(Box::new(config)),
@@ -270,7 +269,7 @@ pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry {
 }
 
 /// The entry of profile `name` that can't load.
-pub fn cannot_load(name: &str) -> ProfileEntry {
+pub fn cannot_load(name: &str) -> ProfileEntry<ToolConfig> {
     ProfileEntry {
         profile: profile(name),
         state: ProfileState::CannotLoad("missing field `target`".to_owned()),
@@ -278,7 +277,7 @@ pub fn cannot_load(name: &str) -> ProfileEntry {
 }
 
 /// The test workspace's listing: `billing` and `orders-dev` load, `scratch` can't.
-pub fn listing() -> Vec<ProfileEntry> {
+pub fn listing() -> Vec<ProfileEntry<ToolConfig>> {
     vec![
         ready(BILLING, billing_config()),
         ready(ORDERS_DEV, orders_config()),

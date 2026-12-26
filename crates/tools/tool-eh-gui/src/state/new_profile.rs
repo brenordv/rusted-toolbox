@@ -10,9 +10,9 @@ use crate::read::rows::display_line;
 use crate::send::run::Names;
 use crate::services::CreateRequest;
 use common_capture_store::paths::plain_relative;
+use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use eh_persistence::DEFAULT_DATA_FOLDER;
 use eh_persistence::config::{SensitiveValues, ToolConfig, with_typed_names};
-use eh_persistence::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use std::borrow::Cow;
 use tracing::{debug, info, warn};
 

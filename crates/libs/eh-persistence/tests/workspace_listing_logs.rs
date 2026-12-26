@@ -2,8 +2,9 @@
 //! line per profile. This is the only test in its binary, so it can install a
 //! global subscriber.
 
-use eh_persistence::config::CONFIG_FILE_NAME;
-use eh_persistence::workspace::Workspace;
+use common_capture_store::config_file::CONFIG_FILE_NAME;
+use common_capture_store::workspace::Workspace;
+use eh_persistence::config::ToolConfig;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -42,7 +43,10 @@ async fn listing_logs_a_summary_and_no_per_profile_line() {
         std::fs::write(dir.join(CONFIG_FILE_NAME), READY_CONFIG).unwrap();
     }
 
-    let entries = Workspace::at(root.path().to_owned()).list().await.unwrap();
+    let entries = Workspace::at(root.path().to_owned())
+        .list::<ToolConfig>()
+        .await
+        .unwrap();
 
     assert_eq!(entries.len(), 2);
     let logs = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();

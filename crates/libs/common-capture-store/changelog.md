@@ -6,3 +6,8 @@
   `Archive::write` for a tool's own writes; search with a caller predicate; txt/csv/json export
   through `ExportLayout`, the export log, `export_one`; `DiskWriter`; `SecretsStore` in
   `secret_store`, opened with the tool's names. Lifted from `eh-persistence`.
+- `config_file`: `ToolConfigFile`, `StorageSettings`, `read_config`,
+  `prepare_save`/`PreparedSave::write`, `ConfigLoad`, `StoredSecret`, `DiskWriteSettings` (with
+  `config`), `ExportSettings`. `workspace`: `WorkspaceSpec`, `Workspace`, `ProfileName`,
+  `Profile`, `ProfileEntry`, `ProfileState`, `ProfilesAdoption`, `ConfigHome`.
+  `SecretsStore::retain`. Lifted from `eh-persistence`.

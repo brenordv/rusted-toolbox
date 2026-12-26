@@ -20,11 +20,12 @@ use crate::views::{
 };
 use common_capture::pacing::Pacing;
 use common_capture::stats::StatsSnapshot;
+use common_capture_store::config_file::ConfigLoad;
 use common_cli::app_logger::FileLogging;
 use eh_core::connection::target_names;
 use eh_core::engine::{EngineCommand, EngineEvent};
 use eh_core::producer::{SendEnd, SendSummary};
-use eh_persistence::config::{ConfigLoad, resolve_target_with};
+use eh_persistence::config::resolve_target_with;
 use rune::Key;
 use std::time::Duration;
 use tokio::sync::mpsc;

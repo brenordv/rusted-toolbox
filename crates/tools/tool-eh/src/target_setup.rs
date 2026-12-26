@@ -5,13 +5,13 @@ use crate::models::CLIENT_SECRET_ENV;
 use crate::progress::{Renderer, display};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::secret_store::SecretsStore;
+use common_capture_store::workspace::ConfigHome;
 use eh_core::connection::EventHubTarget;
 use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     SensitiveValues, ToolConfig, needs_stored_secret, resolve_target_with, save_config,
     with_typed_names,
 };
-use eh_persistence::workspace::ConfigHome;
 use std::borrow::Cow;
 use std::io::Write;
 
