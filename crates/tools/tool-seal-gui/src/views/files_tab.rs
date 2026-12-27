@@ -376,6 +376,7 @@ fn output(s: &AppState, (k, choice_kit): (&Kit, &Kit)) -> El {
     };
     let radios = RadioGroup::new()
         .label("Output")
+        .hide_label()
         .item(item("Next to each input", OutputChoice::NextToInput))
         .item(item("Folder", OutputChoice::Folder))
         .build(choice_kit)

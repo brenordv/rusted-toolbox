@@ -67,6 +67,9 @@
 - The form of `seal-gui` fills the window at its opening size. It used to leave a wide margin on each
   side.
 - `seal-gui` takes files that you drop on its list on Linux with Wayland.
+- The Files tab of `seal-gui` shows the title "Output" once. It used to show it twice.
+- The readme of `seal` describes the post-quantum keys of `seal` 2.0.0. It still described the X25519
+  keys of the earlier versions.
 - In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
   file open for a moment. The tool tries for half a second to replace the file. This applies to

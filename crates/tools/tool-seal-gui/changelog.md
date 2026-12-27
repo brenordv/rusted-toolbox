@@ -13,6 +13,7 @@
   characters. The form used to stop at 640 points and leave a wide margin on each side.
 - The status line and the Seal button align with the edges of the form. They used to stay at the edges
   of the window.
+- The Files tab shows the title "Output" once. A second, smaller "Output" used to show under it.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
