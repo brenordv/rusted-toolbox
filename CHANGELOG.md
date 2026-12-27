@@ -73,6 +73,9 @@
   each tool that saves through `common-file-utils`.
 - `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
   of `eh send` and of `mqtt publish` shows the new line.
+- The demos of `mqtt`, `seal`, `mqtt-gui`, and `seal-gui` show the current versions of these tools.
+  The `demo` feature of `common-gui-rune` also turns on `rune/keys-overlay`, because
+  `.demos/record.sh gui` needs it.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

@@ -114,7 +114,9 @@ rustls = "0.23.49"
 #   selected until something else repaints it.
 # - `tooling` makes a release build read Rune's developer flags from the command line. They write
 #   pictures and element trees, message bodies included, to disk, and can open a local socket
-#   that reads the window and sends it input. `keys-overlay` turns `tooling` on.
+#   that reads the window and sends it input. `keys-overlay` turns `tooling` on. Only the demo
+#   programs turn on `keys-overlay` (`common-gui-rune`'s `demo`), which shows the keys and the taps
+#   in a recording.
 # - `hot` swaps code in a running app, and a release build with it reads the same flags.
 # - `devtools` is Rune's development diagnostics, and a debug build with it reads the same flags.
 #   Only the demo programs turn it on (`common-gui-rune`'s `demo`).

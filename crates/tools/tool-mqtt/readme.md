@@ -21,10 +21,9 @@ of the run. The header never shows the password or the message.
 
 ## Demo
 
-![A terminal recording of mqtt 2.x](.demo/mqtt.gif)
+![mqtt reading the messages of a topic filter, publishing one message, and exporting the archive to json](.demo/mqtt.gif)
 
-This recording shows mqtt 2.x. The commands of this version are different. The script for a new
-recording is `.demo/mqtt.tape`. It needs a local mosquitto broker.
+The script of the recording is `.demo/mqtt.tape`. It needs a local mosquitto broker.
 
 ## Connecting
 
