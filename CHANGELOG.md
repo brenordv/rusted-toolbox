@@ -137,7 +137,7 @@
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):
   identities are `AGE-SECRET-KEY-PQ-1...` and public keys `age1pq1...`. `seal` and `seal-gui`
   refuse the X25519 keys their earlier versions made, so files sealed to those keys need the
-  previous release (or the `age` CLI) to decrypt. Both list the change under Unreleased.
+  previous release (or the `age` CLI) to decrypt.
 - `netquality` 3.1.0 takes `reqwest` from the workspace: `cfspeedtest` 2.3.1 builds on
   `reqwest` 0.13, so the crate's own 0.12 pin is gone.
 - Dependency bumps: `age` 0.12.1 to 0.13.0 (`seal-crypto`), `windows` 0.62.2 to 0.101.0
@@ -161,8 +161,7 @@
   server and plays nothing, `alert-demo` shows a fixed message with no sound, `seal-gui-demo`
   runs the real worker over a settings file in a temporary folder, and `dep-check-gui-demo`
   makes no request and answers each check with a canned report for made-up packages.
-  `common-gui-rune` gains `window::run_demo` behind its own `demo` feature for them. These
-  crates keep their versions and list the change under Unreleased in their changelogs. CI
+  `common-gui-rune` gains `window::run_demo` behind its own `demo` feature for them. CI
   lints every demo feature and runs speak's demo tests.
 - `default-run` keeps `cargo run -p <tool>` on the tool itself in `speak`, `alert`, `seal-gui`,
   `dep-check-gui`, and `eh-gui`; eh-gui's had failed since its `eh-gui-demo` binary was added.
