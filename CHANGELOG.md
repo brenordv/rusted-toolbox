@@ -87,6 +87,8 @@
   `cargo update` moves the locked transitive crates too. `serde_json` stays at 1.0.154 with an
   exact pin, because `hurl` 8.1.0 does not compile against a newer release.
   `deny.toml` ignores the three `serde_json` advisories until the pin lifts.
+- `deny.toml` no longer ignores RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620
+  (`curve25519-dalek`). `Cargo.lock` holds only fixed versions of both crates.
 - Toolchain pin moved from Rust 1.99 to 1.100.1. `azure_messaging_eventhubs` moves from 0.16.0
   to 0.17.1, which needs Rust 1.100.
 
