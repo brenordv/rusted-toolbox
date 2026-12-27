@@ -119,7 +119,8 @@ impl Missing {
             Self::Folder => "Choose an output folder.".to_owned(),
             Self::Recipients => "Choose at least one recipient or paste a key.".to_owned(),
             Self::SavedKey { label, .. } => format!(
-                "The saved key for {} is not a valid age public key.",
+                "The saved key for {} is not a post-quantum age public key (older age1... keys are \
+                 refused).",
                 display_line(label.chars())
             ),
             Self::OtherKey => super::recipients::MSG_BAD_KEY.to_owned(),
@@ -334,6 +335,24 @@ mod tests {
 
         assert!(!words.contains('\u{202E}'), "{words}");
         assert!(!words.contains('\n'), "{words}");
+    }
+
+    #[test]
+    fn a_saved_key_that_does_not_parse_is_named_with_the_kind_that_is_refused() {
+        let mut book = super::super::recipients::Book::default();
+        let id = book.push("Alice".to_owned(), "age1".to_owned());
+
+        let words = Missing::SavedKey {
+            id,
+            label: "Alice".to_owned(),
+        }
+        .words();
+
+        assert_eq!(
+            words,
+            "The saved key for Alice is not a post-quantum age public key (older age1... keys are \
+             refused)."
+        );
     }
 
     #[test]

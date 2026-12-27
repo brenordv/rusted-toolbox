@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::anyhow;
 
 pub const MSG_NO_RECIPIENTS: &str =
-    "no recipients specified; pass -r <age1...> or -R <recipients-file>";
+    "no recipients specified; pass -r <age1pq1...> or -R <recipients-file>";
 
 pub const MSG_NOT_AGE_DATA: &str = "not an age file (or corrupted at the start)";
 
@@ -36,6 +36,11 @@ pub(crate) const CTX_IO_ENCRYPT: &str = "I/O failure while encrypting";
 /// [`map_decrypt_error`]'s `Io` arm and [`map_copy_error`].
 pub(crate) const CTX_IO_DECRYPT: &str = "I/O failure while decrypting";
 
+/// What is wrong with a recipient that does not parse, without where it came
+/// from.
+const BAD_RECIPIENT: &str = "not a post-quantum age public key \
+     (expected an age1pq1... value; older age1... keys are refused)";
+
 /// The input path yields no default output name: either it has no file name
 /// at all, or a decrypt input does not end in `.age` (or is nothing but
 /// `.age`). The caller must ask for an explicit output path.
@@ -47,18 +52,11 @@ pub fn no_default_output_name(path: &Path) -> String {
 }
 
 pub fn invalid_recipient_literal(index: usize) -> String {
-    format!(
-        "recipient argument {} is not a valid age public key (expected an age1... value)",
-        index + 1
-    )
+    format!("recipient argument {} is {BAD_RECIPIENT}", index + 1)
 }
 
 pub fn invalid_recipient_in_file(path: &Path, line: usize) -> String {
-    format!(
-        "{}: line {}: not a valid age public key (expected an age1... value)",
-        path.display(),
-        line
-    )
+    format!("{}: line {}: {BAD_RECIPIENT}", path.display(), line)
 }
 
 pub fn recipient_file_unreadable(path: &Path) -> String {
@@ -80,14 +78,14 @@ pub fn identity_file_unreadable(path: &Path) -> String {
 /// malformed identity line could be a mistyped secret key.
 pub fn identity_file_malformed(path: &Path, line: usize) -> String {
     format!(
-        "{}: line {}: not a valid age identity",
+        "{}: line {}: not a post-quantum age identity (older X25519 identities are refused)",
         path.display(),
         line
     )
 }
 
 /// Maps an [`age::EncryptError`] from `Encryptor::with_recipients` onto the
-/// shared wording. With an all-x25519 recipient set only `MissingRecipients`
+/// shared wording. With an all-`age::pq` recipient set only `MissingRecipients`
 /// and `Io` can occur; the remaining arms (mixed or incompatible recipient
 /// labels need scrypt or plugin recipients) are mapped defensively, with
 /// age's own message kept in the chain.

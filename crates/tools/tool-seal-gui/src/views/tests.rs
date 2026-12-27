@@ -512,6 +512,41 @@ fn a_bad_other_key_shows_its_issue_under_the_field() {
 }
 
 #[test]
+fn an_x25519_other_key_is_refused_with_the_kind_of_key_to_use_instead() {
+    let (mut rt, _) = window(&[], WINDOW_MIN);
+
+    // The public key of age's own X25519 tests.
+    type_into(
+        &mut rt,
+        OTHER_KEY_KEY,
+        "age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa",
+    );
+
+    let issue = node(&rt, &format!("{OTHER_KEY_KEY}-issue"));
+    assert_eq!(
+        issue["name"],
+        "Not a post-quantum age public key (expected age1pq1...; older age1... keys are refused)."
+    );
+}
+
+#[rstest]
+#[case::text_tab('1', "Other key")]
+#[case::files_tab('2', "Other key")]
+#[case::keys_tab('3', "Public key")]
+fn an_empty_key_field_hints_at_a_post_quantum_key(#[case] tab: char, #[case] field: &str) {
+    let (mut rt, _) = window(&[], WINDOW_SIZE);
+
+    command(&mut rt, Key::Command(tab));
+
+    let tree = test_harness::a11y_json(&rt);
+    let input = a11y_nodes(&tree)
+        .into_iter()
+        .find(|node| node["name"] == field)
+        .unwrap();
+    assert_eq!(input["placeholder"], "age1pq1…", "{input}");
+}
+
+#[test]
 fn a_label_with_control_characters_shows_cleaned() {
     let (rt, _) = window(&["Ali\u{202E}ce\tB"], WINDOW_SIZE);
 

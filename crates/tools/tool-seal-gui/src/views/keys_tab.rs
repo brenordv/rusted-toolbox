@@ -187,7 +187,7 @@ fn book(s: &AppState, (k, confirm_kit): (&Kit, &Kit)) -> El {
             LineFieldSpec {
                 key: PUBLIC_KEY_KEY,
                 label: "Public key",
-                placeholder: "age1…",
+                placeholder: "age1pq1…",
                 issue: key_issue,
             },
             &s.keys.key,

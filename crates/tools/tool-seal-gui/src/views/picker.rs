@@ -126,7 +126,7 @@ pub fn recipients(
                 LineFieldSpec {
                     key: keys.other_key,
                     label: "Other key",
-                    placeholder: "age1…",
+                    placeholder: "age1pq1…",
                     issue: other_issue,
                 },
                 &choice.other_key,

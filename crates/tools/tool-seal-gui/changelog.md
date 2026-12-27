@@ -14,6 +14,9 @@
 - The status line and the Seal button align with the edges of the form. They used to stay at the edges
   of the window.
 - The Files tab shows the title "Output" once. A second, smaller "Output" used to show under it.
+- The error for an older X25519 key says that the key is not post-quantum and that older keys are
+  refused. This applies to a pasted key, a saved recipient, and an identity file.
+- The empty key fields show `age1pq1…` as their hint. The hint was `age1…`.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
