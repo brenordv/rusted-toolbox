@@ -110,6 +110,9 @@
   is disabled.
 - `eh-gui` and `mqtt-gui`: Return in a field of the archive search starts the search. When a save or the
   export of one message fails after you close the window, the window opens again with the error.
+- `eh-gui` and `mqtt-gui`: the notifications no longer cover the buttons at the bottom of the connection
+  sheet. The Preview column hides when the list is too narrow for it. A tile shows a count of a million
+  or more in a short form, such as `395.1M`, with the whole number in its tooltip.
 - `mqtt-gui`: a publish uses the password that you connected with, also when a save of an older one ends
   later.
 - `seal-gui`: two files of one run no longer replace each other in the output folder. The second file

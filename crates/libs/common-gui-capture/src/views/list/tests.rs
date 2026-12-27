@@ -4,8 +4,8 @@ use crate::test_records::{TestRecord, captured};
 use crate::views::test_support::{ListApp, Section, children_of, with_role};
 use common_gui_rune::icons;
 use common_gui_rune::test_harness::{
-    clipboard_text, command, deliver, element, focused_key, has_key, press, press_key, rect,
-    runtime_at, settle, tooltip_over, use_memory_clipboard,
+    FRAME, clipboard_text, command, deliver, element, focused_key, has_key, has_text, press,
+    press_key, rect, runtime_at, settle, tooltip_over, use_memory_clipboard,
 };
 use common_gui_rune::tokens::{COLUMN_ICON, TOOLTIP_MAX_CHARS};
 use rstest::rstest;
@@ -95,25 +95,31 @@ static ARCHIVE: ListSpec<TestRecord> = ListSpec {
 };
 
 /// The live list with the [`WIDE`] columns, `WIDTH` wide.
-fn wide_view<const WIDTH: u32>(app: &ListApp, _: &mut Cx<ListApp>) -> El {
-    let list = message_list(app, app.kit(true), true, Section::Live, &WIDE, None);
+fn wide_view<const WIDTH: u32>(app: &ListApp, cx: &mut Cx<ListApp>) -> El {
+    let list = message_list(app, cx, true, Section::Live, &WIDE, None);
     let pane = col().w(WIDTH as f32).h(HEIGHT).child(list);
     rune_kit::root(col().w_full().h_full().child(pane), Vec::new())
 }
 
 /// Both lists of the app, each in its own pane.
-fn both_view(app: &ListApp, _: &mut Cx<ListApp>) -> El {
-    let k = app.kit(true);
+fn both_view(app: &ListApp, cx: &mut Cx<ListApp>) -> El {
     let pane = |list: El| col().w_full().h(HEIGHT).child(list);
     let footer = row().key("archive-footer").h(20.0);
     rune_kit::root(
         col()
             .w_full()
             .h_full()
-            .child(pane(message_list(app, k, true, Section::Live, &LIVE, None)))
             .child(pane(message_list(
                 app,
-                k,
+                cx,
+                true,
+                Section::Live,
+                &LIVE,
+                None,
+            )))
+            .child(pane(message_list(
+                app,
+                cx,
                 true,
                 Section::Archive,
                 &ARCHIVE,
@@ -179,6 +185,69 @@ fn the_growing_columns_share_what_the_fixed_ones_leave(
     }
     assert_eq!(long, header);
     assert_eq!(short, header);
+}
+
+/// A fixed column, a growing one, and a Preview of 120 pt at least: 312 pt in all with the insets
+/// of a row.
+static HIDING: ListSpec<TestRecord> = ListSpec {
+    columns: &[
+        time_column("Received"),
+        Column {
+            header: ColumnHeader::Text("Topic"),
+            width: ColumnWidth::Grow {
+                weight: 1.0,
+                min: 80.0,
+            },
+            cell: source_cell,
+        },
+        preview_column(1.0, 120.0),
+    ],
+    rows_key: "hiding-rows",
+    scroll_key: "hiding-scroll",
+    focus_key: "hiding-list",
+    follow_tail: true,
+    row_label,
+};
+
+/// The live list with the [`HIDING`] columns, as wide as the window.
+fn hiding_view(app: &ListApp, cx: &mut Cx<ListApp>) -> El {
+    let list = message_list(app, cx, true, Section::Live, &HIDING, None);
+    rune_kit::root(col().w_full().h(HEIGHT).child(list), Vec::new())
+}
+
+#[rstest]
+#[case::one_point_short(311.0, false)]
+#[case::just_enough(312.0, true)]
+fn the_preview_shows_only_where_every_column_gets_its_least_width(
+    #[case] width: f32,
+    #[case] shows: bool,
+) {
+    let rt = runtime_at(ListApp::with_rows(2), hiding_view, (width, SIZE.1));
+
+    let header = spans(&header_cells(&rt));
+
+    assert_eq!(header.len(), if shows { 3 } else { 2 });
+    assert_eq!(spans(&row_cells(&rt, "0 number 1")), header);
+    assert_eq!(has_text(&rt, "Preview"), shows);
+    assert_eq!(has_text(&rt, "body 1"), shows);
+}
+
+#[test]
+fn a_resize_past_the_limit_changes_the_header_and_the_mounted_rows_in_its_first_frame() {
+    let mut rt = runtime_at(ListApp::with_rows(2), hiding_view, (400.0, SIZE.1));
+    let columns = |rt: &Runtime<ListApp>| {
+        let row = row_cells(rt, "0 number 1");
+        [header_cells(rt).len(), row.len()]
+    };
+    let mut seen = vec![columns(&rt)];
+
+    for width in [300.0, 400.0] {
+        rt.set_viewport((width, SIZE.1), 1.0);
+        rt.frame(FRAME);
+        seen.push(columns(&rt));
+    }
+
+    assert_eq!(seen, [[3, 3], [2, 2], [3, 3]]);
 }
 
 /// The tooltip over the Topic cell of a row from `source`, without its zero-width spaces.

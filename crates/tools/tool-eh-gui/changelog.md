@@ -76,6 +76,12 @@
 - The log says when the close of the archive stops unexpectedly at a quit.
 - A very large `feedback_interval_secs` in `config.json` does not stop the app. It ended with a
   panic.
+- The toasts no longer cover Save config and Connect at the bottom of the connection sheet. The stack
+  moves up while the sheet is open.
+- The Preview column hides when the list is too narrow for it. At the smallest window with the
+  inspector open, it used to have room for one character at most.
+- A tile shows a count of a million or more in a short form, such as `395.1M`. The tooltip of the tile
+  has the whole number. A large count used to fade out at the edge of its tile.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

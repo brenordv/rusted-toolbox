@@ -60,22 +60,14 @@ pub fn strip(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .py(SPACE_MD)
         .children(tiles);
     if stats.ui_dropped > 0 {
-        strip = strip.child(
-            tile(
-                k,
-                "stat-ui-dropped",
-                "UI dropped",
-                Metric {
-                    warning: true,
-                    ..count(stats.ui_dropped)
-                },
-                8,
-            )
-            .help(
-                "The list skipped some messages under load. The archive and the counts include \
-                 them.",
-            ),
+        let dropped = Metric {
+            warning: true,
+            ..count(stats.ui_dropped)
+        };
+        let help = dropped.help(
+            "The list skipped some messages under load. The archive and the counts include them.",
         );
+        strip = strip.child(tile(k, "stat-ui-dropped", "UI dropped", dropped, 8).help(help));
     }
     strip
 }

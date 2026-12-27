@@ -57,5 +57,7 @@
 - `views::connect`: Replace on a stored secret moves the focus to the field for the new secret.
 - `views::ended_sentence`: gives a text the period that it does not have.
 - `live`: a very long interval between the statistics does not stop the window with an overflow.
+- `views::list`: `ColumnWidth::GrowOrHide` hides a column when the list has no room for the least
+  width of every column. `preview_column` takes a least width and uses it.
 - The feature `test-harness` gives other crates the log capture of the tests
   (`test_log::LogCapture`).

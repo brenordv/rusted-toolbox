@@ -59,6 +59,13 @@
 - The `test-harness` feature turns on `rune/json`. The `demo` feature turns on `rune/devtools` and
   `rune/keys-overlay`, which shows the keys and the taps in a recording.
 - `keys::is_submit`: tells a tool that the user pressed Return in a single-line field.
+- `notices::toast_stack` takes the key of the open sheet and stands above the footer of that sheet
+  when the two would meet. `parts::sheet_footer` and `toast::inset_over_footer` give the place.
+- `metrics::count`: a count of a million or more has a short form, such as `395.1M`. `Metric::full`
+  keeps the whole number. `parts::stat_tile` gives it as the tooltip and as the accessible name.
+- `tokens::COLUMN_PREVIEW_MIN`: the least width of the Preview column of a message list.
+- `test_harness`: `overlap` tells if two boxes meet. `texts_past_the_right_edge` names the texts that
+  run past the right edge of an element.
 - New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,

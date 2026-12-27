@@ -39,6 +39,8 @@ mod sequence_tests;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
+mod small_window_tests;
+#[cfg(test)]
 mod sweep_tests;
 #[cfg(test)]
 mod worst_cases;

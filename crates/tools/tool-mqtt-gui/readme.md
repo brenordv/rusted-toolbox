@@ -106,6 +106,9 @@ The statistics change one time each second. The counts start at zero with each C
 | Topics | The number of topics that sent a message. Topics with the same first 256 bytes count as one. A `+` means that there are more topics. |
 | UI dropped | The messages that the window missed under a high load, with the ones that the read rules hide. The archive holds them. |
 
+A count of a million or more shows in a short form, such as `395.1M`. Hold the pointer over the tile
+to see the whole number.
+
 The Received list names the 20 topics with the most messages. **Other topics** counts the rest.
 
 ### Message list
@@ -114,6 +117,8 @@ The Received list names the 20 topics with the most messages. **Other topics** c
   holds the older ones.
 - The columns are Received, Topic, QoS, Retained, Size, and Preview. A pin marks a retained
   message. The size is the size of the payload as the broker sent it.
+- The Preview column hides when the list is too narrow for it, for example beside the inspector in a
+  small window. The inspector shows the body.
 - The times are UTC. The inspector also shows the local time.
 - At the bottom, the list follows the new messages. When you scroll up, the list stays in place,
   and the **new** button takes you back to the newest message.
@@ -367,6 +372,8 @@ The notifications are at the bottom right of the window, with the newest one in 
   the focus. In a field, Option+T types a character.
 - Tab and Shift+Tab then move between the buttons of the notifications. While the sheet is open, Tab
   in the sheet does not go to the notifications.
+- The notifications do not cover the buttons at the bottom of an open sheet. They can cover the fields
+  and the close button of the sheet. To use a covered part, close the notifications.
 - When the same notification occurs again, the window does not add a second one.
 - While the details of a notification are open, new notifications wait.
 

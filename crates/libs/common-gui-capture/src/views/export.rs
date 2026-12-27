@@ -190,7 +190,7 @@ fn results<S: ArchiveHost<R>, R: ListRecord>(
         .child(parts::hairline(k))
         .child(message_list_with_room(
             s,
-            k,
+            cx,
             dark,
             s.export_section(),
             list,

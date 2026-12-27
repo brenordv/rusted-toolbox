@@ -38,7 +38,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut layer = Vec::new();
     let body = shell::shell(s, cx, k, dark, &mut layer);
     connect::sheet(s, k, &mut layer);
-    toast_stack(s, k, &mut layer);
+    let sheet = s.sheet.map(|_| connect::SHEET_KEY);
+    toast_stack(s, cx, k, sheet, &mut layer);
     // Last on the layer, so the details are the top modal, over the sheet and the toasts.
     details_sheet(s, k, &mut layer);
     rune_kit::root(body, layer)

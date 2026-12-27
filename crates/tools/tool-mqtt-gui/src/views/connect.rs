@@ -31,6 +31,8 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use tracing::warn;
 
+/// The sheet's key, the prefix of its parts' keys.
+pub const SHEET_KEY: &str = "connect";
 pub const HOST_KEY: &str = "host";
 pub const PORT_KEY: &str = "port";
 pub const TLS_KEY: &str = "use-tls";
@@ -177,7 +179,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
     parts::sheet(
         k,
         SheetFrame {
-            key: "connect",
+            key: SHEET_KEY,
             title,
             width: SHEET_WIDTH,
         },

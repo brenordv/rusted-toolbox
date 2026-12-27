@@ -77,7 +77,7 @@ fn still_finishing(k: &Kit, waited: &[Job]) -> El {
     )
 }
 
-pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
+pub fn read(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(waited) = s.waited() {
         return still_finishing(k, waited);
     }
@@ -99,7 +99,7 @@ pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
             None,
         ),
         ConnectionState::Connected { partitions, .. } => {
-            read::content(s, k, dark, partitions.len(), layer)
+            read::content(s, cx, k, dark, partitions.len(), layer)
         }
         ConnectionState::Stopping { .. } => parts::empty_state(
             k,

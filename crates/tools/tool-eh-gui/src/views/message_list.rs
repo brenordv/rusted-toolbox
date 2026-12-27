@@ -13,6 +13,7 @@ use common_gui_capture::views::list::{
     time_column, time_text,
 };
 use common_gui_rune::scroll::ScrollMemory;
+use common_gui_rune::tokens::COLUMN_PREVIEW_MIN;
 use eh_core::models::CapturedMessage;
 use rune_kit::Kit;
 
@@ -35,7 +36,7 @@ static COLUMNS: [Column<CapturedMessage>; 5] = [
         },
     },
     size_column(),
-    preview_column(1.0, 0.0),
+    preview_column(1.0, COLUMN_PREVIEW_MIN),
 ];
 
 /// The Read section's list.

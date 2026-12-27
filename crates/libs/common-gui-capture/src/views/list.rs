@@ -13,7 +13,7 @@ use common_gui_rune::tokens::{
     SPACE_LG,
 };
 use common_utils::string_utils::{format_bytes_to_string, format_thousands};
-use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, row};
 use rune_kit::{Kit, ScrollBar};
 use std::borrow::Cow;
 use std::fmt::Debug;
@@ -27,6 +27,29 @@ pub enum ColumnWidth {
         weight: f32,
         min: f32,
     },
+    /// As `Grow` in a list wide enough for the least width of every column; a narrower list does
+    /// not show the column.
+    GrowOrHide {
+        weight: f32,
+        min: f32,
+    },
+}
+
+impl ColumnWidth {
+    fn least(self) -> f32 {
+        match self {
+            ColumnWidth::Fixed(width) => width,
+            ColumnWidth::Grow { min, .. } | ColumnWidth::GrowOrHide { min, .. } => min,
+        }
+    }
+
+    /// Whether the column shows in a list that is `roomy`: wide enough for every column.
+    fn shows(self, roomy: bool) -> bool {
+        match self {
+            ColumnWidth::Fixed(_) | ColumnWidth::Grow { .. } => true,
+            ColumnWidth::GrowOrHide { .. } => roomy,
+        }
+    }
 }
 
 /// A list icon: a Lucide icon from `common_gui_rune::icons`, or the tool's own.
@@ -90,12 +113,12 @@ pub const fn size_column<R: ListRecord>() -> Column<R> {
     }
 }
 
-/// The Preview column: the start of each body, `weight` of what the fixed columns leave and at
-/// least `min` wide.
+/// The Preview column: the start of each body, `weight` of what the fixed columns leave. A list
+/// too narrow to give it `min` beside the other columns does not show it.
 pub const fn preview_column<R: ListRecord>(weight: f32, min: f32) -> Column<R> {
     Column {
         header: ColumnHeader::Text("Preview"),
-        width: ColumnWidth::Grow { weight, min },
+        width: ColumnWidth::GrowOrHide { weight, min },
         cell: preview_cell::<R>,
     }
 }
@@ -182,26 +205,38 @@ pub trait ListHost<R: ListRecord>: Sized + 'static {
 /// `section`'s list as `spec` describes it, with `footer` after its rows.
 pub fn message_list<S: ListHost<R>, R: ListRecord>(
     s: &S,
-    k: &Kit,
+    cx: &Cx<S>,
     dark: bool,
     section: S::Section,
     spec: &'static ListSpec<R>,
     footer: Option<El>,
 ) -> El {
-    message_list_with_room(s, k, dark, section, spec, footer, 0.0)
+    message_list_with_room(s, cx, dark, section, spec, footer, 0.0)
 }
 
 /// [`message_list`] with `room` points left empty under `footer`, which can then scroll clear of an
 /// overlay that floats over the list's end. A list with no footer leaves no room.
 pub(super) fn message_list_with_room<S: ListHost<R>, R: ListRecord>(
     s: &S,
-    k: &Kit,
+    cx: &Cx<S>,
     dark: bool,
     section: S::Section,
     spec: &'static ListSpec<R>,
     footer: Option<El>,
     room: f32,
 ) -> El {
+    let k = s.kit(dark);
+    let least = 2.0 * SELECTION_INSET
+        + spec
+            .columns
+            .iter()
+            .map(|column| column.width.least())
+            .sum::<f32>();
+    // The view runs again only when the answer changes, not on each point of a resize. A list not
+    // laid out yet counts as wide; its own width answers before the first frame shows.
+    let roomy = cx
+        .layout_with(spec.focus_key, move |[_, _, width, _]| width >= least)
+        .unwrap_or(true);
     let header = row()
         .key("list-header")
         .w_full()
@@ -209,8 +244,7 @@ pub(super) fn message_list_with_room<S: ListHost<R>, R: ListRecord>(
         .center_y()
         .px(SELECTION_INSET)
         .children(
-            spec.columns
-                .iter()
+            shown_columns(spec, roomy)
                 .map(|column| header_cell(k, column))
                 .collect::<Vec<_>>(),
         );
@@ -227,7 +261,7 @@ pub(super) fn message_list_with_room<S: ListHost<R>, R: ListRecord>(
                 Some(row) => Cow::Borrowed(row.key_str.as_str()),
                 None => Cow::Owned(format!("gone-{i}")),
             },
-            move |s: &S, i| list_row(s, dark, section, spec, s.rows(section).row(i)),
+            move |s: &S, i| list_row(s, dark, section, spec, roomy, s.rows(section).row(i)),
         )
         .virtual_rows_version(source.epoch())
         .on_visible_rows(move |s: &mut S, range| s.visible_rows(section, range.end));
@@ -286,17 +320,27 @@ fn new_messages_pill<S: 'static>(k: &Kit, tail: &TailState, scroll_key: &'static
         )
 }
 
-/// `content` in the frame of a cell `width` wide. A growing cell wraps its frame, because the
-/// frame's padding would count as width the cell has before the weights share the rest.
+/// `content` in the frame of a cell `width` wide.
 fn framed(content: El, width: ColumnWidth) -> El {
     match width {
         ColumnWidth::Fixed(width) => parts::list_frame(content, Some(width)),
-        ColumnWidth::Grow { weight, min } => row()
-            .grow(weight)
-            .min_w(min)
-            .center_y()
-            .child(parts::list_frame(content, None)),
+        ColumnWidth::Grow { weight, min } => growing(content, weight, min),
+        // The other columns take the room of a hidden one at once, so a cell that faded out
+        // would draw over them.
+        ColumnWidth::GrowOrHide { weight, min } => {
+            growing(content, weight, min).transition(Transition::none())
+        }
     }
+}
+
+/// A cell that wraps its frame, because the frame's padding would count as width the cell has
+/// before the weights share the rest.
+fn growing(content: El, weight: f32, min: f32) -> El {
+    row()
+        .grow(weight)
+        .min_w(min)
+        .center_y()
+        .child(parts::list_frame(content, None))
 }
 
 /// An icon in the middle of its cell.
@@ -316,11 +360,22 @@ fn header_cell<R>(k: &Kit, column: &Column<R>) -> El {
     }
 }
 
+/// The columns `spec`'s header and rows both show in a list that is `roomy` or not.
+fn shown_columns<R>(
+    spec: &'static ListSpec<R>,
+    roomy: bool,
+) -> impl Iterator<Item = &'static Column<R>> {
+    spec.columns
+        .iter()
+        .filter(move |column| column.width.shows(roomy))
+}
+
 fn list_row<S: ListHost<R>, R: ListRecord>(
     s: &S,
     dark: bool,
     section: S::Section,
     spec: &'static ListSpec<R>,
+    roomy: bool,
     summary: Option<&RowSummary<R>>,
 ) -> El {
     let k = s.kit(dark);
@@ -332,9 +387,7 @@ fn list_row<S: ListHost<R>, R: ListRecord>(
         .selected
         .as_ref()
         .is_some_and(|selected| selected.key_str == summary.key_str);
-    let cells = spec
-        .columns
-        .iter()
+    let cells = shown_columns(spec, roomy)
         .map(|column| {
             framed(
                 cell_content(

@@ -12,7 +12,7 @@ use crate::tokens::{
 };
 use crate::{Surface, floating_tint, motion, selected_secondary_text, selection_fill, surface};
 use rune::{
-    Align, Color, El, Icon, KeyEvent, OverscrollBehavior, ScrollSpec, TextEdit, Transition, Tx,
+    Align, Color, Cx, El, Icon, KeyEvent, OverscrollBehavior, ScrollSpec, TextEdit, Transition, Tx,
     col, el, icon, row, spacer, text,
 };
 use rune_kit::{IconButton, IconButtonVariant, Kit, RollingText, ScrollBar, Switch, popover};
@@ -289,6 +289,12 @@ pub fn sheet<S: 'static>(
     );
 }
 
+/// Where the footer of the open [`sheet`] keyed `key` is: `[x, y, width, height]`, or `None` when
+/// no such sheet is laid out.
+pub fn sheet_footer<S: 'static>(cx: &Cx<S>, key: &str) -> Option<[f32; 4]> {
+    cx.layout_in(&format!("{key}-dialog"), "footer")
+}
+
 /// A sheet footer's status keyed `key`: `line` as a caption as wide as the space the footer's
 /// buttons leave, its lines ending at the buttons after it, wrapped onto at most `lines` lines.
 pub fn footer_status(k: &Kit, key: &str, line: &str, lines: usize) -> El {
@@ -301,15 +307,31 @@ pub fn footer_status(k: &Kit, key: &str, line: &str, lines: usize) -> El {
 }
 
 /// A stat tile: a caption over a metric whose digits roll on change. A number wider than the
-/// tile fades out in the tile's padding. `order` staggers the tiles' entrance, which plays when
-/// the strip first appears.
+/// tile fades out in the tile's padding. A value shown short gives its whole number as the
+/// tile's tooltip and as the number's accessible name. `order` staggers the tiles' entrance,
+/// which plays when the strip first appears.
 pub fn stat_tile(k: &Kit, key: &str, label: &str, value: Metric, order: usize) -> El {
     let color = if value.warning {
         k.c.warning.fg
     } else {
         k.c.text_base
     };
-    col()
+    let mut number = RollingText::new(format!("{key}-value"), value.text)
+        .value(value.number)
+        .font(TYPE_METRIC)
+        .color(color)
+        .spring(motion::CONTROL)
+        .build(k)
+        // The fade lies in padding that the margins take back, so it never dims a number that
+        // fits.
+        .px(TILE_FADE)
+        .ml(-TILE_FADE)
+        .mr(-TILE_FADE)
+        .clip_fade_x(TILE_FADE);
+    if let Some(full) = &value.full {
+        number = number.label(full.clone());
+    }
+    let tile = col()
         .key(key)
         .gap(SPACE_XS)
         .px(SPACE_MD)
@@ -325,27 +347,34 @@ pub fn stat_tile(k: &Kit, key: &str, label: &str, value: Metric, order: usize) -
         )
         .enter_delay(order as f32 * TILE_STAGGER)
         .child(text(label).font(TYPE_CAPTION).color(k.c.text_muted))
-        .child(
-            RollingText::new(format!("{key}-value"), value.text)
-                .value(value.number)
-                .font(TYPE_METRIC)
-                .color(color)
-                .spring(motion::CONTROL)
-                .build(k)
-                // The fade lies in padding that the margins take back, so it never dims a number
-                // that fits.
-                .px(TILE_FADE)
-                .ml(-TILE_FADE)
-                .mr(-TILE_FADE)
-                .clip_fade_x(TILE_FADE),
-        )
+        .child(number);
+    match value.full {
+        Some(full) => tile.help(full),
+        None => tile,
+    }
 }
 
-/// A stat tile's value: its text, the number it rolls by, and whether it warns.
+/// A stat tile's value.
 pub struct Metric {
+    /// What the tile shows.
     pub text: String,
+    /// The whole value in words, when `text` is a short form of it.
+    pub full: Option<String>,
+    /// The number `text` rolls by.
     pub number: f64,
+    /// Whether the tile shows the value in the warning color.
     pub warning: bool,
+}
+
+impl Metric {
+    /// `about` as the tooltip of this value's tile, after the whole value when the tile shows it
+    /// short.
+    pub fn help(&self, about: &str) -> String {
+        match &self.full {
+            Some(full) => format!("{full}. {about}"),
+            None => about.to_owned(),
+        }
+    }
 }
 
 /// A frosted capsule floating over content, for the new-messages pill.

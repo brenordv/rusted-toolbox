@@ -1,7 +1,8 @@
 use super::*;
 use crate::Ds;
 use crate::test_harness::{
-    a11y_node, a11y_nodes, has_key, inside, is_disabled, rect, runtime_at, wheel_past_the_end,
+    a11y_node, a11y_nodes, has_key, inside, is_disabled, label_of, rect, runtime_at,
+    texts_past_the_right_edge, tooltip_of, wheel_past_the_end,
 };
 use crate::tokens::{TILE_MIN_WIDTH, TYPE_CAPTION};
 use rune::{Cx, ElementInfo, Runtime};
@@ -150,6 +151,7 @@ struct Tile {
 fn tile_view(tile: &Tile, _: &mut Cx<Tile>) -> El {
     let value = Metric {
         text: tile.text.to_owned(),
+        full: None,
         number: tile.text.replace(',', "").parse().unwrap(),
         warning: false,
     };
@@ -214,4 +216,36 @@ fn a_number_that_fits_its_stat_tile_is_cut_on_no_side() {
     for character in characters {
         assert_eq!(character.visible, character.rect, "{}", character.path);
     }
+}
+
+/// A stat tile that counts messages, at the smallest width a strip gives it.
+struct Counted {
+    ds: Ds,
+    messages: u64,
+}
+
+fn counted_view(counted: &Counted, _: &mut Cx<Counted>) -> El {
+    let value = crate::metrics::count(counted.messages);
+    let tile = stat_tile(counted.ds.kit(true), TILE_KEY, "Stored", value, 0);
+    row().child(row().w(TILE_MIN_WIDTH).child(tile.grow(1.0)))
+}
+
+#[rstest::rstest]
+#[case::short(395_061_692, Some("395,061,692"), "395,061,692")]
+#[case::whole(999_999, None, "999,999")]
+fn a_tile_fits_its_count_and_gives_the_whole_one_of_a_short_one(
+    #[case] messages: u64,
+    #[case] tooltip: Option<&str>,
+    #[case] name: &str,
+) {
+    let ds = Ds::new();
+    let mut rt = runtime_at(Counted { ds, messages }, counted_view, SIZE);
+
+    let past = texts_past_the_right_edge(&rt, TILE_KEY);
+    let number = label_of(&rt, &format!("{TILE_KEY}-value"));
+    let shown = tooltip_of(&mut rt, TILE_KEY).map(|(text, _)| text);
+
+    assert_eq!(past, Vec::<String>::new());
+    assert_eq!(number.as_deref(), Some(name));
+    assert_eq!(shown.as_deref(), tooltip);
 }

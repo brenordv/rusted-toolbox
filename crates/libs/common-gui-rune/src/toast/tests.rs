@@ -59,3 +59,18 @@ fn the_stack_extent_covers_its_cards(
 ) {
     assert!((stack_extent(heights, expanded) - expected).abs() < 0.01);
 }
+
+/// In a window of 960 x 600 a stack is from x 608 to 928, and its foot is at y 552.
+#[rstest::rstest]
+#[case::footer_left_of_the_stack(300.0, [100.0, 500.0, 500.0, 60.0], TOAST_INSET_BOTTOM)]
+#[case::footer_under_the_foot(300.0, [280.0, 552.0, 400.0, 48.0], TOAST_INSET_BOTTOM)]
+#[case::footer_over_a_short_stack(76.0, [280.0, 400.0, 400.0, 60.0], TOAST_INSET_BOTTOM)]
+#[case::the_same_footer_beside_a_tall_stack(300.0, [280.0, 400.0, 400.0, 60.0], 208.0)]
+#[case::footer_beside_the_foot(76.0, [280.0, 516.0, 400.0, 60.0], 92.0)]
+fn a_stack_rises_over_a_footer_that_it_would_meet(
+    #[case] height: f32,
+    #[case] footer: [f32; 4],
+    #[case] expected: f32,
+) {
+    assert_eq!(inset_over_footer((960.0, 600.0), height, footer), expected);
+}

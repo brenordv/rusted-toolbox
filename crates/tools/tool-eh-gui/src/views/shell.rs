@@ -58,7 +58,7 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
     let toolbar = Toolbar::new().leading(leading).trailing(trailing);
 
     let content = match s.section {
-        Section::Read => sections::read(s, k, dark, layer).key("read"),
+        Section::Read => sections::read(s, cx, k, dark, layer).key("read"),
         Section::Export => export::content(s, cx, k, dark, layer).key("export"),
         Section::Send => send::content(s, k, layer).key("send"),
     };

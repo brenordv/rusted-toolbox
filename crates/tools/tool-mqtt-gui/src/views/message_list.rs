@@ -15,7 +15,7 @@ use common_gui_capture::views::list::{
 };
 use common_gui_rune::icons;
 use common_gui_rune::scroll::ScrollMemory;
-use common_gui_rune::tokens::{COLUMN_ICON, COLUMN_SIZE};
+use common_gui_rune::tokens::{COLUMN_ICON, COLUMN_PREVIEW_MIN, COLUMN_SIZE};
 use common_utils::string_utils::display_line;
 use mqtt_core::models::MqttMessage;
 use rune_kit::Kit;
@@ -58,7 +58,7 @@ static COLUMNS: [Column<MqttMessage>; 6] = [
             cut: Cut::End,
         },
     },
-    preview_column(3.0, 0.0),
+    preview_column(3.0, COLUMN_PREVIEW_MIN),
 ];
 
 /// The Read section's list.

@@ -259,6 +259,33 @@ pub fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> b
     x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
 }
 
+/// Whether the boxes share some area, both `[x, y, width, height]`; two that only touch do not.
+pub fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    (0..2).all(|axis| a[axis] < b[axis] + b[axis + 2] && b[axis] < a[axis] + a[axis + 2])
+}
+
+/// The texts inside the element keyed `key` that end past its right edge.
+///
+/// # Panics
+/// When nothing is keyed `key`, or no text is inside it.
+pub fn texts_past_the_right_edge<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
+    let outer = element(rt, key);
+    let edge = outer.rect[0] + outer.rect[2] + 0.5;
+    let within = format!("{}/", outer.path);
+    let texts: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| element.path.starts_with(&within))
+        .filter_map(|element| Some((element.rect[0] + element.rect[2], element.text?)))
+        .collect();
+    assert!(!texts.is_empty(), "{key} holds no text");
+    texts
+        .into_iter()
+        .filter(|(end, _)| *end > edge)
+        .map(|(_, text)| text)
+        .collect()
+}
+
 /// Whether the box `rect` lies inside a window `size` large.
 pub fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
     inside(rect, [0.0, 0.0, size.0, size.1])

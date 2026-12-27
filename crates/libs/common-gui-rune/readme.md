@@ -117,7 +117,7 @@ rules. `parts` holds these groups for it:
 |---|---|
 | Content | `empty_state`, `empty_state_with_note`, `stat_tile`, `live_numbers` |
 | Toolbar | `pill_face`, `status_dot`, `warning_count`, `small_icon`, `toolbar_reason` |
-| Sheets and popovers | `sheet`, `footer_status`, `popover_body`, `form_popover`, `labeled_switch` |
+| Sheets and popovers | `sheet`, `sheet_footer`, `footer_status`, `popover_body`, `form_popover`, `labeled_switch` |
 | Floating overlays | `floating_pill`, `floating_bar` |
 | Side pane | `form_pane`, `show_focused_editor` |
 | Dense list | `list_row`, and the pieces of a cell: `column_label`, `list_text`, `list_icon`, `list_frame` |
@@ -157,7 +157,8 @@ An app state holds one `Notices` and implements `NoticeHost`. `NoticeHost::notic
 - `mark` and `settle` go around each input of the app. `settle` shows the toasts that waited, and
   returns whether a card arrived or rang.
 - `toast_stack` and `details_sheet` draw the two parts. `details_button` is the "View details"
-  button for text that is cut.
+  button for text that is cut. Give `toast_stack` the key of the open sheet, and the stack stays
+  clear of the footer of that sheet.
 - `fan_out_toasts`, `fold_toasts_on_escape`, `keep_toast_focus`, and `return_toast_focus` keep
   the keyboard focus on a card that takes it.
 
@@ -170,7 +171,8 @@ The `test-harness` feature adds these modules for tests:
   `press_key`, `command`, `type_into`, `element`, `rect`, `bottom`, `has_key`, `has_text`,
   `text_visible`, `focused_key`, `focus_is_inside`, `label_of`, `is_disabled`, `a11y_nodes`,
   `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`,
-  `tooltip_over`, `inside`, `inside_window`, `past_the_window`).
+  `tooltip_over`, `inside`, `inside_window`, `overlap`, `past_the_window`,
+  `texts_past_the_right_edge`).
 - `test_harness::child`: runs a test program again as a child process and ends it after 120 seconds.
   Use it for code that ends its own process or needs the main thread. The program is a `[[test]]`
   target with `harness = false`.

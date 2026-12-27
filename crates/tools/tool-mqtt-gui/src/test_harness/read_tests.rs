@@ -577,11 +577,11 @@ fn only_a_cut_topic_has_a_tooltip_and_it_stops_at_500_characters() {
 // Layout.
 
 #[rstest]
-#[case::smallest(WORKSPACE_MIN, [COLUMN_TIME, 80.0, 40.0, COLUMN_ICON, COLUMN_SIZE, 24.0])]
-#[case::default_size(WORKSPACE_SIZE, [COLUMN_TIME, 145.6, 40.0, COLUMN_ICON, COLUMN_SIZE, 218.4])]
+#[case::smallest(WORKSPACE_MIN, &[COLUMN_TIME, 104.0, 40.0, COLUMN_ICON, COLUMN_SIZE])]
+#[case::default_size(WORKSPACE_SIZE, &[COLUMN_TIME, 145.6, 40.0, COLUMN_ICON, COLUMN_SIZE, 218.4])]
 fn with_the_inspector_open_every_column_keeps_its_width_inside_the_row(
     #[case] size: (f32, f32),
-    #[case] widths: [f32; 6],
+    #[case] widths: &[f32],
 ) {
     let h = inspecting(size);
 

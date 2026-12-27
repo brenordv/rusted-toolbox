@@ -38,6 +38,10 @@
 - The window shows a short form of a long error, and View details shows the full text. A notification
   tells you when work in another section fails. Alt+T moves the focus to the notifications, also
   while the connection sheet is open.
+- The notifications stay clear of the buttons at the bottom of the open sheet. In a small window, the
+  Preview column hides when the list is too narrow for it.
+- A tile shows a count of a million or more in a short form, such as `395.1M`. The tooltip of the tile
+  has the whole number.
 - The window writes its log to `~/.rusted-toolbox/mqtt-gui/logs` at `info` by default.
 - Dev-only demo mode (`--features demo`, binary `mqtt-gui-demo`): the window with a made-up broker
   and a temporary folder. Release builds leave it out.

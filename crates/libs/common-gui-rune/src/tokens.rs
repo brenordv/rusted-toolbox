@@ -112,6 +112,9 @@ pub const COLUMN_SIZE: f32 = 88.0;
 pub const COLUMN_TIME: f32 = 104.0;
 /// A message list's column of one icon, inside the padding each cell has.
 pub const COLUMN_ICON: f32 = ICON_SIZE + 2.0 * SPACE_SM;
+/// The least width of a message list's Preview column, about 14 characters of the mono type. With
+/// fewer, one body looks like the next.
+pub const COLUMN_PREVIEW_MIN: f32 = 120.0;
 /// The most characters the tooltip of a cut value shows.
 pub const TOOLTIP_MAX_CHARS: usize = 500;
 /// A stat tile's narrowest: room for "12,403/s" in the metric type; the strip wraps past it.
@@ -153,8 +156,8 @@ pub const WORKSPACE_SIZE: (f32, f32) = (1280.0, 800.0);
 /// The smallest workspace window: the toolbar's controls fit side by side with the sidebar open.
 pub const WORKSPACE_MIN: (f32, f32) = (960.0, 600.0);
 /// The content area's narrowest beside the side panes: what the smallest window leaves beside a
-/// default sidebar and the narrowest inspector. A message list's fixed columns fit; a column
-/// that takes the rest is a stub at this width.
+/// default sidebar and the narrowest inspector. A message list's columns fit without its Preview,
+/// which needs more room than is left at this width.
 pub const CONTENT_MIN: f32 = WORKSPACE_MIN.0 - SIDEBAR_WIDTH - INSPECTOR_MIN;
 /// The window background beside the content where no pane borders it.
 pub const FRAME_INSET: f32 = 8.0;

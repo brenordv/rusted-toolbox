@@ -124,9 +124,11 @@ Toasts stack at the bottom right: the newest card in front, up to two older ones
 it. Move the pointer over the stack, or press Alt+T (Option+T on macOS, when no field has focus),
 to fan it out; Escape or moving the pointer away folds it. Alt+T puts focus on the front card's
 first button and Tab walks up the deck; Escape leaves focus on the front card. While the
-connection sheet is open, Tab in the sheet does not go to the toasts. While the stack is
-fanned out, info toasts stop counting down. At most three toasts show; a fourth closes the
-oldest. The same toast again rings the front card once instead of adding a card. The stack folds
+connection sheet is open, Tab in the sheet does not go to the toasts. The stack moves up so that it
+does not cover the buttons at the bottom of the sheet. The toasts can still cover the fields and the
+close button of the sheet. To use a covered part, close the toasts or move the pointer away. While
+the stack is fanned out, info toasts stop counting down. At most three toasts show; a fourth closes
+the oldest. The same toast again rings the front card once instead of adding a card. The stack folds
 when one toast is left, even under the pointer. While the details of a toast are open, new
 toasts wait and info toasts stop counting down. The new ones come in when the details close,
 and focus goes back to the toast's View details, or to the front card if the new ones folded or
@@ -138,15 +140,18 @@ While a session captures, the Read section shows:
 
 - **Statistics**, refreshed once a second: received, rate, stored, duplicated, filtered out,
   peak rate, time since the last message, and elapsed time. Press Received for the counts per
-  partition. A "UI dropped" tile appears when the list skipped messages under load; the
-  archive and the counts still include them. "Last message" turns the warning color after 30 seconds
-  without one (a quiet hub). When the engine stops sending updates altogether for three
+  partition. A count of a million or more shows in a short form, such as `395.1M`. Hold the pointer
+  over the tile to see the whole number. A "UI dropped" tile appears when the list skipped messages
+  under load; the archive and the counts still include them. "Last message" turns the warning color
+  after 30 seconds without one (a quiet hub). When the engine stops sending updates altogether for three
   feedback intervals, the connection pill reads "Not receiving updates".
 - **The message list**: the newest 5,000 messages (fewer with very large bodies: the list keeps
   at most 256 MB of bodies). Older ones stay in the archive. New rows land up to four times a
   second. While you are at the bottom the list follows new messages; scroll up and it stays
   put, with a "↓ N new" pill that brings you back. Up, Down, Home, and End move the selection,
-  Escape clears it, and Ctrl+C (Cmd+C on macOS) copies the selected message's body.
+  Escape clears it, and Ctrl+C (Cmd+C on macOS) copies the selected message's body. The Preview
+  column hides when the list is too narrow for it, for example beside the inspector in a small
+  window. The inspector shows the body.
 - **Filter rows** (Ctrl+F / Cmd+F): an ephemeral filter over the list, by text or, with `.*`,
   a regular expression (case-insensitive, at most 1,000 characters). It looks at the whole
   body, including what the preview cuts off, and the message and correlation ids. It changes
