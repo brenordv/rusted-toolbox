@@ -22,7 +22,7 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
 use tokio::time::MissedTickBehavior;
-use tracing::{debug, info_span, trace, warn};
+use tracing::{debug, error, info_span, trace, warn};
 
 /// An app state background work can post inputs to.
 pub trait ShellApp: 'static {
@@ -78,17 +78,32 @@ pub fn blocking_result<T>(
     joined.context(what)?
 }
 
-/// Awaits `close`, the closing of the archive in `folder`, for at most `bound`; returns whether
-/// it finished. A close still running at the bound is logged once and no longer awaited.
-pub async fn closed_within(close: impl Future, bound: Duration, folder: &DataPaths) -> bool {
-    let finished = tokio::time::timeout(bound, close).await.is_ok();
-    if !finished {
-        warn!(
-            folder = %folder.base().display(),
-            "the archive did not close in time; quitting anyway"
-        );
+/// Awaits `close`, the task that closes the archive in `folder`, for at most `bound`; returns
+/// whether it ran to its end. A close still running at the bound is logged once and no longer
+/// awaited, and so is one that died.
+pub async fn closed_within<T>(
+    close: impl Future<Output = Result<T, JoinError>>,
+    bound: Duration,
+    folder: &DataPaths,
+) -> bool {
+    match tokio::time::timeout(bound, close).await {
+        Ok(Ok(_)) => true,
+        Ok(Err(error)) => {
+            error!(
+                folder = %folder.base().display(),
+                error = %error,
+                "closing the archive stopped unexpectedly; quitting anyway"
+            );
+            false
+        }
+        Err(_) => {
+            warn!(
+                folder = %folder.base().display(),
+                "the archive did not close in time; quitting anyway"
+            );
+            false
+        }
     }
-    finished
 }
 
 /// Runs each second with the number of ticks so far, before the tick is posted; `Break` ends

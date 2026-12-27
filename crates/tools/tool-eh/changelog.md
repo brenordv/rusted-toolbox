@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+- `--save-config` keeps the other secrets in the data folder. It removes only a secret that the
+  replaced `config.json` used. If `config.json` cannot be written, the stored secrets stay as they
+  were.
+- Output to a file or a pipe has no colors and no cursor codes. The progress line appears there one
+  time, with the last counts. Notices are plain when stderr is not a terminal.
+- A failed write to a condensed file (`--condense-output`) leaves the file as it was. It could leave
+  a part of a message in a txt or csv file, and a json file that no later export could append to.
+- A `config.json` from a newer version gives the error about its schema version, also when it has
+  unknown fields.
+- The error for an invalid `config.json` hides all of a quoted value that contains an escaped quote.
+- The help of `eh export` no longer names `--save-config`, which `export` does not have.
+- The error for one failed partition says "partition 3 failed", or "Partition 3 failed before the
+  stop" for a run that you stopped.
+- `person.birthday` and `commerce.product-description` in a template give correct values, as in
+  mock.
+
 ## 2.0.0
 - The profile workspace is `~/.rusted-toolbox/eh/profiles` (it was `~/.eh/profiles`), shared
   with eh-gui as before. The first command that uses the workspace (`--profile`,

@@ -355,6 +355,24 @@ fn the_summary_counts_payloads_that_were_not_utf8_and_the_at_end_files() {
     assert_eq!(lines[5], "Message files written at the end: 8, failed: 1");
 }
 
+#[rstest]
+#[case::one(1, "once")]
+#[case::several(3, "3 times")]
+fn the_summary_says_how_often_the_connection_dropped(#[case] drops: u32, #[case] times: &str) {
+    let mut summary = summary(SessionEnd::Stopped, 1);
+    summary.drops = drops;
+
+    let lines = summary_lines(&summary, ADDRESS, &Printed::default(), None);
+
+    assert_eq!(
+        lines[4],
+        format!(
+            "The connection dropped {times}; messages published while it was down are possibly \
+             not in the archive."
+        )
+    );
+}
+
 #[test]
 fn the_topics_line_names_the_five_busiest_topics_with_ties_in_name_order() {
     let stats = stats(&[

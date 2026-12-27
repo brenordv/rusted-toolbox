@@ -3,6 +3,7 @@ use super::*;
 use chrono::TimeDelta;
 use common_capture::pacing::Pacing;
 use common_gui_capture::compose::{BODY_CAP, PacingChoice, TemplateState};
+use common_gui_capture::test_log::LogCapture;
 use eh_core::producer::Routing;
 use rstest::rstest;
 use std::sync::atomic::Ordering;
@@ -216,6 +217,44 @@ fn issues_stay_hidden_until_the_first_press() {
     send.composer.common.count.replace_text("0");
 
     assert!(send.shown_issues().is_empty());
+}
+
+#[rstest]
+#[case::completed(SendEnd::Completed, None, None)]
+#[case::failed(SendEnd::Failed("the hub refused".to_owned()), None, Some("the hub refused"))]
+#[case::close_failed(SendEnd::Cancelled, Some("the link is gone"), Some("the link is gone"))]
+fn the_end_of_a_send_nothing_waits_for_is_logged(
+    #[case] end: SendEnd,
+    #[case] close_error: Option<&str>,
+    #[case] failure: Option<&str>,
+) {
+    let mut send = ready();
+    let logs = LogCapture::start();
+
+    let out = apply(
+        &mut send,
+        SendInput::Finished {
+            run: 7,
+            summary: summary(3, end),
+            close_error: close_error.map(str::to_owned),
+        },
+    );
+
+    assert!(!out.changed && out.ended.is_none());
+    let ended = logs.at("INFO", "a send nothing waits for ended");
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    for field in ["run=7", "sent=3", "batches=3", "end="] {
+        assert!(ended[0].contains(field), "{field} is not in {ended:?}");
+    }
+    assert!(ended[0].contains(close_error.unwrap_or("close_error=None")));
+    let failed = logs.at("WARN", "a send nothing waits for failed");
+    assert_eq!(failed.len(), usize::from(failure.is_some()), "{failed:?}");
+    assert!(
+        failed
+            .iter()
+            .all(|line| line.contains(failure.unwrap_or_default())),
+        "{failed:?}"
+    );
 }
 
 #[rstest]

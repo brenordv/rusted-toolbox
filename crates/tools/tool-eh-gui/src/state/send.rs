@@ -3,7 +3,7 @@
 
 use super::{AppState, Effect, Outcome, Section, SheetPurpose};
 use crate::send::{PressContext, SendInput, ended_toast};
-use tracing::{debug, info};
+use tracing::debug;
 
 impl AppState {
     /// Opens the connection sheet for `purpose` and lists the profiles again, unless what runs
@@ -54,9 +54,8 @@ impl AppState {
             return;
         };
         let closed = self.quit.window_closed();
-        if failed && closed {
-            info!("a send failed with the window closed; reopening it");
-            self.reopen(out);
+        if failed {
+            self.reopen_for_failure("send", out);
         }
         if self.section != Section::Send || closed {
             let (kind, text) = ended_toast(failed, line);

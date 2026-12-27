@@ -6,8 +6,8 @@ use anyhow::{Context, Result, bail};
 use std::io::{BufRead, Write};
 
 /// What a run with no settings file says when it cannot ask.
-pub const FIRST_RUN_REFUSAL: &str = "speak has no speech server set yet. Run `speak` once in a terminal to answer its two \
-     questions, or run `speak --gui` and save the server in Settings.";
+pub const FIRST_RUN_REFUSAL: &str = "speak has no speech server set yet. Run `speak \"Hello\"` once in a terminal to answer its \
+     two questions, or run `speak --gui` and save the server in Settings.";
 
 /// What a run with no settings file does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

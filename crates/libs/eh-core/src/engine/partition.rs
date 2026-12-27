@@ -2,8 +2,8 @@
 //! per-event pipeline.
 
 use crate::engine::start::{
-    FloorCoverage, PartitionSnapshot, StartDecision, checkpoint_floor, choose_start, decide,
-    ensure_resumable, initial_high_water, to_start_position, window_before_checkpoint,
+    FloorCoverage, PartitionSnapshot, StartDecision, WindowTail, checkpoint_floor, choose_start,
+    decide, ensure_resumable, initial_high_water, to_start_position, window_before_checkpoint,
 };
 use crate::engine::{Checkpoint, EngineEvent, MessageSink, PartitionEnd, SkipReason, send_control};
 use crate::models::{CapturedMessage, captured_from, system_time_to_utc};
@@ -92,13 +92,12 @@ async fn report_partition_end<S>(
     end
 }
 
-/// A partition ready to consume: its receiver, the replay-guard seed, the
-/// sequence number a closed window ends at, and how the run stands to its
-/// checkpoint floor.
+/// A partition ready to consume: its receiver, the replay-guard seed, where a
+/// closed window ends, and how the run stands to its checkpoint floor.
 struct ReadyPartition {
     receiver: EventReceiver,
     high_water: Option<i64>,
-    tail: Option<i64>,
+    tail: Option<WindowTail>,
     coverage: FloorCoverage,
 }
 
@@ -119,7 +118,7 @@ async fn capture_partition<S: MessageSink>(
         ready.receiver.stream_events(),
         context,
         ready.high_water,
-        ready.tail,
+        ready.tail.as_ref(),
         ready.coverage,
     )
     .await;
@@ -173,9 +172,14 @@ async fn prepare_partition<S: MessageSink>(
     let floor = checkpoint_floor(checkpoint.as_ref(), &snapshot, context.ignore_checkpoint);
     let coverage = FloorCoverage::at_start(floor, &choice);
 
-    let tail = match decide(&choice, &snapshot, filters.upper_time_bound()) {
+    let upper_bound = filters.upper_time_bound();
+    let tail = match decide(&choice, &snapshot, upper_bound) {
         StartDecision::NothingInWindow => return Ok(None),
-        StartDecision::Consume { tail } => tail,
+        StartDecision::Consume { tail } => tail.map(|sequence_number| WindowTail {
+            sequence_number,
+            upper_bound,
+            snapshot,
+        }),
     };
 
     let options = OpenReceiverOptions {
@@ -229,17 +233,18 @@ fn warn_if_window_before_checkpoint(
 /// stop request, or an error ends it.
 ///
 /// `high_water` is the largest sequence number already processed (seeded
-/// from the checkpoint the receiver resumed after); the SDK re-attaches with
-/// the original start position after a reconnect, so events at or below it
-/// are replays and are skipped before reaching the sink. With `tail` set, the
-/// partition ends after processing the event at or past that sequence number.
+/// from the checkpoint the receiver resumed after). After a reconnect the SDK
+/// resumes after the last event it delivered; an event at or below the mark is
+/// a replay all the same, and is skipped before reaching the sink. With `tail`
+/// set, the partition ends after processing the event that reaches it. New
+/// filters apply from the next event on, to the tail as well.
 /// `coverage` picks the checkpoint each event stores, and the first event
 /// processed decides it when it is still undecided.
 pub(crate) async fn consume_stream<S, St>(
     stream: St,
     context: &mut PartitionContext<S>,
     mut high_water: Option<i64>,
-    tail: Option<i64>,
+    tail: Option<&WindowTail>,
     mut coverage: FloorCoverage,
 ) -> anyhow::Result<PartitionEnd>
 where
@@ -315,7 +320,7 @@ async fn process_event<S: MessageSink>(
     filters: &CaptureFilters,
     event: &ReceivedEventData,
     high_water: &mut Option<i64>,
-    tail: Option<i64>,
+    tail: Option<&WindowTail>,
     coverage: &mut FloorCoverage,
 ) -> anyhow::Result<Step> {
     let partition_id = &context.partition_id;
@@ -364,8 +369,8 @@ async fn process_event<S: MessageSink>(
         "Stored the event and its checkpoint"
     );
 
-    let past_upper_bound = filters
-        .upper_time_bound()
+    let upper_bound = filters.upper_time_bound();
+    let past_upper_bound = upper_bound
         .zip(message.enqueued_time)
         .is_some_and(|(upper, enqueued)| enqueued > upper);
     emit_outcome(context, filters, message, outcome.newly_stored);
@@ -373,7 +378,7 @@ async fn process_event<S: MessageSink>(
     if past_upper_bound {
         return Ok(Step::End(PartitionEnd::UpperBoundPassed));
     }
-    if tail.is_some_and(|tail| sequence_number >= tail) {
+    if tail.is_some_and(|tail| tail.is_reached(sequence_number, upper_bound)) {
         return Ok(Step::End(PartitionEnd::NothingLeftInWindow));
     }
     Ok(Step::Continue)
@@ -547,6 +552,20 @@ mod tests {
         DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap()
     }
 
+    /// The tail of a run without an upper time bound.
+    fn tail_at(sequence_number: i64) -> WindowTail {
+        WindowTail {
+            sequence_number,
+            upper_bound: None,
+            snapshot: PartitionSnapshot {
+                is_empty: false,
+                last_sequence_number: sequence_number,
+                last_enqueued_time: None,
+                taken_at: now(),
+            },
+        }
+    }
+
     fn ok(sequence_number: i64, body: &str) -> SdkResult {
         Ok(event(sequence_number, now(), body))
     }
@@ -588,7 +607,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(2),
+            Some(&tail_at(2)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -618,7 +637,7 @@ mod tests {
             stream::iter(vec![ok(1, "a")]),
             &mut h.context,
             None,
-            Some(1),
+            Some(&tail_at(1)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -644,7 +663,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(2),
+            Some(&tail_at(2)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -674,7 +693,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(1),
+            Some(&tail_at(1)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -702,7 +721,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(3),
+            Some(&tail_at(3)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -726,7 +745,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(2),
+            Some(&tail_at(2)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -747,7 +766,7 @@ mod tests {
             events,
             &mut h.context,
             Some(5),
-            Some(6),
+            Some(&tail_at(6)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -769,7 +788,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(1),
+            Some(&tail_at(1)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -812,8 +831,14 @@ mod tests {
         });
         let mut context = h.context;
         let task = tokio::spawn(async move {
-            let end =
-                consume_stream(events, &mut context, None, Some(2), FloorCoverage::NoFloor).await;
+            let end = consume_stream(
+                events,
+                &mut context,
+                None,
+                Some(&tail_at(2)),
+                FloorCoverage::NoFloor,
+            )
+            .await;
             (end, context)
         });
 
@@ -832,6 +857,69 @@ mod tests {
             skip_reasons(&drain(&mut h.events)),
             vec![SkipReason::Filtered]
         );
+    }
+
+    /// The upper bounds in force as the events 1, 2, and 3 arrive, in minutes
+    /// from now. The run was decided for a window that closed ten minutes ago
+    /// with event 2 as its last one, and every event is 20 minutes old.
+    #[rstest::rstest]
+    #[case::kept([Some(-10), Some(-10), Some(-10)], vec![1, 2])]
+    #[case::removed([Some(-10), None, None], vec![1, 2, 3])]
+    #[case::raised_past_the_snapshot([Some(-10), Some(60), Some(60)], vec![1, 2, 3])]
+    #[case::raised_to_a_past_time([Some(-10), Some(-5), Some(-5)], vec![1, 2])]
+    #[case::lowered([Some(-10), Some(-15), Some(-15)], vec![1, 2])]
+    #[case::removed_and_set_again([None, Some(-10), Some(-10)], vec![1, 2])]
+    #[case::removed_during_setup([None, None, None], vec![1, 2, 3])]
+    #[case::raised_during_setup([Some(60), Some(60), Some(60)], vec![1, 2, 3])]
+    #[tokio::test]
+    async fn a_changed_upper_bound_decides_whether_the_tail_ends_the_partition(
+        #[case] bounds: [Option<i64>; 3],
+        #[case] expected_stored: Vec<i64>,
+    ) {
+        let started = now();
+        let upper_bound = |minutes: i64| started + Duration::minutes(minutes);
+        let bounded = |minutes: Option<i64>| CaptureFilters {
+            time: minutes.map(|minutes| TimeFilter::OlderOrEqual(upper_bound(minutes))),
+            text: None,
+        };
+        let enqueued = upper_bound(-20);
+        let tail = WindowTail {
+            sequence_number: 2,
+            upper_bound: Some(upper_bound(-10)),
+            snapshot: PartitionSnapshot {
+                is_empty: false,
+                last_sequence_number: 2,
+                last_enqueued_time: Some(enqueued),
+                taken_at: started,
+            },
+        };
+        let mut h = harness(FakeSink::default(), bounded(bounds[0]), 16);
+        let filters = h.filters;
+        let events = stream::iter((1..).zip(bounds)).map(|(number, minutes)| {
+            filters.send_replace(bounded(minutes));
+            Ok(event(number, enqueued, "x"))
+        });
+
+        let end = consume_stream(
+            events,
+            &mut h.context,
+            None,
+            Some(&tail),
+            FloorCoverage::NoFloor,
+        )
+        .await;
+
+        assert_eq!(h.sink.stored_sequence_numbers(), expected_stored);
+        match end {
+            Ok(end) => {
+                assert_eq!(end, PartitionEnd::NothingLeftInWindow);
+                assert_eq!(expected_stored.last(), Some(&2));
+            }
+            Err(error) => {
+                assert!(error.to_string().contains("ended without an error"));
+                assert_eq!(expected_stored.last(), Some(&3));
+            }
+        }
     }
 
     #[tokio::test]
@@ -955,7 +1043,7 @@ mod tests {
             stream::iter(vec![ok(1, "a")]),
             &mut h.context,
             None,
-            Some(1),
+            Some(&tail_at(1)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -975,7 +1063,7 @@ mod tests {
             events,
             &mut h.context,
             None,
-            Some(3),
+            Some(&tail_at(3)),
             FloorCoverage::NoFloor,
         )
         .await
@@ -1045,10 +1133,10 @@ mod tests {
         let mut h = harness(FakeSink::default(), CaptureFilters::default(), 16);
         h.context.ignore_checkpoint = true;
         let coverage = FloorCoverage::at_start(floor.map(floor_at), &choice);
-        let tail = sequence_numbers.last().copied();
+        let tail = sequence_numbers.last().copied().map(tail_at);
         let events = stream::iter(sequence_numbers.clone()).map(|number| ok(number, "x"));
 
-        consume_stream(events, &mut h.context, None, tail, coverage)
+        consume_stream(events, &mut h.context, None, tail.as_ref(), coverage)
             .await
             .unwrap();
 
@@ -1067,7 +1155,7 @@ mod tests {
             stream::iter(vec![ok(5000, "x")]),
             &mut h.context,
             None,
-            Some(5000),
+            Some(&tail_at(5000)),
             coverage,
         )
         .await
@@ -1083,7 +1171,7 @@ mod tests {
         let coverage = FloorCoverage::at_start(Some(floor_at(100)), &TIME_BOUND_START);
         let events = stream::iter(vec![ok(101, "a"), ok(102, "b"), ok(101, "a"), ok(103, "c")]);
 
-        consume_stream(events, &mut h.context, None, Some(103), coverage)
+        consume_stream(events, &mut h.context, None, Some(&tail_at(103)), coverage)
             .await
             .unwrap();
 

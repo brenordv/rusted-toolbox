@@ -1,8 +1,8 @@
 use super::builders::state;
-use super::scenes::{first_sheet, toasts};
+use super::scenes::{first_sheet, placeholders_open, searched, toasts, topics_open};
 use super::services::ServiceCall;
 use super::{Harness, shared};
-use crate::state::{Input, SheetPurpose};
+use crate::state::{AppState, Input, SheetPurpose};
 use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PORT_KEY, TLS_KEY, TOPICS_KEY, USERNAME_KEY};
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use rstest::rstest;
@@ -79,6 +79,38 @@ fn escape_closes_the_connection_popover() {
     h.key(Key::Escape);
 
     assert!(open && !h.state().pill_open);
+}
+
+fn options_open(size: (f32, f32)) -> Harness {
+    let mut h = searched(size);
+    h.press("bulk-options");
+    h
+}
+
+#[rstest]
+#[case::topics(topics_open, |s: &AppState| s.read.topics_open)]
+#[case::export_options(options_open, |s: &AppState| s.archive.options_open)]
+#[case::placeholders(
+    placeholders_open,
+    |s: &AppState| s.publish.composer.common.placeholders_open
+)]
+fn escape_closes_the_popover_of_the_section_before_the_pills(
+    #[case] scene: fn((f32, f32)) -> Harness,
+    #[case] open: fn(&AppState) -> bool,
+) {
+    let shown = |h: &Harness| (open(h.state()), h.state().pill_open);
+    let mut h = scene(WORKSPACE_SIZE);
+    h.focus(PILL_KEY);
+    h.key(Key::Text(" ".into()));
+    let both = shown(&h);
+
+    h.key(Key::Escape);
+    let after_one = shown(&h);
+    h.key(Key::Escape);
+
+    assert_eq!(both, (true, true));
+    assert_eq!(after_one, (false, true));
+    assert_eq!(shown(&h), (false, false));
 }
 
 #[test]

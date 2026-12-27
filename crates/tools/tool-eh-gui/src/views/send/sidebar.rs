@@ -18,6 +18,8 @@ use common_gui_rune::tokens::{
 use rune::{El, KeyEvent, ScrollSpec, TextEdit, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, Select, SelectAppearance};
 
+/// The viewport the form scrolls in.
+pub const SCROLL_KEY: &str = "send-sidebar-scroll";
 /// The Edit… (or Set up…) button's key.
 pub const EDIT_TARGET_KEY: &str = "send-edit-target";
 pub const PARTITION_KEY_KEY: &str = "send-partition-key";
@@ -105,8 +107,8 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         ))
         .child(properties(k, &composer.properties, &issues.properties));
     parts::show_focused_editor::<AppState>(PROPERTIES_KEY, &composer.properties, layer);
-    col()
-        .key("send-sidebar-scroll")
+    let viewport = col()
+        .key(SCROLL_KEY)
         .w_full()
         .h_full()
         .min_h(0.0)
@@ -114,8 +116,8 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
             stick_bottom: false,
         })
         .scroll_margin(ISSUE_ROOM)
-        .child(form)
-        .scroll_bar(k)
+        .child(form);
+    s.scroll.send_form.watch(viewport).scroll_bar(k)
 }
 
 /// The destination block: the hub the events go to, its Edit… button, and why it cannot

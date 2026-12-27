@@ -15,6 +15,10 @@ pub const MAX_SOURCE_KEY_BYTES: usize = 256;
 /// Ends a source key that was cut at [`MAX_SOURCE_KEY_BYTES`].
 const CUT_MARKER: &str = "...";
 
+/// Shortest window whose rate can be the peak. A few events in a window of milliseconds give a
+/// rate that no second of the run had.
+const PEAK_WINDOW: Duration = Duration::from_millis(500);
+
 /// A point-in-time copy of the capture counters and rates.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct StatsSnapshot {
@@ -43,7 +47,7 @@ pub struct StatsSnapshot {
     pub current_rate: f64,
     /// Events received per second since the run started.
     pub average_rate: f64,
-    /// Highest `current_rate` seen this run.
+    /// Highest rate over at least 500 ms seen this run, or `average_rate` when that is higher.
     pub peak_rate: f64,
     pub last_message_at: Option<DateTime<Utc>>,
     pub started_at: DateTime<Utc>,
@@ -83,16 +87,33 @@ struct TrackerState {
     per_source: BTreeMap<String, SourceStats>,
     untracked_source_events: u64,
     last_message_at: Option<DateTime<Utc>>,
-    window: RateWindow,
+    /// Starts at the previous snapshot and gives the current rate.
+    current: RateWindow,
+    /// Starts at the first snapshot [`PEAK_WINDOW`] or more after its last start, so it can cover
+    /// several snapshots.
+    peak: RateWindow,
+    /// Highest rate over a full peak window; 0 before the first one.
+    peak_rate: f64,
 }
 
-/// The received count and time of the previous snapshot, from which the
-/// current rate is computed.
-#[derive(Debug, Default)]
+/// The time and the received count from which a rate is computed.
+#[derive(Clone, Copy, Debug, Default)]
 struct RateWindow {
+    /// `None`: the start of the run.
     since: Option<Instant>,
     received_at_start: u64,
-    peak_rate: f64,
+}
+
+impl RateWindow {
+    /// The length of the window at `now`, and the events per second in it, for a run that
+    /// started at `run_start` and has received `received` events.
+    fn measure(&self, run_start: Instant, now: Instant, received: u64) -> (Duration, f64) {
+        let length = now.saturating_duration_since(self.since.unwrap_or(run_start));
+        (
+            length,
+            per_second(received - self.received_at_start, length),
+        )
+    }
 }
 
 impl StatsTracker {
@@ -187,12 +208,19 @@ impl StatsTracker {
         let elapsed = now.saturating_duration_since(self.started);
         let mut state = self.lock();
 
-        let window_start = state.window.since.unwrap_or(self.started);
-        let window_received = state.received - state.window.received_at_start;
-        let current_rate = per_second(window_received, now.saturating_duration_since(window_start));
-        state.window.peak_rate = state.window.peak_rate.max(current_rate);
-        state.window.since = Some(now);
-        state.window.received_at_start = state.received;
+        let received = state.received;
+        let next_window = RateWindow {
+            since: Some(now),
+            received_at_start: received,
+        };
+        let average_rate = per_second(received, elapsed);
+        let (_, current_rate) = state.current.measure(self.started, now, received);
+        let (peak_length, rate) = state.peak.measure(self.started, now, received);
+        if peak_length >= PEAK_WINDOW {
+            state.peak_rate = state.peak_rate.max(rate);
+            state.peak = next_window;
+        }
+        state.current = next_window;
 
         StatsSnapshot {
             received: state.received,
@@ -204,8 +232,8 @@ impl StatsTracker {
             per_source: state.per_source.clone(),
             untracked_source_events: state.untracked_source_events,
             current_rate,
-            average_rate: per_second(state.received, elapsed),
-            peak_rate: state.window.peak_rate,
+            average_rate,
+            peak_rate: state.peak_rate.max(average_rate),
             last_message_at: state.last_message_at,
             started_at: self.started_at,
             elapsed,
@@ -302,6 +330,63 @@ mod tests {
         assert_eq!(second.current_rate, 0.0);
         assert_eq!(second.peak_rate, 5.0);
         assert_eq!(second.average_rate, 2.5);
+    }
+
+    #[rstest]
+    #[case::a_burst_in_a_short_last_window(100, 1000, 5, 2, 104.8)]
+    #[case::a_run_that_starts_late_and_ends_early(0, 1000, 700, 300, 538.5)]
+    #[case::a_short_last_window_below_the_peak(100, 1000, 1, 300, 100.0)]
+    #[case::a_last_window_just_under_the_limit(100, 1000, 400, 499, 333.6)]
+    #[case::a_last_window_at_the_limit(100, 1000, 400, 500, 800.0)]
+    #[case::a_run_shorter_than_one_window(30, 100, 0, 100, 150.0)]
+    fn the_peak_rate_comes_from_full_windows_or_the_average(
+        #[case] first: u32,
+        #[case] first_ms: u64,
+        #[case] last: u32,
+        #[case] last_ms: u64,
+        #[case] expected: f64,
+    ) {
+        let tracker = StatsTracker::new(Utc::now());
+        let first_end = tracker.started + Duration::from_millis(first_ms);
+
+        (0..first).for_each(|_| receive(&tracker, "0"));
+        tracker.snapshot_at(first_end);
+        (0..last).for_each(|_| receive(&tracker, "0"));
+        let snapshot = tracker.snapshot_at(first_end + Duration::from_millis(last_ms));
+
+        assert!(
+            (snapshot.peak_rate - expected).abs() < 0.05,
+            "{} is not {expected}",
+            snapshot.peak_rate
+        );
+    }
+
+    #[rstest]
+    #[case::each_100_ms(100, 200.0)]
+    #[case::each_300_ms(300, 100.0)]
+    #[case::each_second(1000, 100.0)]
+    fn the_peak_does_not_need_snapshots_half_a_second_apart(
+        #[case] interval_ms: u64,
+        #[case] expected: f64,
+    ) {
+        let tracker = StatsTracker::new(Utc::now());
+        // 100 events in the half second after the first second of a run of 6 seconds.
+        let arrivals = || (0..100).map(|event| 1000 + event * 5);
+        let mut snapshot = StatsSnapshot::default();
+
+        for round in 1..=6000 / interval_ms {
+            let now_ms = round * interval_ms;
+            arrivals()
+                .filter(|at| (now_ms - interval_ms..now_ms).contains(at))
+                .for_each(|_| receive(&tracker, "0"));
+            snapshot = tracker.snapshot_at(tracker.started + Duration::from_millis(now_ms));
+        }
+
+        assert!(
+            (snapshot.peak_rate - expected).abs() < 0.05,
+            "{} is not {expected}",
+            snapshot.peak_rate
+        );
     }
 
     #[test]

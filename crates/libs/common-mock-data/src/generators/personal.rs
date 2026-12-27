@@ -1,6 +1,6 @@
 use crate::models::MockOptions;
-use anyhow::Result;
-use chrono::{Datelike, Local, NaiveDate};
+use anyhow::{Context, Result};
+use chrono::{Datelike, Local, Months, NaiveDate, TimeDelta};
 use fake::Fake;
 use rand::RngExt;
 
@@ -78,47 +78,40 @@ pub fn generate_address(options: &MockOptions) -> Result<String> {
     ))
 }
 
-/// Generate a birthday
+/// Generate the birthday of a person who is `options.age` years old today
+/// (by default a random age from 18 to 79).
 pub fn generate_birthday(options: &MockOptions) -> Result<String> {
     let today = Local::now().date_naive();
-
     let age = options
         .age
         .unwrap_or_else(|| rand::rng().random_range(18..80));
 
-    // Calculate birth year
-    let birth_year = today.year() - age as i32;
-
-    // Generate random month and day
-    let month = rand::rng().random_range(1..=12);
-    let day = match month {
-        2 => {
-            // Handle February and leap years
-            let is_leap = (birth_year % 4 == 0 && birth_year % 100 != 0) || (birth_year % 400 == 0);
-            if is_leap {
-                rand::rng().random_range(1..=29)
-            } else {
-                rand::rng().random_range(1..=28)
-            }
-        }
-        4 | 6 | 9 | 11 => rand::rng().random_range(1..=30),
-        _ => rand::rng().random_range(1..=31),
-    };
-
-    let birthday = NaiveDate::from_ymd_opt(birth_year, month, day)
-        .or_else(|| NaiveDate::from_ymd_opt(birth_year, 1, 1))
-        .ok_or_else(|| {
-            anyhow::anyhow!("birth year {birth_year} is outside the representable date range")
-        })?;
+    let (first, last) = birthday_window(today, age).with_context(|| {
+        format!(
+            "birth year {} is outside the representable date range",
+            i64::from(today.year()) - i64::from(age)
+        )
+    })?;
+    let days_before_last = rand::rng().random_range(0..=(last - first).num_days());
+    let birthday = last - TimeDelta::days(days_before_last);
 
     Ok(birthday.format("%Y-%m-%d").to_string())
+}
+
+/// The first and the last birthday of the people who are `age` years old on
+/// `today`, or `None` when one of them is not a representable date. In a year
+/// without a February 29, the 28th stands for it.
+fn birthday_window(today: NaiveDate, age: u32) -> Option<(NaiveDate, NaiveDate)> {
+    let years_ago = |years: u32| today.checked_sub_months(Months::new(years.checked_mul(12)?));
+    let first = years_ago(age.checked_add(1)?)?.succ_opt()?;
+
+    Some((first, years_ago(age)?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{DataType, Locale};
-    use chrono::Datelike;
     use rstest::rstest;
 
     fn options() -> MockOptions {
@@ -152,15 +145,68 @@ mod tests {
         assert!(known.contains(&domain));
     }
 
-    #[test]
-    fn generate_birthday_matches_requested_age() {
+    #[rstest]
+    #[case::adult(30)]
+    #[case::newborn(0)]
+    fn generate_birthday_matches_requested_age(#[case] age: u32) {
         let mut opts = options();
-        opts.age = Some(30);
-        let year_before = Local::now().year();
-        let birthday = generate_birthday(&opts).unwrap();
-        let year_after = Local::now().year();
-        let parsed = NaiveDate::parse_from_str(&birthday, "%Y-%m-%d").unwrap();
-        assert!(parsed.year() == year_before - 30 || parsed.year() == year_after - 30);
+        opts.age = Some(age);
+
+        for _ in 0..1000 {
+            let before = Local::now().date_naive();
+            let birthday = generate_birthday(&opts).unwrap();
+            let after = Local::now().date_naive();
+
+            let parsed = NaiveDate::parse_from_str(&birthday, "%Y-%m-%d").unwrap();
+            assert!(
+                [before, after]
+                    .iter()
+                    .any(|today| today.years_since(parsed) == Some(age)),
+                "{birthday} is not {age} years before {after}"
+            );
+        }
+    }
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    #[rstest]
+    #[case::an_ordinary_day("2026-12-26", 30, "1995-12-27", "1996-12-26")]
+    #[case::age_zero("2026-12-26", 0, "2025-12-27", "2026-12-26")]
+    #[case::new_year("2026-01-01", 5, "2020-01-02", "2021-01-01")]
+    #[case::a_leap_day("2024-02-29", 1, "2022-03-01", "2023-02-28")]
+    #[case::a_leap_day_to_a_leap_day("2024-02-29", 4, "2019-03-01", "2020-02-29")]
+    #[case::the_day_before_a_leap_birthday("2025-02-28", 0, "2024-02-29", "2025-02-28")]
+    fn the_birthday_window_holds_exactly_the_people_of_that_age(
+        #[case] today: &str,
+        #[case] age: u32,
+        #[case] first: &str,
+        #[case] last: &str,
+    ) {
+        let today = date(today);
+
+        let window = birthday_window(today, age).unwrap();
+
+        assert_eq!(window, (date(first), date(last)));
+        let age_of = |birthday: NaiveDate| today.years_since(birthday);
+        assert_eq!(age_of(window.0), Some(age));
+        assert_eq!(age_of(window.1), Some(age));
+        assert_eq!(age_of(window.0.pred_opt().unwrap()), Some(age + 1));
+        assert_ne!(age_of(window.1.succ_opt().unwrap()), Some(age));
+    }
+
+    #[rstest]
+    #[case::before_the_first_date(300_000)]
+    #[case::more_months_than_fit(u32::MAX)]
+    fn a_birth_year_without_a_date_is_an_error(#[case] age: u32) {
+        let mut opts = options();
+        opts.age = Some(age);
+
+        let error = generate_birthday(&opts).unwrap_err().to_string();
+
+        assert!(error.starts_with("birth year -"), "{error}");
+        assert!(error.ends_with("is outside the representable date range"));
     }
 
     #[test]

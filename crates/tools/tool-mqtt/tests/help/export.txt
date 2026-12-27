@@ -5,9 +5,7 @@ Usage: mqtt export [OPTIONS]
 Options:
   -b, --base-data-folder <PATH>  Data folder holding the archive and the secrets file [default:
                                  .mqtt-data]
-      --profile <NAME>           Use the saved profile NAME (its config.json and data folder); with
-                                 --save-config, save this run's settings to it, creating it if
-                                 needed
+      --profile <NAME>           Use the saved profile NAME (its config.json and data folder)
   -f, --export-format <FORMAT>   File format [default: txt] [possible values: txt, csv, json]
       --export-folder <PATH>     Folder for exported files, relative to the data folder unless
                                  absolute [default: exports]

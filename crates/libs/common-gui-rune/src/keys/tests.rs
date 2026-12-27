@@ -13,6 +13,7 @@ struct Seen {
     mod_enter: usize,
     mod_two: usize,
     not_a_chord: usize,
+    submits: usize,
     areas: Vec<usize>,
     edit: TextEdit,
     ds: Ds,
@@ -47,6 +48,9 @@ fn count(seen: &mut Seen, key: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if is_chord("no such chord", key, tx) {
         seen.not_a_chord += 1;
+    }
+    if is_submit(key, tx) {
+        seen.submits += 1;
     }
     if let Some(area) = area_chord(3, key, tx) {
         seen.areas.push(area);
@@ -112,6 +116,26 @@ fn a_held_area_chord_picks_nothing() {
     settle(&mut rt);
 
     assert_eq!(rt.state.areas, vec![1]);
+}
+
+#[rstest]
+#[case::plain_return(Key::Enter, Mods::default(), 1)]
+#[case::shift_return(Key::Enter, Mods { shift: true, ..Mods::default() }, 0)]
+#[case::mod_return(Key::Enter, command_mods(), 0)]
+#[case::another_key(Key::Tab, Mods::default(), 0)]
+fn only_a_fresh_return_with_no_modifier_submits(
+    #[case] key: Key,
+    #[case] mods: Mods,
+    #[case] submits: usize,
+) {
+    let mut rt = runtime();
+    let key = KeyEvent { key, mods };
+
+    rt.key(key.clone());
+    rt.repeat_key(key);
+    settle(&mut rt);
+
+    assert_eq!(rt.state.submits, submits);
 }
 
 #[test]

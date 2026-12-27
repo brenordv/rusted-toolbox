@@ -3,7 +3,7 @@
 What a capture tool keeps on disk: the data folder, the archive of captured records with its
 search and export, the disk-write modes, the secrets store, `config.json`, and the workspace
 of profiles. The archive is a
-[redb](https://github.com/cberner/redb) 5.0.0 database. The eh tool uses this lib: `eh`,
+[redb](https://github.com/cberner/redb) 5.0.1 database. The eh tool uses this lib: `eh`,
 `eh-gui`, and `eh-persistence`.
 
 | Module | Holds |
@@ -15,9 +15,9 @@ of profiles. The archive is a
 | `search` | `SearchQuery`, `SearchCursor`, `SearchPage`, and `RecordPredicate` |
 | `export` | the export types, `ExportLayout`, `write_record_file`, and `DiskWriter` |
 | `secret_store` | `SecretsStore` and `open_secrets` |
-| `config_file` | `ToolConfigFile`, `read_config`, `prepare_save`, `StoredSecret`, and the storage settings |
+| `config_file` | `ToolConfigFile`, `read_config`, `prepare_save`, `PreparedSave`, `SecretsInUse`, `StoredSecret`, and the storage settings |
 | `workspace` | `WorkspaceSpec`, `Workspace`, the profile types, and `ConfigHome` |
-| `test_support` | archives that fail on demand, `raw` table access, and `secret_names` (feature `test-support`) |
+| `test_support` | archives and a secrets file that fail on demand, `raw` table access, and `secret_names` (feature `test-support`) |
 
 ## Names
 
@@ -66,7 +66,7 @@ name to a value. `SecretsStore::open` takes the `ToolNames`, so each tool has it
   a second call waits until the first one closes the file. It blocks the thread.
 - `remove` deletes a value, but it does not scrub the freed bytes from the file.
 - `retain` deletes each value whose name is not in the given set. It changes only the file of
-  this tool.
+  this tool. Do not use it in a save: more than one `config.json` can use the file.
 
 ## config.json
 
@@ -83,17 +83,35 @@ the marker in `"tool"` and the version in `"schema_version"`.
 | `Loaded` | the file holds the marker, the version, and a valid config |
 
 A file with the marker and a different schema version is an error that names the two
-versions. A file with the marker that is not a valid config is an error. That error never
-shows a quoted value or an unknown name from the file: the lib replaces each one with
-`<redacted>`. A number or a boolean of the wrong type stays in the error.
+versions, also when the file has fields that this version does not know. A file with the
+marker that is not a valid config is an error. That error never shows a quoted value or an
+unknown name from the file: the lib replaces each one with `<redacted>`. A number or a boolean
+of the wrong type stays in the error.
 
-A save has four steps. The tool does its own work between the two calls for the file.
+A save has three steps. The tool does its own work between the two calls for the file.
 
 1. Call `prepare_save`. It refuses a config without the marker and the version of the tool.
    It also refuses to replace the `config.json` of a different tool.
-2. Do the checks of the tool, and write its secrets.
-3. Call `PreparedSave::write`. It writes the file through a temporary file and a rename.
-4. Call `SecretsStore::retain` with the names that the config uses.
+2. Do the checks of the tool.
+3. Call `PreparedSave::write_with_secret` with the secrets file, the new secret if there is
+   one, and a function. The function returns the `SecretsInUse` of a config: its data folder
+   and the names of its secrets. A tool without secrets calls `PreparedSave::write`.
+
+`write_with_secret` stores the new secret, and then writes the file through a temporary file
+and a rename. More than one `config.json` can keep secrets in one data folder, so a save
+removes few secrets:
+
+| Condition | Result |
+|---|---|
+| The folder had no `config.json` | the save removes nothing |
+| The old config has the same data folder | the save removes the secrets that only the old config used |
+| The old config has a different data folder | the save removes nothing |
+| The old config is not valid, or has a different version | the save removes nothing, and logs a warning |
+| The write of the file fails | the earlier value of the new secret goes back, or the new secret is removed |
+| The removal of an old secret fails | the save is complete, and the lib logs a warning |
+
+If the earlier value cannot go back, the error says that the new secret can still be in the
+secrets file. No error and no warning shows the name or the value of a secret.
 
 `StoredSecret` is the mark in a config for a value that the secrets store holds. Its only
 JSON form is `"local-db"`, so a config never holds the secret.
@@ -235,13 +253,21 @@ Without metadata, txt is the body, csv is the one column `message_content`, and 
 object that has only `message_content`. `details_frame` builds the frame of a details block,
 and `one_line` writes line breaks as escapes.
 
-A condensed json file is always a complete array. The lib does not append to a csv file that
-has a different header. The export counts a file that fails, and continues. A cancelled
-export leaves each written file complete.
+A condensed json file is always a complete array. When a write to a condensed txt, csv, or json
+file fails, for example on a full disk, the lib puts the earlier end of the file back. When the
+first write to a condensed file fails, no file stays. The lib does not append to a csv file that
+has a different header. The export counts a file that fails, and continues. A cancelled export
+leaves each written file complete.
 
-The export log is for the archive, not for one destination. When the export skips records
-that the log holds, an export to csv and then to json exports nothing the second time. The
-export writes an individual file again if you deleted it. A crash between the files of a page
+The export log is for the archive, not for one destination. An export that skips exported
+records uses it as follows:
+
+- With one file for each record, the export skips a record that the log holds and whose file
+  exists. An export to a different format or folder writes the record again.
+- With condensed files, the export skips each record that the log holds. An export to csv and
+  then to json exports nothing the second time.
+
+A crash between the files of a page
 and the log entry can export a maximum of 512 records two times.
 
 `export_one` writes one record to a file that the caller names. It does not change the export
@@ -271,6 +297,8 @@ The `test-support` feature is for tests only. It makes `test_support` public:
 
 - `failing_archive` gives an in-memory archive whose writes fail after a flag is set.
 - `archive_with_dead_writer` gives an archive whose writer thread stops on its first batch.
+- `failing_secrets` gives an in-memory secrets file whose writes fail after a flag is set, or
+  after a commit that holds a given value.
 - `raw` gives the table definitions, the database, and `write_in_one_batch`, which applies a
   list of writes in one transaction.
 

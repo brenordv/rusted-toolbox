@@ -106,9 +106,9 @@ fn a_reopen_for_the_apps_own_reason_waits_for_no_job() {
     let mut quit = QuitWatch::<Job>::default();
     quit.close(at());
 
-    quit.reopened();
+    let opens = quit.reopened();
 
-    assert!(!quit.window_closed());
+    assert!(opens && !quit.window_closed());
     assert_eq!(quit.waited(), None);
     assert!(!quit.quit_due(&[]));
 }
@@ -151,6 +151,22 @@ fn an_accepted_force_quit_leaves_nothing_for_the_quit_rule() {
 
     assert!(accepted);
     assert!(!quit.quit_due(&[]), "the app would quit twice");
+}
+
+#[test]
+fn once_the_quit_was_asked_for_no_window_opens() {
+    let mut quit = reopened();
+    quit.force_quit(&BOTH);
+    let again = at() + TimeDelta::seconds(60);
+    quit.close(again);
+
+    let for_a_failure = quit.reopened();
+    let overdue = quit.reopen_when_overdue(again + JUST_PAST, BOTH.to_vec());
+
+    assert!(!for_a_failure);
+    assert_eq!(overdue, QuitReopen::NotDue);
+    assert!(quit.window_closed());
+    assert_eq!(quit.waited(), None);
 }
 
 #[test]

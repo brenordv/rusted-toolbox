@@ -5,14 +5,16 @@
 //! a session's life once for every front end, and the thread that hit a failure logs it. Lines
 //! for what the user pressed stay here.
 
-use super::{AppState, Effect, LogKind, Motion, Outcome, Section, SheetPurpose};
+use super::{
+    AppState, Effect, LogKind, Motion, Outcome, SaveStatus, SaveTo, Section, SheetPurpose,
+};
 use crate::services::ConnectRequest;
 use chrono::{DateTime, Utc};
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::bridge;
 use common_gui_capture::session_log::SESSION_LOG_CAP;
-use common_utils::string_utils::display_line;
-use mqtt_core::config::{MqttConfig, TargetConfig, TlsConfig};
+use common_utils::string_utils::{SecretString, display_line};
+use mqtt_core::config::{MqttConfig, SensitiveValues, TargetConfig, TlsConfig};
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SessionSummary};
 use std::sync::Arc;
@@ -66,9 +68,19 @@ pub(super) struct LoggedAnswer {
 const UNSTABLE: &str = "The broker keeps closing the connection right after it opens. It may be \
      refusing a topic filter; check the Subscribed lines.";
 
-/// Where the connection is. No state is final: the app can always connect again. `target` is the
-/// config the session was asked for, so nothing that describes the session's broker reads the
-/// form, which the user may have changed since.
+/// What a session was asked for. `Debug` does not show the password.
+#[derive(Clone, Debug)]
+pub struct SessionTarget {
+    config: Arc<MqttConfig>,
+    /// The password the session signs in with, kept only when a save that ran at Connect stores
+    /// another one for the same broker and user name: a publish that read the stored one would
+    /// not use the session's.
+    kept_password: Option<SecretString>,
+}
+
+/// Where the connection is. No state is final: the app can always connect again. `target` is what
+/// the session was asked for, so nothing that describes the session's broker reads the form,
+/// which the user may have changed since.
 #[derive(Debug, Default)]
 pub enum ConnectionState {
     #[default]
@@ -79,7 +91,7 @@ pub enum ConnectionState {
         attempt: u64,
         session: Option<EngineSession>,
         retry_error: Option<String>,
-        target: Arc<MqttConfig>,
+        target: SessionTarget,
     },
     /// The broker accepted the session. `reconnecting` holds the error of the latest loss while
     /// the session retries, and `None` while the connection stands.
@@ -87,12 +99,12 @@ pub enum ConnectionState {
         session: EngineSession,
         subscription: Subscription,
         reconnecting: Option<String>,
-        target: Arc<MqttConfig>,
+        target: SessionTarget,
     },
     /// A stop was sent; the session ends once its at-end pass finishes.
     Stopping {
         session: EngineSession,
-        target: Arc<MqttConfig>,
+        target: SessionTarget,
     },
     Failed(Failure),
 }
@@ -107,14 +119,23 @@ impl ConnectionState {
         }
     }
 
-    /// The config of the session that prepares, runs, or finishes.
-    pub fn target(&self) -> Option<&Arc<MqttConfig>> {
+    fn session_target(&self) -> Option<&SessionTarget> {
         match self {
             Self::Connecting { target, .. }
             | Self::Connected { target, .. }
             | Self::Stopping { target, .. } => Some(target),
             Self::Disconnected | Self::Failed(_) => None,
         }
+    }
+
+    /// The config of the session that prepares, runs, or finishes.
+    pub fn target(&self) -> Option<&Arc<MqttConfig>> {
+        self.session_target().map(|target| &target.config)
+    }
+
+    /// The password the session signed in with, while the stored one is another.
+    pub(super) fn kept_password(&self) -> Option<&SecretString> {
+        self.session_target()?.kept_password.as_ref()
     }
 
     /// Whether a session is preparing, running, or finishing.
@@ -237,6 +258,7 @@ impl AppState {
         let attempt = self.next_attempt;
         self.next_attempt += 1;
         let (config, given) = self.config_with_rules();
+        let kept_password = self.password_beside_a_save(&config.target, &given);
         let config = Arc::new(config);
         info!(attempt, "connecting");
         self.session_log.clear();
@@ -246,7 +268,10 @@ impl AppState {
             attempt,
             session: None,
             retry_error: None,
-            target: Arc::clone(&config),
+            target: SessionTarget {
+                config: Arc::clone(&config),
+                kept_password,
+            },
         };
         self.close_sheet();
         out.effects.push(Effect::PrepareSession {
@@ -257,6 +282,25 @@ impl AppState {
                 paths: self.data_paths(),
             },
         });
+    }
+
+    /// The typed password of a connect to `target` while a running save stores another one for the
+    /// same broker and user name.
+    fn password_beside_a_save(
+        &self,
+        target: &TargetConfig,
+        given: &SensitiveValues,
+    ) -> Option<SecretString> {
+        let (password, _) = given.password.as_ref()?;
+        match &self.save_status {
+            SaveStatus::Saving(SaveTo::Home(save)) => {
+                save.replaces(target, password).then(|| password.clone())
+            }
+            SaveStatus::Saving(SaveTo::NewProfile { .. })
+            | SaveStatus::Idle
+            | SaveStatus::Saved
+            | SaveStatus::Failed(_) => None,
+        }
     }
 
     pub(super) fn disconnect_pressed(&mut self, out: &mut Outcome) {
@@ -352,7 +396,7 @@ impl AppState {
                 session: None,
                 target,
                 ..
-            } if *current == attempt => Some(Arc::clone(target)),
+            } if *current == attempt => Some(target.clone()),
             ConnectionState::Connecting { .. }
             | ConnectionState::Disconnected
             | ConnectionState::Connected { .. }
@@ -419,7 +463,7 @@ impl AppState {
                 target,
                 ..
             } => {
-                let line = format!("Connected to {}", broker_address(&target.target));
+                let line = format!("Connected to {}", broker_address(&target.config.target));
                 self.log_progress(line, out);
                 self.connection = connected(session, target);
                 out.motion = Motion::Animated;
@@ -435,7 +479,7 @@ impl AppState {
                 self.connection = connected(session, target);
             }
             ConnectionState::Stopping { session, target } => {
-                let line = format!("Connected to {}", broker_address(&target.target));
+                let line = format!("Connected to {}", broker_address(&target.config.target));
                 self.log_progress(line, out);
                 self.connection = ConnectionState::Stopping { session, target };
             }
@@ -510,7 +554,7 @@ impl AppState {
                 target,
                 ..
             } => {
-                let text = could_not_connect(&target.target, &error);
+                let text = could_not_connect(&target.config.target, &error);
                 let repeated = retry_error.as_ref() == Some(&error);
                 *retry_error = Some(error);
                 (!repeated).then(|| (LogKind::Error, format!("{text}; retrying in {secs}s")))
@@ -565,9 +609,7 @@ impl AppState {
         self.log_line(LogKind::Error, text.clone(), out);
         self.failure_toast(Section::Read, text.clone());
         self.connection = ConnectionState::Failed(Failure { stage, text });
-        if self.window_is_closed() {
-            self.reopen(out);
-        }
+        self.reopen_for_failure("session", out);
     }
 
     /// Logs a loss or a failure, which the pill counts until its popover shows it.
@@ -601,11 +643,11 @@ impl AppState {
 }
 
 /// `session`, just accepted by the broker, which has not answered its topic filters yet.
-fn connected(session: EngineSession, target: Arc<MqttConfig>) -> ConnectionState {
+fn connected(session: EngineSession, target: SessionTarget) -> ConnectionState {
     ConnectionState::Connected {
         session,
         subscription: Subscription::Pending {
-            requested: target.read.topics.len(),
+            requested: target.config.read.topics.len(),
         },
         reconnecting: None,
         target,

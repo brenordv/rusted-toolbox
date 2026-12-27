@@ -98,7 +98,7 @@ pub struct ArchiveOutcome<R: ListRecord, Sec> {
     pub effects: Vec<ArchiveEffect<R, Sec>>,
     pub changed: bool,
     pub toasts: Vec<(ToastKind, String)>,
-    /// A bulk export ended in a failure the user must see.
+    /// An export, of every match or of one message, ended in a failure the user must see.
     pub run_failed: bool,
     /// The ended bulk export's failure text, when it failed.
     pub bulk_failure: Option<String>,
@@ -576,7 +576,7 @@ impl<R: ListRecord> ArchiveState<R> {
                 .collect(),
             changed: out.changed,
             toasts: out.toasts,
-            run_failed: false,
+            run_failed: out.export_failed,
             bulk_failure: None,
         }
     }

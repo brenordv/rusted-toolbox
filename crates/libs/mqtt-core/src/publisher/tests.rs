@@ -23,6 +23,9 @@ const PUBACK: Step = Step::Event(LinkEvent::PubAck);
 const PUBCOMP: Step = Step::Event(LinkEvent::PubComp);
 const DISCONNECTED: Step = Step::Event(LinkEvent::DisconnectWritten);
 
+const STALL_LINE: &str = "No confirmation from the broker for 30 s; still waiting";
+const FAILED_LINE: &str = "Publish run failed";
+
 fn wait_ms(millis: u64) -> Step {
     Step::Wait(Duration::from_millis(millis))
 }
@@ -258,16 +261,13 @@ async fn a_puback_that_never_arrives_warns_at_30_s_and_fails_at_120_s() {
     assert!(!outcome.progress[0].stalled);
     assert!(outcome.progress[1].stalled);
     assert_eq!(outcome.progress[1].elapsed, ACK_STALL_WARN);
-    let warnings = logs.at(
-        "WARN",
-        "No confirmation from the broker for 30 s; still waiting",
-    );
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let stalled = logs.at("INFO", STALL_LINE);
+    assert_eq!(stalled.len(), 1, "{stalled:?}");
     assert!(
-        warnings[0].contains("sent=1 confirmed=0 waited_ms=30000"),
-        "{warnings:?}"
+        stalled[0].contains("sent=1 confirmed=0 waited_ms=30000"),
+        "{stalled:?}"
     );
-    let failed = logs.at("WARN", "Publish run failed");
+    let failed = logs.at("INFO", FAILED_LINE);
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(failed[0].contains("sent=1 confirmed=0"), "{failed:?}");
     assert_eq!(outcome.link.disconnects(), 0);
@@ -321,6 +321,8 @@ async fn a_long_pace_interval_is_not_a_stall() {
     assert_eq!(outcome.summary.confirmed, 3);
     assert_eq!(outcome.summary.elapsed, Duration::from_secs(301));
     assert!(outcome.progress.iter().all(|report| !report.stalled));
+    assert!(logs.with(STALL_LINE).is_empty());
+    assert!(logs.with(FAILED_LINE).is_empty());
     assert!(logs.at("WARN", "").is_empty());
 }
 
@@ -489,6 +491,21 @@ async fn a_connection_error_mid_run_names_the_unconfirmed_count() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_connection_error_with_everything_confirmed_names_no_unconfirmed_count() {
+    let mut steps = vec![CONNACK];
+    steps.extend((0..6).flat_map(|_| [WRITTEN, PUBACK]));
+    steps.push(Step::Error(LinkError::Transient("reset".to_owned())));
+
+    let outcome = run_plan(steps, &fixed(10, Pacing::batched(), Qos::AtLeastOnce)).await;
+
+    assert_eq!(
+        outcome.summary.end,
+        PublishEnd::Failed("The connection dropped: reset".to_owned())
+    );
+    assert_eq!((outcome.summary.sent, outcome.summary.confirmed), (6, 6));
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_outgoing_packet_over_the_limit_fails_with_its_own_text() {
     let steps = vec![
         CONNACK,
@@ -564,11 +581,7 @@ async fn a_link_that_refuses_the_publish_fails_the_run() {
 
     assert_eq!(
         summary.end,
-        PublishEnd::Failed(
-            "The connection dropped: the broker connection closed; 0 of 0 sent publications \
-             were not confirmed, so the broker may or may not have them"
-                .to_owned()
-        )
+        PublishEnd::Failed("The connection dropped: the broker connection closed".to_owned())
     );
 }
 
@@ -583,6 +596,44 @@ async fn a_link_that_refuses_the_disconnect_still_completes() {
 
     assert_eq!(summary.end, PublishEnd::Completed);
     assert_eq!(summary.elapsed, Duration::from_millis(100));
+}
+
+#[rstest]
+#[case::after_the_disconnect_is_written(
+    vec![CONNACK, WRITTEN, DISCONNECTED, Step::Pending],
+    PublishEnd::Completed
+)]
+#[case::after_a_disconnect_that_is_never_written(
+    vec![CONNACK, WRITTEN, Step::Pending],
+    PublishEnd::Completed
+)]
+#[case::after_a_broker_that_never_confirms(
+    vec![CONNACK, Step::Pending],
+    PublishEnd::Cancelled
+)]
+#[tokio::test(start_paused = true)]
+async fn the_connection_is_closed_when_a_run_returns(
+    #[case] steps: Vec<Step>,
+    #[case] end: PublishEnd,
+) {
+    let link = ScriptedLink::new(steps);
+    let requests = link.handle();
+    let plan = fixed(1, Pacing::batched(), Qos::AtMostOnce);
+    let cancel = AtomicBool::new(false);
+
+    let (summary, ()) = tokio::join!(
+        async {
+            let summary = publish_with(link, &plan, &cancel, |_| {}).await;
+            assert!(requests.events_dropped());
+            summary
+        },
+        async {
+            sleep_ms(5000).await;
+            cancel.store(true, Ordering::Relaxed);
+        }
+    );
+
+    assert_eq!(summary.end, end);
 }
 
 #[rstest]
@@ -782,6 +833,8 @@ async fn the_run_lines_are_logged_once_each_without_the_topic_or_the_body() {
         "{ended:?}"
     );
     assert!(logs.with("sentinel").is_empty());
+    assert!(logs.with(STALL_LINE).is_empty());
+    assert!(logs.with(FAILED_LINE).is_empty());
     assert!(logs.at("WARN", "").is_empty());
 }
 

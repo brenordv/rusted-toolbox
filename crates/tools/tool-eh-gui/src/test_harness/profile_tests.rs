@@ -629,6 +629,72 @@ fn save_config_keeps_the_focus_while_it_saves_and_after_it() {
     assert_eq!((saving, saved), ((true, save.clone()), (false, save)));
 }
 
+fn type_a_namespace(h: &mut Harness) {
+    h.press_named("connect-form", "Namespace (optional)");
+    h.rt.paste("typed");
+    h.settle();
+}
+
+fn pick_another_sign_in_method(h: &mut Harness) {
+    h.press_named("connect-form", "Key Vault");
+}
+
+fn type_another_connection_string(h: &mut Harness) {
+    h.rt.state
+        .form
+        .connection_string
+        .edit_mut()
+        .replace_text("marker-new");
+    h.rt.invalidate();
+    h.settle();
+}
+
+#[test]
+fn a_saved_config_is_named_in_the_footer_while_focus_moves_through_the_sheet() {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+    h.deliver(Input::ConfigSaved(Ok(())));
+
+    h.press_named("connect-form", "Namespace (optional)");
+    h.key(Key::Tab);
+    h.key(Key::End);
+
+    assert!(h.has_text("Saved config.json"));
+}
+
+#[test]
+fn replace_on_a_saved_secret_ends_the_saved_caption() {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+    h.deliver(Input::ConfigSaved(Ok(())));
+
+    h.press_named("connection-string", "Replace");
+
+    assert!(!h.has_text("Saved config.json"));
+}
+
+#[rstest::rstest]
+#[case::namespace(type_a_namespace)]
+#[case::sign_in_method(pick_another_sign_in_method)]
+#[case::secret(type_another_connection_string)]
+fn the_footer_calls_the_config_saved_only_while_the_sheet_holds_what_was_saved(
+    #[case] edit: fn(&mut Harness),
+    #[values(false, true)] while_saving: bool,
+) {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+
+    if while_saving {
+        edit(&mut h);
+        h.deliver(Input::ConfigSaved(Ok(())));
+    } else {
+        h.deliver(Input::ConfigSaved(Ok(())));
+        edit(&mut h);
+    }
+
+    assert!(!h.has_text("Saved config.json"));
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Edit {
     Typed,

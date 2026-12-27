@@ -1,7 +1,8 @@
-//! Archives whose writes fail on demand, for tests of what follows a failed
-//! write: an archive over a backend that can be switched to fail, and an
-//! archive whose writer thread dies on its first batch. [`raw`] reaches the
-//! shared tables directly, and [`secret_names`] lists a secrets file.
+//! Archives and secrets files whose writes fail on demand, for tests of what
+//! follows a failed write: an archive or a secrets file over a backend that
+//! can be switched to fail, and an archive whose writer thread dies on its
+//! first batch. [`raw`] reaches the shared tables directly, and
+//! [`secret_names`] lists a secrets file.
 
 use crate::archive::writer::test_writers::spawn_panicking;
 use crate::archive::{Archive, ArchiveSpec};
@@ -21,9 +22,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 struct FailingBackend {
     inner: InMemoryBackend,
     failing: Arc<AtomicBool>,
+    /// The bytes whose commit sets `failing`.
+    last_stored: Option<Vec<u8>>,
+    /// Whether `last_stored` was written and waits for its commit.
+    last_written: AtomicBool,
 }
 
 impl FailingBackend {
+    /// The backend and the flag that makes its writes fail. The flag also sets
+    /// itself after the commit that stores `last_stored`.
+    fn new(last_stored: Option<&str>) -> (Self, Arc<AtomicBool>) {
+        let failing = Arc::new(AtomicBool::new(false));
+        let backend = Self {
+            inner: InMemoryBackend::new(),
+            failing: Arc::clone(&failing),
+            last_stored: last_stored.map(|text| text.as_bytes().to_vec()),
+            last_written: AtomicBool::new(false),
+        };
+        (backend, failing)
+    }
+
+    fn holds_last_stored(&self, data: &[u8]) -> bool {
+        self.last_stored
+            .as_ref()
+            .is_some_and(|last| data.windows(last.len()).any(|window| window == last))
+    }
+
     fn check(&self) -> Result<(), std::io::Error> {
         if self.failing.load(Ordering::SeqCst) {
             Err(std::io::Error::other("simulated disk failure"))
@@ -49,11 +73,18 @@ impl StorageBackend for FailingBackend {
 
     fn sync_data(&self) -> Result<(), BackendError> {
         self.check()?;
-        self.inner.sync_data()
+        self.inner.sync_data()?;
+        if self.last_written.load(Ordering::SeqCst) {
+            self.failing.store(true, Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
         self.check()?;
+        if self.holds_last_stored(data) {
+            self.last_written.store(true, Ordering::SeqCst);
+        }
         self.inner.write(offset, data)
     }
 }
@@ -66,16 +97,29 @@ impl StorageBackend for FailingBackend {
 pub fn failing_archive<R: CaptureRecord>(
     spec: &'static ArchiveSpec,
 ) -> anyhow::Result<(Archive<R>, Arc<AtomicBool>)> {
-    let failing = Arc::new(AtomicBool::new(false));
-    let backend = FailingBackend {
-        inner: InMemoryBackend::new(),
-        failing: Arc::clone(&failing),
-    };
+    let (backend, failing) = FailingBackend::new(None);
     let database = Builder::new()
         .create_with_backend(backend)
         .context("Failed to create the in-memory archive")?;
     let archive = Archive::from_database(database, PathBuf::from("memory-archive"), spec)?;
     Ok((archive, failing))
+}
+
+/// An in-memory secrets file named `memory-secrets`, whose writes fail with
+/// "simulated disk failure" once the returned flag is set. With `last_stored`,
+/// the flag sets itself after the write that stores that value.
+///
+/// # Errors
+/// Fails when the in-memory database cannot be created.
+pub fn failing_secrets(
+    last_stored: Option<&str>,
+) -> anyhow::Result<(SecretsStore, Arc<AtomicBool>)> {
+    let (backend, failing) = FailingBackend::new(last_stored);
+    let database = Builder::new()
+        .create_with_backend(backend)
+        .context("Failed to create the in-memory secrets file")?;
+    let secrets = SecretsStore::from_database(database, PathBuf::from("memory-secrets"))?;
+    Ok((secrets, failing))
 }
 
 /// Opens the archive file of `paths`, creating the data folder when missing,

@@ -1,6 +1,8 @@
 //! The lossy and the lossless view, and a consumer that reads late or goes away.
 
 use super::*;
+use crate::link::PUMP_CAPACITY;
+use std::ops::RangeInclusive;
 use tokio::time::Instant;
 
 fn messages(count: usize) -> impl Iterator<Item = Step> {
@@ -9,6 +11,11 @@ fn messages(count: usize) -> impl Iterator<Item = Step> {
 
 /// Free slots of the events channel outside the control reserve.
 const VIEW_SLOTS: usize = EVENT_CHANNEL_CAPACITY - CONTROL_RESERVE;
+
+/// Messages stored when the lossless view waits for room: the ones that fit beside `Connected`
+/// and `Subscribed`, the one that waits, and what came after it in its batch.
+const STORED_AT_A_FULL_VIEW: RangeInclusive<usize> =
+    EVENT_CHANNEL_CAPACITY - 1..=EVENT_CHANNEL_CAPACITY - 1 + PUMP_CAPACITY;
 
 #[tokio::test(start_paused = true)]
 async fn the_lossy_view_drops_past_the_reserve_and_control_events_still_arrive() {
@@ -63,7 +70,10 @@ async fn the_lossless_view_waits_for_its_consumer_and_delivers_everything_in_ord
     session.stop().await;
     let summary = session.summary().await;
 
-    assert_eq!(stored_while_waiting, EVENT_CHANNEL_CAPACITY - 1);
+    assert!(
+        STORED_AT_A_FULL_VIEW.contains(&stored_while_waiting),
+        "{stored_while_waiting}"
+    );
     let sequences: Vec<i64> = events[2..2002].iter().map(sequence_of).collect();
     assert_eq!(sequences, (1..=2000).collect::<Vec<i64>>());
     assert_eq!(
@@ -324,7 +334,10 @@ async fn a_consumer_that_goes_away_ends_the_lossless_wait() {
     commands.send(SessionCommand::Stop).await.unwrap();
     let summary = run.await.unwrap().unwrap();
 
-    assert_eq!(stored_while_waiting, EVENT_CHANNEL_CAPACITY - 1);
+    assert!(
+        STORED_AT_A_FULL_VIEW.contains(&stored_while_waiting),
+        "{stored_while_waiting}"
+    );
     assert_eq!(stored, 2000);
     assert_eq!(summary.end, SessionEnd::Stopped);
 }

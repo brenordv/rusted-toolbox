@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
+use tracing::warn;
 
 /// Items the pump channel holds. Each can carry a payload up to the incoming packet limit, so
 /// the channel's worst case is four times that limit.
@@ -111,8 +112,10 @@ pub(crate) async fn pump<E: LinkEvents>(
     }
 }
 
-/// A spawned pump. Dropping it aborts the task, and with it the connection.
-pub(crate) struct PumpTask(JoinHandle<()>);
+/// A spawned pump. Dropping it asks the task to end and does not wait, so the connection closes
+/// a moment later; [`shut_down`](Self::shut_down) waits. It holds no task once either method has
+/// awaited it.
+pub(crate) struct PumpTask(Option<JoinHandle<()>>);
 
 impl PumpTask {
     pub(crate) fn spawn<E: LinkEvents>(
@@ -120,14 +123,17 @@ impl PumpTask {
         reconnect: Reconnect,
     ) -> (Self, mpsc::Receiver<PumpItem>) {
         let (tx, rx) = mpsc::channel(PUMP_CAPACITY);
-        (Self(tokio::spawn(pump(events, tx, reconnect))), rx)
+        (Self(Some(tokio::spawn(pump(events, tx, reconnect)))), rx)
     }
 
     /// Why the pump's channel closed with no final error: [`PUMP_STOPPED`], plus the panic
     /// message when the task panicked. Call it once the receiver has returned `None`, which
     /// means the task has returned or is unwinding.
     pub(crate) async fn stopped_unexpectedly(&mut self) -> String {
-        let Err(error) = (&mut self.0).await else {
+        let Some(task) = self.0.take() else {
+            return PUMP_STOPPED.to_owned();
+        };
+        let Err(error) = task.await else {
             return PUMP_STOPPED.to_owned();
         };
         if !error.is_panic() {
@@ -143,11 +149,30 @@ impl PumpTask {
             None => PUMP_STOPPED.to_owned(),
         }
     }
+
+    /// Ends the pump and returns once its task has dropped the connection. A process that exits
+    /// before the drop leaves its socket open, and Windows then resets the connection: the
+    /// broker can lose what was written last.
+    pub(crate) async fn shut_down(mut self) {
+        let Some(task) = self.0.take() else {
+            return;
+        };
+        task.abort();
+        if let Err(error) = task.await
+            && error.is_panic()
+        {
+            // Best-effort: the run has its result, and the panicked task has dropped the
+            // connection too.
+            warn!(error = %error, "The broker connection task panicked while it was closed");
+        }
+    }
 }
 
 impl Drop for PumpTask {
     fn drop(&mut self) {
-        self.0.abort();
+        if let Some(task) = &self.0 {
+            task.abort();
+        }
     }
 }
 
@@ -156,6 +181,7 @@ mod tests {
     use super::*;
     use crate::link::BrokerLink;
     use crate::link::scripted::{ScriptedLink, Step};
+    use crate::test_log::LogCapture;
     use rstest::rstest;
 
     const CONNACK: LinkEvent = LinkEvent::ConnAck {
@@ -352,6 +378,41 @@ mod tests {
         pump(events, tx, Reconnect::Yes).await;
 
         assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shut_down_returns_after_the_connection_is_dropped() {
+        let (requests, events) = ScriptedLink::new([Step::Pending]).split();
+        let (pump, _rx) = PumpTask::spawn(events, Reconnect::Yes);
+
+        pump.shut_down().await;
+
+        assert!(requests.events_dropped());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shut_down_after_the_end_was_awaited_returns() {
+        let (mut pump, mut rx) = spawn(vec![Step::Error(LinkError::Closed)], Reconnect::Yes);
+        while rx.recv().await.is_some() {}
+        pump.stopped_unexpectedly().await;
+
+        pump.shut_down().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shut_down_logs_a_pump_that_panicked() {
+        let logs = LogCapture::start();
+        let (pump, mut rx) = spawn(Vec::new(), Reconnect::Yes);
+        while rx.recv().await.is_some() {}
+
+        pump.shut_down().await;
+
+        let panicked = logs.at("WARN", "The broker connection task panicked");
+        assert_eq!(panicked.len(), 1, "{panicked:?}");
+        assert!(
+            panicked[0].contains("the scripted link ran out of steps"),
+            "{panicked:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]

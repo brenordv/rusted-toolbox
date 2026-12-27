@@ -89,7 +89,14 @@ that does not exist is an error unless the run saves it (`Saving::Yes`).
 ## Terminal output
 
 `Renderer` writes the status line, message lines, and blocks to stdout. It writes notices to
-stderr.
+stderr. `Renderer::terminal` asks each of the two streams if it is a terminal:
+
+- On a terminal, the renderer uses colors, and it redraws the status line.
+- In a file or a pipe, the text is plain. The last status line appears one time, when the line
+  ends.
+
+`Renderer::new` uses the two given writers as terminals. Call `with_err_terminal(false)` if the
+writer of the notices is not a terminal.
 
 | Method | Does |
 |---|---|
@@ -107,7 +114,8 @@ continues. A caller that continues after a failed `line` passes the error to
 The caller escapes the text that it passes. `display` and `item` escape a value for the
 terminal.
 
-`ExportProgressLine` draws one progress line and redraws it at most each 250 ms.
+`ExportProgressLine` draws one progress line and redraws it at most each 250 ms. A file or a pipe
+gets only the last text, one time, when the line ends.
 
 `export_header` returns the `--app-header` lines of an export, from the command to the text
 filter. A tool adds its own lines after them.

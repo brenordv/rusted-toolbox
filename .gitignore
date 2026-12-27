@@ -66,6 +66,7 @@
 .disk_label*
 .docusaurus
 .dynamodb/
+.eh-data/
 .eh-export-data/
 .eh-read-data/
 .env
@@ -105,6 +106,7 @@
 .idea_modules/
 .localized
 .lock-wscript
+.mqtt-data/
 .next
 .node_repl_history
 .npm

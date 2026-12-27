@@ -270,7 +270,8 @@ fn broker_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
     }
 }
 
-/// The CA certificate file with its picker, and what it does.
+/// The CA certificate file with its picker, and what it does. Clear goes away with the file, so
+/// its press moves the focus to the picker's button.
 fn ca_file(k: &Kit, file: Option<&str>) -> El {
     let shown = match file {
         Some(path) => display_path(Path::new(path)),
@@ -296,7 +297,11 @@ fn ca_file(k: &Kit, file: Option<&str>) -> El {
         line = line.child(
             Button::new("Clear")
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| dispatch(s, Input::CaFileCleared))
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    dispatch(s, Input::CaFileCleared);
+                    let ring = tx.focus_visible();
+                    tx.focus(CHOOSE_CA_KEY, ring);
+                })
                 .build(k)
                 .key(CLEAR_CA_KEY),
         );
@@ -469,7 +474,10 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
         SaveStatus::Saving(SaveTo::NewProfile { name, .. }) => {
             Some(format!("Saving profile {}", name.as_str()))
         }
-        SaveStatus::Saved => Some(format!("Saved profile {}", s.profile_label())),
+        SaveStatus::Saved => s
+            .form
+            .is_as_saved()
+            .then(|| format!("Saved profile {}", s.profile_label())),
         SaveStatus::Failed(error) => Some(error_preview(&format!("Not saved: {error}")).shown),
     };
     let status = match caption {

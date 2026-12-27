@@ -206,7 +206,7 @@ fn caption_row(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
 /// Publish.
 fn action_row(s: &AppState, k: &Kit, destination: &Destination) -> El {
     let run = &s.publish.run;
-    let status = status::status(&s.publish, destination);
+    let status = status::status(&s.publish, destination, s.profiles().loading());
     let mut buttons = Vec::new();
     if run.is_running() {
         let requested = run.cancel_requested();

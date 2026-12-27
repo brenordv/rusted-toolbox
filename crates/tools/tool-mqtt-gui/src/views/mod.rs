@@ -69,8 +69,8 @@ pub fn window_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
     fold_toasts_on_escape(s, key, tx) || close_popover_on_escape(s, key)
 }
 
-/// Escape while a popover shows: closes it. The kit's popover hears no key while focus stays on
-/// the control that opened it.
+/// Escape while a popover shows: closes the section's, else the connection pill's. The kit's
+/// popover hears no key while focus stays on the control that opened it.
 fn close_popover_on_escape(s: &mut AppState, key: &KeyEvent) -> bool {
     if !matches!(key.key, Key::Escape) {
         return false;
@@ -80,9 +80,7 @@ fn close_popover_on_escape(s: &mut AppState, key: &KeyEvent) -> bool {
         Section::Export => &mut s.archive.options_open,
         Section::Publish => &mut s.publish.composer.common.placeholders_open,
     };
-    let section_closed = std::mem::replace(of_section, false);
-    let pill_closed = std::mem::replace(&mut s.pill_open, false);
-    section_closed || pill_closed
+    std::mem::replace(of_section, false) || std::mem::replace(&mut s.pill_open, false)
 }
 
 /// The broker the form describes, as one safe line.

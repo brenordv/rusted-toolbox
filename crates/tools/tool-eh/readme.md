@@ -78,7 +78,8 @@ Received: 1520 | Stored: 1518 | Duplicated: 2 | Filtered: 300 | Rate: 41.20 msg/
 The progress line updates every `--feedback-interval` seconds (default 1). `--verbose`
 adds a one-line preview per message. Notices (connecting, partitions starting or ending)
 go to stderr; the progress line and the final summary go to stdout. A log line can land in
-the middle of the progress line; the next redraw fixes it.
+the middle of the progress line; the next redraw fixes it. Redirected to a file or a pipe, the
+output is plain text, and the progress line appears once, with its last counts.
 
 Ctrl-C stops every partition gracefully and prints the final summary: what was received,
 stored, duplicated, filtered out, how each partition ended, and the at-end message files.
@@ -200,7 +201,10 @@ ignores the file.
   folder can read it. Removing a secret does not scrub its old bytes; after rotating a key,
   delete `secrets.redb` and save again.
 - A Key Vault config keeps only the vault URL and secret name.
-- Keep one `config.json` per data folder: saving drops secrets the new config does not use.
+- Saving removes a stored secret only when the `config.json` it replaces used it in the same data
+  folder. A data folder holds one secret for each client id, and one connection string. Two
+  folders that use the same one share it: a save in one can change or remove it for the other.
+  Use a data folder for each connection string.
 - Switches (`-i`, `--dump-content-only`, and export's `--condense-output`,
   `--use-local-time`, `-i`) only turn a setting on; to turn a recalled one off, use
   `--no-config` or save again.
@@ -361,10 +365,11 @@ another folder or move the file.
 One file per message under `<YYYY-MM>/<DD>/`, or one file per month with
 `--condense-output`; dates in UTC unless `--use-local-time`.
 
-The export log is global: a message exported once, in any format or folder, is skipped by
-later exports unless `-i/--ignore-export-log` is given (a deleted single file is exported
-again). Ctrl-C stops between messages; every file written is complete. Export settings come
-from flags, then the recalled `storage.export`; the recalled capture filters do not apply.
+An export skips a message that was already exported if its file exists. With
+`--condense-output`, it skips every message already exported, in any format or folder.
+`-i/--ignore-export-log` turns both off. Ctrl-C stops between messages; every file written is
+complete. Export settings come from flags, then the recalled `storage.export`; the recalled
+capture filters do not apply.
 
 ## Sending
 

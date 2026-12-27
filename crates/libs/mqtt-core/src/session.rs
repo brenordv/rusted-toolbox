@@ -223,6 +223,9 @@ pub struct SessionSummary {
     pub end: SessionEnd,
     /// CONNACKs seen; 0 means it never connected.
     pub connections: u32,
+    /// Times an open connection was lost before a stop and could be tried again, also when no
+    /// reconnect followed.
+    pub drops: u32,
     /// The last connection error, for a summary that says why a session never connected.
     pub last_error: Option<String>,
 }
@@ -236,6 +239,25 @@ pub trait MessageSink: Send + Sync + 'static {
         &self,
         received: ReceivedMessage,
     ) -> impl Future<Output = anyhow::Result<MqttMessage>> + Send;
+
+    /// Stores `batch` in its order and returns the messages it stored, in that order, with the
+    /// error that kept anything else from being written. Every returned message is durable,
+    /// also beside an error. As cancel-safe as [`store`](Self::store).
+    fn store_all(
+        &self,
+        batch: Vec<ReceivedMessage>,
+    ) -> impl Future<Output = (Vec<MqttMessage>, Option<anyhow::Error>)> + Send {
+        async move {
+            let mut stored = Vec::with_capacity(batch.len());
+            for received in batch {
+                match self.store(received).await {
+                    Ok(message) => stored.push(message),
+                    Err(error) => return (stored, Some(error)),
+                }
+            }
+            (stored, None)
+        }
+    }
 }
 
 /// Builds sessions.

@@ -91,7 +91,7 @@ impl MqttCommand {
 #[derive(Clone, Debug)]
 pub(crate) struct ReadJob {
     pub config: MqttConfig,
-    /// Typed for this run and never saved; `None` gives each connection a generated id.
+    /// Typed for this run and never saved; `None` gives the run a generated id.
     pub client_id: Option<String>,
     pub given: SensitiveValues,
     pub save_config: bool,
@@ -109,7 +109,7 @@ pub(crate) struct ReadJob {
 pub(crate) struct PublishJob {
     /// The broker from the merge; every other setting is the profile's.
     pub config: MqttConfig,
-    /// Typed for this run and never saved; `None` gives the connection a generated id.
+    /// Typed for this run and never saved; `None` gives the run a generated id.
     pub client_id: Option<String>,
     pub given: SensitiveValues,
     pub save_config: bool,

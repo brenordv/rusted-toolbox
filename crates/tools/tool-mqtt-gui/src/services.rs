@@ -33,7 +33,7 @@ use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
 use common_utils::string_utils::SecretString;
 use mqtt_core::config::{
-    MqttConfig, PasswordSource, SensitiveValues, load_config, password_secret_name, save_config,
+    MqttConfig, PasswordSource, SensitiveValues, find_password, load_config, save_config,
 };
 use mqtt_core::connection::{BrokerTarget, TargetInput};
 use mqtt_core::models::MqttMessage;
@@ -315,9 +315,9 @@ fn with_stored_password<T>(
         anyhow::bail!(NO_STORED_PASSWORD);
     }
     let username = config.target.auth.username.as_deref().unwrap_or_default();
-    let name = password_secret_name(&config.target, username);
     open_secrets(paths, &MQTT_TOOL, |secrets| {
-        let password = secrets.get(&name)?.context(NO_STORED_PASSWORD)?;
+        let password =
+            find_password(secrets, &config.target, username)?.context(NO_STORED_PASSWORD)?;
         use_password(secrets, password)
     })
 }

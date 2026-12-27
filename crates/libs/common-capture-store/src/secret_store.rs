@@ -32,6 +32,15 @@ impl SecretsStore {
         paths.ensure_base(tool)?;
         let path = paths.secrets_db(tool);
         let database = open_database(&path, "secrets file", tool)?;
+        Self::from_database(database, path)
+    }
+
+    /// The secrets file in `database`, with its table created when missing.
+    /// `path` names the file in errors.
+    ///
+    /// # Errors
+    /// Fails when the table cannot be created.
+    pub(crate) fn from_database(database: Database, path: PathBuf) -> anyhow::Result<Self> {
         let transaction = database.begin_write().with_context(|| {
             format!("Failed to initialize the secrets file '{}'", path.display())
         })?;

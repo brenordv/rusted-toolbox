@@ -369,7 +369,18 @@ impl SendState {
             | SendRun::Preparing { .. }
             | SendRun::Sending { .. }
             | SendRun::Done { .. } => {
-                debug!(run, "the end of a send nothing waits for was dropped");
+                info!(
+                    run,
+                    sent = summary.sent,
+                    batches = summary.batches,
+                    end = end_name(&summary),
+                    close_error = ?close_error,
+                    "a send nothing waits for ended"
+                );
+                if ended_failed(&summary, close_error.as_deref()) {
+                    let error = failure_text(&summary, close_error.as_deref());
+                    warn!(run, sent = summary.sent, error = %error, "a send nothing waits for failed");
+                }
                 return SendOutcome::default();
             }
         };
@@ -385,12 +396,7 @@ impl SendState {
             "send ended"
         );
         if failed {
-            let error = match &summary.end {
-                SendEnd::Failed(reason) => reason.as_str(),
-                SendEnd::Completed | SendEnd::Cancelled => {
-                    close_error.as_deref().unwrap_or_default()
-                }
-            };
+            let error = failure_text(&summary, close_error.as_deref());
             warn!(run, sent = summary.sent, requested, error = %error, "the send failed");
         }
         self.run = SendRun::Done {
@@ -421,6 +427,15 @@ fn end_name(summary: &SendSummary) -> &'static str {
         SendEnd::Completed => "completed",
         SendEnd::Cancelled => "cancelled",
         SendEnd::Failed(_) => "failed",
+    }
+}
+
+/// Why a run that [`ended_failed`] did: the send's own error, or the one of closing the
+/// connection.
+fn failure_text<'a>(summary: &'a SendSummary, close_error: Option<&'a str>) -> &'a str {
+    match &summary.end {
+        SendEnd::Failed(reason) => reason,
+        SendEnd::Completed | SendEnd::Cancelled => close_error.unwrap_or_default(),
     }
 }
 

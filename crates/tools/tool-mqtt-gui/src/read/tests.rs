@@ -528,6 +528,25 @@ fn an_export_that_failed_is_toasted_with_its_reason() {
 }
 
 #[test]
+fn an_export_that_fails_after_the_close_brings_the_window_back_with_the_failure() {
+    let mut r = showing(vec![message("home/kitchen", 1)]);
+    r.exporting("s1");
+    r.s.apply(Input::WindowClosed(at()));
+    r.s.apply(stopped(r.id));
+
+    let out = r.export_ended(r.id, Err("disk full".to_owned()));
+
+    assert!(matches!(out.effects.as_slice(), [Effect::ReopenWindow]));
+    assert_eq!(
+        r.toasts(),
+        [(
+            ToastKind::Danger,
+            "Could not export the message: disk full".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn the_still_finishing_notice_names_a_message_export() {
     assert_eq!(
         crate::state::still_finishing_text(&[Job::ReadMessageExport]),

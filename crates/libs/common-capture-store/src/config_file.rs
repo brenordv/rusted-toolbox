@@ -5,11 +5,16 @@
 
 use crate::export::{DiskWriteConfig, DiskWriteMode, ExportFormat};
 use crate::paths::DataPaths;
+use crate::secret_store::SecretsStore;
 use anyhow::Context;
 use common_file_utils::atomic_write::write_via_temp;
+use common_utils::string_utils::SecretString;
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tracing::warn;
 
 /// The config file's name.
 pub const CONFIG_FILE_NAME: &str = "config.json";
@@ -62,13 +67,39 @@ pub async fn read_config<C: ToolConfigFile>(dir: &Path) -> anyhow::Result<Config
             );
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
+    Ok(match parse_ours(&path, &bytes)? {
+        Some(config) => ConfigLoad::Loaded(Box::new(config)),
+        None => ConfigLoad::Foreign,
+    })
+}
+
+/// The config in `bytes`, the content of the file `path`, or `None` when it is
+/// not a JSON object whose `"tool"` is the marker of `C`. Text that is not JSON
+/// at all (another tool's JSONC, a truncated or UTF-16 file) cannot be the
+/// tool's config. A leading UTF-8 BOM is ignored.
+///
+/// The schema version is compared before the fields: a config of another
+/// version can have fields this build does not know.
+fn parse_ours<C: ToolConfigFile>(path: &Path, bytes: &[u8]) -> anyhow::Result<Option<C>> {
+    let text = String::from_utf8_lossy(bytes);
     let text = text.trim_start_matches('\u{FEFF}');
-    if !is_ours(text, C::TOOL_MARKER) {
-        return Ok(ConfigLoad::Foreign);
+    let Ok(document) = serde_json::from_str::<Value>(text) else {
+        return Ok(None);
+    };
+    if document.get("tool").and_then(Value::as_str) != Some(C::TOOL_MARKER) {
+        return Ok(None);
+    }
+    if let Some(version) = document.get("schema_version").and_then(Value::as_u64)
+        && version != u64::from(C::SCHEMA_VERSION)
+    {
+        anyhow::bail!(
+            "'{}' has config schema version {version}; this build reads version {}",
+            path.display(),
+            C::SCHEMA_VERSION
+        );
     }
 
-    let config: C = serde_json::from_str(text).map_err(|error| {
+    let config = serde_json::from_str(text).map_err(|error| {
         anyhow::anyhow!(
             "'{}' is an {} config, but it is not valid: {}",
             path.display(),
@@ -76,34 +107,36 @@ pub async fn read_config<C: ToolConfigFile>(dir: &Path) -> anyhow::Result<Config
             redact_quoted(&redact_unknown_name(&error.to_string()))
         )
     })?;
-    if config.schema_version() != C::SCHEMA_VERSION {
-        anyhow::bail!(
-            "'{}' has config schema version {}; this build reads version {}",
-            path.display(),
-            config.schema_version(),
-            C::SCHEMA_VERSION
-        );
-    }
-    Ok(ConfigLoad::Loaded(Box::new(config)))
-}
-
-/// Whether `text` is a JSON object whose `"tool"` is `marker`. Text that is
-/// not JSON at all (another tool's JSONC, a truncated or UTF-16 file) cannot
-/// be the tool's config. A leading UTF-8 BOM is ignored.
-fn is_ours(text: &str, marker: &str) -> bool {
-    let parsed = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{FEFF}'));
-    let Ok(document) = parsed else {
-        return false;
-    };
-
-    document.get("tool").and_then(serde_json::Value::as_str) == Some(marker)
+    Ok(Some(config))
 }
 
 /// Replaces every double-quoted run in a serde message with `"<redacted>"`.
 /// serde quotes the offending string value in type errors, and in a config a
-/// misplaced string is most often a pasted secret.
+/// misplaced string is most often a pasted secret. serde writes a quote inside
+/// the value as `\"`, so a backslash and the character after it belong to the
+/// value. A run without a closing quote reaches to the end of the message.
 fn redact_quoted(message: &str) -> String {
-    redact_delimited(message, '"')
+    let mut redacted = String::with_capacity(message.len());
+    let mut in_quotes = false;
+    let mut characters = message.chars();
+    while let Some(character) = characters.next() {
+        match (character, in_quotes) {
+            ('"', false) => {
+                redacted.push_str("\"<redacted>");
+                in_quotes = true;
+            }
+            ('"', true) => {
+                redacted.push('"');
+                in_quotes = false;
+            }
+            ('\\', true) => {
+                characters.next();
+            }
+            (_, true) => {}
+            (other, false) => redacted.push(other),
+        }
+    }
+    redacted
 }
 
 /// Replaces the name in a serde "unknown field" or "unknown variant" message
@@ -135,19 +168,10 @@ fn redact_unknown_name(message: &str) -> String {
     }
 }
 
-fn redact_delimited(message: &str, delimiter: char) -> String {
-    message
-        .split(delimiter)
-        .enumerate()
-        .map(|(index, part)| if index % 2 == 0 { part } else { "<redacted>" })
-        .collect::<Vec<_>>()
-        .join(&delimiter.to_string())
-}
-
 /// Makes the checks a save needs before anything is written: `config` carries
 /// [`ToolConfigFile::TOOL_MARKER`] and [`ToolConfigFile::SCHEMA_VERSION`], and
 /// a `config.json` already in `dir` is this tool's. Nothing is written until
-/// [`PreparedSave::write`].
+/// [`PreparedSave::write`] or [`PreparedSave::write_with_secret`].
 ///
 /// # Errors
 /// Fails when `config` is not marked as this tool's, and when an existing
@@ -164,19 +188,46 @@ pub fn prepare_save<'a, C: ToolConfigFile>(
         );
     }
     let path = dir.join(CONFIG_FILE_NAME);
+    let mut replaced = Replaced::Nothing;
     if path.exists() {
         let existing = std::fs::read(&path)
             .with_context(|| format!("Failed to read the existing '{}'", path.display()))?;
-        if !is_ours(&String::from_utf8_lossy(&existing), C::TOOL_MARKER) {
-            anyhow::bail!(
+        replaced = match parse_ours(&path, &existing) {
+            Ok(Some(config)) => Replaced::Config(Box::new(config)),
+            Ok(None) => anyhow::bail!(
                 "'{}' belongs to another tool (it has no \"tool\": \"{}\"); move or rename it \
                  before saving",
                 path.display(),
                 C::TOOL_MARKER
-            );
-        }
+            ),
+            Err(_) => Replaced::Unreadable,
+        };
     }
-    Ok(PreparedSave { path, config })
+    Ok(PreparedSave {
+        path,
+        config,
+        replaced,
+    })
+}
+
+/// The `config.json` a save replaces.
+#[derive(Debug)]
+enum Replaced<C> {
+    /// The folder has none.
+    Nothing,
+    Config(Box<C>),
+    /// It is this tool's, but it does not parse or has another schema version.
+    Unreadable,
+}
+
+/// What a config uses of the secrets file in its data folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretsInUse {
+    /// The data folder as the config spells it.
+    pub data_folder: String,
+    /// The names of the secrets a save removes once the config that replaces
+    /// this one does not use them.
+    pub names: BTreeSet<String>,
 }
 
 /// A save whose checks passed and whose file is not written yet.
@@ -184,9 +235,93 @@ pub fn prepare_save<'a, C: ToolConfigFile>(
 pub struct PreparedSave<'a, C> {
     path: PathBuf,
     config: &'a C,
+    replaced: Replaced<C>,
 }
 
 impl<C: ToolConfigFile> PreparedSave<'_, C> {
+    /// Stores `new_secret` (its name and value) in `secrets`, writes the
+    /// config, then removes the secrets that only the replaced config used.
+    /// `secrets` is the secrets file of the config's data folder, and
+    /// `in_use` says what a config uses of it.
+    ///
+    /// Several configs can keep their secrets in one data folder, so a secret
+    /// is removed only when the replaced config names it and has the same data
+    /// folder. A replaced config that cannot be read removes nothing, and
+    /// neither that nor a failed removal fails the save: both are logged at
+    /// `warn` with the path of the config.
+    ///
+    /// # Errors
+    /// Fails when the secrets file cannot be read or written, and when the
+    /// config cannot be written. The secrets file is then as it was: a value
+    /// that `new_secret` replaced is back, and a new one is gone. When that
+    /// fails too, the error says so. No error holds the name or the value of a
+    /// secret.
+    pub fn write_with_secret(
+        self,
+        secrets: &SecretsStore,
+        new_secret: Option<(&str, &SecretString)>,
+        in_use: impl Fn(&C) -> SecretsInUse,
+    ) -> anyhow::Result<()> {
+        let earlier = match new_secret {
+            Some((name, value)) => {
+                let earlier = secrets.get(name)?;
+                secrets.put(name, value)?;
+                Some((name, earlier))
+            }
+            None => None,
+        };
+        if let Err(error) = self.write_file() {
+            let Some((name, earlier)) = earlier else {
+                return Err(error);
+            };
+            let put_back = match earlier {
+                Some(value) => secrets.put(name, &value),
+                None => secrets.remove(name),
+            };
+            return Err(match put_back {
+                Ok(()) => error,
+                Err(put_back) => error.context(format!(
+                    "'{}' was not saved, and the new secret can still be in the secrets file \
+                     ({put_back:#})",
+                    self.path.display()
+                )),
+            });
+        }
+
+        for name in self.unused_names(&in_use) {
+            // Best-effort: the config is saved, and an entry it does not name does no harm.
+            if let Err(error) = secrets.remove(&name) {
+                warn!(
+                    path = %self.path.display(),
+                    error = %format!("{error:#}"),
+                    "Saved config.json, but an old secret it no longer uses can remain in the \
+                     secrets file"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The secrets that the replaced config used and this one does not.
+    fn unused_names(&self, in_use: &impl Fn(&C) -> SecretsInUse) -> BTreeSet<String> {
+        let replaced = match &self.replaced {
+            Replaced::Nothing => return BTreeSet::new(),
+            Replaced::Config(replaced) => in_use(replaced),
+            Replaced::Unreadable => {
+                warn!(
+                    path = %self.path.display(),
+                    "The replaced config.json could not be read, so no stored secret was removed"
+                );
+                return BTreeSet::new();
+            }
+        };
+        let current = in_use(self.config);
+        if replaced.data_folder != current.data_folder {
+            return BTreeSet::new();
+        }
+        &replaced.names - &current.names
+    }
+
     /// Serializes the config (pretty, one trailing newline) and replaces
     /// `config.json` through a temporary file in the same folder.
     ///
@@ -194,6 +329,10 @@ impl<C: ToolConfigFile> PreparedSave<'_, C> {
     /// Fails when the config cannot be serialized or the file cannot be
     /// written; a failed write leaves an existing `config.json` as it was.
     pub fn write(self) -> anyhow::Result<()> {
+        self.write_file()
+    }
+
+    fn write_file(&self) -> anyhow::Result<()> {
         let mut document =
             serde_json::to_string_pretty(self.config).context("Failed to serialize the config")?;
         document.push('\n');

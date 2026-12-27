@@ -20,6 +20,12 @@ pub fn is_newline(key: &KeyEvent) -> bool {
             }
 }
 
+/// Whether `key` is Return with no modifier, as a fresh press: what submits a single-line field. A
+/// key the OS repeats while it is held submits nothing.
+pub fn is_submit(key: &KeyEvent, tx: &Tx) -> bool {
+    key.key == Key::Enter && key.mods == Mods::default() && !tx.key_repeat()
+}
+
 /// The area `mod+1` through `mod+<count>` picks, counting from 0, as a fresh press: a key the
 /// OS repeats while it is held picks nothing, so holding the chord does not flick between
 /// areas.

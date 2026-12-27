@@ -30,7 +30,8 @@ characters, so it is easier to save it in a file and use `-R`.
 
 Running `seal keygen` without `-o` prints the whole identity file (secret key included)
 to stdout, with a warning on stderr. Prefer `-o`: a shell redirect creates the file with
-your umask's default permissions, not 0600.
+your umask's default permissions, not 0600. seal reads the UTF-16 file that a redirect in
+Windows PowerShell 5.1 writes, but other age tools can refuse it.
 
 ### Encrypt a file
 ```bash
@@ -86,7 +87,7 @@ exit 0.
 |------|---------|
 | 0 | Success (including the consumer closing the pipe early) |
 | 1 | Any failure: bad key material, corrupted input, refused overwrite, I/O error |
-| 2 | Usage error rejected by the argument parser |
+| 2 | Usage error: a bad argument, or a flag that would print into data on stdout |
 | 130 | Interrupted with Ctrl+C |
 
 On failure, any partially decrypted file output has already been removed; discard piped
@@ -128,7 +129,10 @@ the complete one.
 Watcher errors that may have lost events trigger a confinement re-check and a fresh
 sweep. If the watcher itself dies or the watch folder disappears, the run prints the
 reason and the summary, then exits 1: a watcher that watches nothing must not keep
-running. Ctrl+C finishes the in-flight file, prints the summary, and exits 130.
+running. seal looks for the watch folder about five times a second, and not while it seals.
+If a new folder replaces the old one between two looks, seal does not see the change and
+does not seal the files in the new folder: start seal again. Ctrl+C finishes the in-flight
+file, prints the summary, and exits 130.
 
 Caveats:
 - The two folders must not contain each other. The check compares resolved
@@ -150,6 +154,8 @@ Caveats:
   file and line number only.
 - Shared flags from the common CLI: `--app-header`, `--verbose`, `--log-level <level>`
   (case-insensitive), `--log-to-console`, `--log-to-file`, `--rotate-log-file-by-day`.
+  seal refuses `--app-header` and `--log-to-console` with exit code 2 when stdout holds the
+  data: `keygen` without `-o`, and `encrypt` or `decrypt` to stdout.
 
 ## Threat model
 

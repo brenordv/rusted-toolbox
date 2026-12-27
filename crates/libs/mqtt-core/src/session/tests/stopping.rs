@@ -114,6 +114,39 @@ async fn a_disconnect_that_is_never_written_ends_after_the_grace_and_a_second_st
     assert!(ended[0].contains("end=\"stopped\""), "{ended:?}");
 }
 
+#[rstest::rstest]
+#[case::after_the_disconnect_is_written(vec![
+    connack(),
+    suback(1),
+    wait_ms(500),
+    Step::Event(LinkEvent::DisconnectWritten),
+    Step::Pending,
+])]
+#[case::after_a_disconnect_that_is_never_written(vec![connack(), suback(1), Step::Pending])]
+#[case::before_any_connack(vec![Step::Pending])]
+#[tokio::test(start_paused = true)]
+async fn the_connection_is_closed_when_the_run_returns(#[case] steps: Vec<Step>) {
+    let setup = Setup::new(steps);
+    let config = setup.config().await;
+    let link = ScriptedLink::new(setup.steps);
+    let requests = link.handle();
+    let (channels, run) = Session::build_with(config, MemorySink::starting_at(1), link);
+
+    let (summary, ()) = tokio::join!(
+        async {
+            let summary = run.await.unwrap();
+            assert!(requests.events_dropped());
+            summary
+        },
+        async {
+            sleep_ms(100).await;
+            channels.commands.send(SessionCommand::Stop).await.unwrap();
+        }
+    );
+
+    assert_eq!(summary.end, SessionEnd::Stopped);
+}
+
 #[tokio::test(start_paused = true)]
 async fn dropping_the_run_future_aborts_the_pump() {
     let setup = Setup::new(vec![Step::Connect {
@@ -254,6 +287,75 @@ async fn a_message_that_arrives_while_stopping_is_stored_and_shown() {
     assert_eq!(stored, 1);
     assert_eq!(summary.end, SessionEnd::Stopped);
     assert_eq!(summary.stats.ui_dropped, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn messages_queued_before_the_written_disconnect_are_stored_and_shown() {
+    let mut session = subscribed_then(vec![
+        wait_ms(1000),
+        message("a/1", "late"),
+        message("a/2", "later"),
+        Step::Event(LinkEvent::DisconnectWritten),
+        Step::Pending,
+    ])
+    .start()
+    .await;
+    session.take(2).await;
+    let started = Instant::now();
+
+    session.stop().await;
+    let late = session.take(2).await;
+    let summary = session.summary().await;
+
+    let sequences: Vec<i64> = late.iter().map(sequence_of).collect();
+    assert_eq!(sequences, [1, 2]);
+    assert_eq!(summary.end, SessionEnd::Stopped);
+    assert_eq!(summary.stats.stored, 2);
+    assert_eq!(started.elapsed(), Duration::from_secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_wait_to_reconnect_counts_the_lost_connection() {
+    let mut session = subscribed_then(vec![
+        transient("reset"),
+        transient("refused"),
+        transient("refused"),
+        Step::Pending,
+    ])
+    .start()
+    .await;
+    session.take(5).await;
+
+    session.stop().await;
+    let summary = session.summary().await;
+
+    assert_eq!(summary.end, SessionEnd::Stopped);
+    assert_eq!(summary.connections, 1);
+    assert_eq!(summary.drops, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_lost_before_its_suback_counts_and_one_lost_while_stopping_does_not() {
+    let mut session = Setup::new(vec![
+        transient("refused"),
+        connack(),
+        transient("reset"),
+        connack(),
+        suback(1),
+        wait_ms(1000),
+        transient("reset"),
+        Step::Pending,
+    ])
+    .start()
+    .await;
+    session.take(5).await;
+
+    session.stop().await;
+    let summary = session.summary().await;
+
+    assert_eq!(summary.end, SessionEnd::Stopped);
+    assert_eq!(summary.connections, 2);
+    assert_eq!(summary.drops, 1);
 }
 
 #[tokio::test(start_paused = true)]

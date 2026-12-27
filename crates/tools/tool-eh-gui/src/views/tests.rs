@@ -2,7 +2,8 @@ use super::*;
 use crate::archive::{ArchiveEffect, ArchiveInput, Results};
 use crate::bridge::UiDelivery;
 use crate::form::{AuthChoice, CredentialChoice};
-use crate::state::{Effect, Input};
+use crate::state::{ConnectionState, Effect, Failure, FailureStage, Input};
+use crate::test_harness::Harness;
 use crate::test_harness::builders::{
     connected, export_results, export_state, open_sheet, record, send_running, send_state, state,
     template_state, with_rows,
@@ -40,6 +41,56 @@ fn a_disconnected_window_offers_connect_and_opens_the_sheet() {
 
     assert!(rt.state.sheet.is_some());
     assert!(has_key(&rt, "connect-form"));
+}
+
+#[rstest::rstest]
+#[case::no_full_stop(
+    "Partitions 1, 3 failed before the stop",
+    "Partitions 1, 3 failed before the stop. Captured messages are safe"
+)]
+#[case::full_stop(
+    "The run failed: the hub is gone.",
+    "The run failed: the hub is gone. Captured messages are safe"
+)]
+fn a_failed_session_says_why_and_where_its_messages_are_in_two_sentences(
+    #[case] failure: &str,
+    #[case] shown: &str,
+) {
+    let mut s = state();
+    s.connection = ConnectionState::Failed(Failure {
+        stage: FailureStage::Run,
+        text: failure.to_owned(),
+    });
+
+    let rt = runtime(s);
+
+    assert!(has_text(&rt, shown));
+}
+
+#[rstest::rstest]
+#[case::one(
+    1,
+    "Connection: Connected · 1 partition",
+    "Reading 1 partition. New messages appear here as they arrive."
+)]
+#[case::two(
+    2,
+    "Connection: Connected · 2 partitions",
+    "Reading 2 partitions. New messages appear here as they arrive."
+)]
+fn a_session_counts_its_partitions_in_words(
+    #[case] partitions: usize,
+    #[case] pill: &str,
+    #[case] waiting: &str,
+) {
+    let (s, _) = send_state();
+    let mut h = Harness::new(s, WORKSPACE_MIN);
+    h.start_session(partitions);
+
+    h.command(Key::Command('1'));
+
+    assert_eq!(h.label_of("pill").as_deref(), Some(pill));
+    assert!(h.has_text(waiting));
 }
 
 #[test]

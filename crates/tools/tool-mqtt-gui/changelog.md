@@ -14,18 +14,27 @@
   every message.
 - Export section: searches the archive by receive time, text, and topic filter, with a session or
   without one. It writes every match to `txt`, `csv`, or `json` files, with live counts and Cancel.
+  Return in a field of the search form starts the search.
 - Publish section: publishes one message to a topic, from 1 to 1,000,000 times. It has QoS, Retain,
   an interval between the messages, and templates with a sample. The status line says if the section
   is ready to publish. It also counts the messages that mqtt-gui sent and the messages that the
   broker confirmed. A problem with the user name or the password shows under the broker.
+- A publish uses the password that you connected with, also when a save of an older password still
+  runs. While a profile loads, the section is not ready to publish, and the status line says so.
 - The switch in the toolbar, or Ctrl+1 to Ctrl+3 (Cmd on macOS), selects the section. A section
   that you leave keeps its fields, its results, and its position.
 - Profiles: open, save, and create the profiles that `mqtt --profile` uses. The window never reads
   a `config.json` file from the launch folder.
+- Save profile and Save as profile keep the stored passwords of the other profiles that use the same
+  data folder. "Saved" shows only while the sheet holds what was saved.
+- Two brokers never share a stored password. mqtt-gui also finds a password that an earlier
+  build stored for a host with a `:` or a `%`.
 - A button that starts work or opens a dialog keeps the keyboard focus until the work or the dialog
-  ends. Apply rules keeps it after its press, so a second Space does not clear the rules.
+  ends. Apply rules keeps it after its press, so a second Space does not clear the rules. In the
+  sheet, Replace moves the focus to the password field.
 - When you close the window, mqtt-gui stops the running work and quits when the work ends. After 30
-  seconds, the window opens again with Force quit.
+  seconds, the window opens again with Force quit. A save or an export of one message that fails
+  after the close opens the window again with the error.
 - The window shows a short form of a long error, and View details shows the full text. A notification
   tells you when work in another section fails. Alt+T moves the focus to the notifications, also
   while the connection sheet is open.

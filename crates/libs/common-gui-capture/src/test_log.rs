@@ -34,13 +34,13 @@ impl<'a> MakeWriter<'a> for Buffer {
 }
 
 /// The log lines written on this thread while it lives, at every level.
-pub(crate) struct LogCapture {
+pub struct LogCapture {
     buffer: Buffer,
     _guard: DefaultGuard,
 }
 
 impl LogCapture {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         KEEPER.get_or_init(|| tracing::Dispatch::new(NoSubscriber::new()));
         let buffer = Buffer::default();
         let subscriber = tracing_subscriber::fmt()
@@ -56,7 +56,10 @@ impl LogCapture {
     }
 
     /// The lines at `level` ("INFO", "WARN", ...) that hold `text`.
-    pub(crate) fn at(&self, level: &str, text: &str) -> Vec<String> {
+    ///
+    /// # Panics
+    /// When a thread died while it wrote a line, and when the log is not UTF-8.
+    pub fn at(&self, level: &str, text: &str) -> Vec<String> {
         let bytes = self.buffer.0.lock().unwrap().clone();
         String::from_utf8(bytes)
             .unwrap()

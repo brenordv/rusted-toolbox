@@ -7,6 +7,7 @@ mod strip;
 pub use strip::PARTITIONS_SCROLL_KEY;
 
 use super::message_list::READ_LIST;
+use super::sections;
 use crate::app::dispatch;
 use crate::read::ReadInput;
 use crate::state::{AppState, Input, ListSection};
@@ -64,7 +65,10 @@ pub fn content(s: &AppState, k: &Kit, dark: bool, partitions: usize, layer: &mut
             "waiting",
             &icons::ANTENNA,
             "Waiting for messages",
-            &format!("Reading {partitions} partitions. New messages appear here as they arrive."),
+            &format!(
+                "Reading {}. New messages appear here as they arrive.",
+                sections::partitions(partitions)
+            ),
             None,
         ));
     }

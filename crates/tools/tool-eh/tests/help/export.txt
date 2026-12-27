@@ -7,8 +7,7 @@ Options:
                                  .eh-data]
       --no-config                Ignore config.json in the current folder
       --profile <NAME>           Use the saved profile NAME (its config.json and data folder)
-                                 instead of this folder's config.json; with --save-config, save to
-                                 it, creating it if needed
+                                 instead of this folder's config.json
   -f, --export-format <FORMAT>   File format [default: txt] [possible values: txt, csv, json]
       --export-folder <PATH>     Folder for exported files, relative to the data folder unless
                                  absolute [default: exports]

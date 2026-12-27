@@ -23,6 +23,15 @@ pub fn display_path(path: &Path) -> String {
     display_line(path.display().to_string().chars())
 }
 
+/// `text` ending as a sentence, so another one can follow it.
+pub fn ended_sentence(text: &str) -> String {
+    if text.ends_with(['.', '!', '?', '…']) {
+        text.to_owned()
+    } else {
+        format!("{text}.")
+    }
+}
+
 /// The tooltip of a `value` the layout cut: the whole value, or its first
 /// [`TOOLTIP_MAX_CHARS`] characters with the last one an ellipsis, able to wrap anywhere.
 pub fn whole_text_tooltip(value: &str) -> String {
@@ -32,3 +41,6 @@ pub fn whole_text_tooltip(value: &str) -> String {
     let start: String = value.chars().take(TOOLTIP_MAX_CHARS - 1).collect();
     breakable(&format!("{start}…"))
 }
+
+#[cfg(test)]
+mod tests;

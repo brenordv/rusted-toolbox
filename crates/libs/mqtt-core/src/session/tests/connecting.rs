@@ -295,11 +295,11 @@ async fn a_flapping_connection_is_reported_unstable_once_and_keeps_backing_off()
         ),
         "{unstable:?}"
     );
-    let warnings = logs.at("WARN", "soon after it opens");
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("drops=3"), "{warnings:?}");
-    assert!(warnings[0].contains("generated"), "{warnings:?}");
-    assert!(!warnings[0].contains("same client id"), "{warnings:?}");
+    let lines = logs.at("INFO", "soon after it opens");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("drops=3"), "{lines:?}");
+    assert!(lines[0].contains("generated"), "{lines:?}");
+    assert!(!lines[0].contains("same client id"), "{lines:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -319,13 +319,13 @@ async fn a_flapping_connection_with_a_typed_client_id_names_the_shared_id_cause(
             typed_client_id: true
         }
     )));
-    let warnings = logs.at("WARN", "soon after it opens");
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let lines = logs.at("INFO", "soon after it opens");
+    assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        warnings[0].contains("another client using the same client id"),
-        "{warnings:?}"
+        lines[0].contains("another client using the same client id"),
+        "{lines:?}"
     );
-    assert!(!warnings[0].contains("my-reader"), "{warnings:?}");
+    assert!(!lines[0].contains("my-reader"), "{lines:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -461,11 +461,11 @@ async fn a_message_over_the_packet_limit_ends_the_session_with_advice() {
         text.contains("mqtt publish --retain --message ''"),
         "{text}"
     );
-    let warnings = logs.at("WARN", "A message over the packet limit ended the session");
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("bytes=20000000"), "{warnings:?}");
-    assert!(warnings[0].contains("limit=16842760"), "{warnings:?}");
-    assert_eq!(logs.at("WARN", "The session failed").len(), 1);
+    let lines = logs.at("INFO", "A message over the packet limit ended the session");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("bytes=20000000"), "{lines:?}");
+    assert!(lines[0].contains("limit=16842760"), "{lines:?}");
+    assert_eq!(logs.at("INFO", "The session failed").len(), 1);
 }
 
 fn three_filters(steps: Vec<Step>) -> Setup {
@@ -519,9 +519,9 @@ async fn a_refused_filter_is_reported_and_logged_once_by_its_index() {
     assert_eq!(refused.len(), 1);
     assert_eq!(refused[0].as_str(), "secret-marker/#");
     assert!(session.queued().is_empty());
-    let warnings = logs.at("WARN", "The broker refused a topic filter");
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("filter_index=1"), "{warnings:?}");
+    let lines = logs.at("INFO", "The broker refused a topic filter");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("filter_index=1"), "{lines:?}");
     assert_eq!(logs.at("DEBUG", "Ignored an unexpected SUBACK").len(), 1);
     let subscribed = logs.at("INFO", "Subscribed");
     assert_eq!(subscribed.len(), 2, "{subscribed:?}");
@@ -548,7 +548,7 @@ async fn a_different_refusal_on_a_reconnect_is_logged_again() {
     session.take(5).await;
 
     assert_eq!(
-        logs.at("WARN", "The broker refused a topic filter").len(),
+        logs.at("INFO", "The broker refused a topic filter").len(),
         3
     );
 }
@@ -837,7 +837,7 @@ async fn the_lifecycle_lines_carry_labels_and_counts_and_no_user_name() {
     ] {
         assert!(ended[0].contains(field), "{field}: {ended:?}");
     }
-    let failed = logs.at("WARN", "The session failed");
+    let failed = logs.at("INFO", "The session failed");
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(failed[0].contains("error=gone"), "{failed:?}");
     let stored = logs.at("TRACE", "Stored a message");

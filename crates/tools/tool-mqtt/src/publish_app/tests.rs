@@ -30,9 +30,15 @@ fn plan(count: u64, pacing: Pacing) -> PublishPlan {
 type TestView = ProgressView<Vec<u8>, Vec<u8>>;
 
 fn view(requested: u64) -> TestView {
+    view_on(false, requested)
+}
+
+/// A view whose progress line and notices go to a terminal, or to a file or a pipe.
+fn view_on(terminal: bool, requested: u64) -> TestView {
     ProgressView::new(
-        ExportProgressLine::new(Vec::new(), false),
+        ExportProgressLine::new(Vec::new(), terminal),
         Vec::new(),
+        terminal,
         requested,
     )
 }
@@ -107,9 +113,22 @@ fn the_stall_notice_prints_again_for_a_later_stall() {
     assert_eq!(notices.matches(STALLED).count(), 2, "{notices}");
 }
 
+#[rstest]
+#[case::a_terminal(true)]
+#[case::a_file_or_a_pipe(false)]
+fn the_stall_notice_has_a_color_only_on_a_terminal(#[case] terminal: bool) {
+    let mut view = view_on(terminal, 1);
+
+    view.report(&report(1, 0, true), Instant::now());
+
+    let notices = String::from_utf8(view.into_notices()).unwrap();
+    assert!(notices.contains(STALLED), "{notices:?}");
+    assert_eq!(notices.contains('\u{1b}'), terminal, "{notices:?}");
+}
+
 #[test]
 fn the_progress_line_is_redrawn_at_most_every_250_ms() {
-    let mut view = view(3);
+    let mut view = view_on(true, 3);
     let start = Instant::now();
 
     view.report(&report(1, 0, false), start);
@@ -121,7 +140,7 @@ fn the_progress_line_is_redrawn_at_most_every_250_ms() {
     assert!(drawn.contains("Published: 1/3 | Confirmed: 0"), "{drawn:?}");
     assert!(!drawn.contains("Published: 2/3"), "{drawn:?}");
     assert!(drawn.contains("Published: 3/3 | Confirmed: 3"), "{drawn:?}");
-    assert!(drawn.ends_with('\n'), "{drawn:?}");
+    assert!(drawn.ends_with("\u{1b}[1G\u{1b}[2K"), "{drawn:?}");
 }
 
 #[test]

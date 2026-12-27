@@ -582,7 +582,8 @@ Keyboard:
   action from any of its fields; in an area with no `Submit` it runs the form that has focus.
   Chords come from `Chord::parse` (Ctrl on Windows and Linux, Cmd on macOS).
 - Return in a single-line field of a form presses that form's button. Return in a multi-line
-  field types a newline and never submits.
+  field types a newline and never submits. The read rules form is the exception: Return in its
+  fields does nothing, and only a press of its Apply rules button applies the rules.
 - Escape closes the topmost layer, one layer per press. With no layer open it does nothing:
   it never closes the window and never clears a form.
 - No shortcut acts behind a modal. The toasts are not behind a sheet: Alt+T moves the focus to
@@ -789,7 +790,6 @@ next changed there; none is copied by a new tool.
 |---|---|---|---|
 | Field validation | appears with the state change | the caption fades in | shipped and reviewed; cosmetic |
 | Status swap | `Transition::opacity` | `blur_replace` on its small action-row block | shipped; a small element |
-| Disabled toolbar control | its reason shows under the toolbar (section 14) | Connect is disabled during a send and shows no reason | shipped before `parts::toolbar_reason` |
 | Focus after a press that finds issues | moves to the first field with an issue (section 9) | the connection sheet marks the fields and does not move focus | shipped before the rule; Save as profile is a part of `common-gui-capture`, so it does not move focus in mqtt-gui |
 | Secret field | a label above the field, and its issue in the danger color (section 5) | the label is only the placeholder, and the issue is muted | shipped; the part is `secret_field` of `common-gui-capture`, so mqtt-gui shows it too |
 
@@ -875,6 +875,7 @@ window. Each rule names the shared item that implements it. An item with the pre
 - After 30 seconds the window comes back with a notice that names the running jobs and offers
   Force quit.
 - Force quit is available only while that notice applies.
+- When work fails after the close, the window opens again and shows the error.
 
 ### Where a workspace window differs from the other sections
 

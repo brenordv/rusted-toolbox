@@ -6,7 +6,7 @@ The capture filters, the live statistics, the cancel wait, and send pacing come
 from `common-capture`.
 Nothing here prints, renders, or touches the filesystem; storage happens
 through the `MessageSink` trait, and consumers talk to the engine through
-channels. Built on the official `azure_messaging_eventhubs` SDK (0.16.0);
+channels. Built on the official `azure_messaging_eventhubs` SDK (0.17.1);
 credentials and Key Vault come from `common-azure`.
 
 ## Connecting
@@ -131,10 +131,11 @@ Events and statistics:
 
 ### Checkpoints and replays
 
-- After a reconnect, the SDK re-attaches the receiver with its original start
-  position and re-delivers events. Each partition task skips events at or
-  below the highest sequence number it has already processed, so a replay is
-  never stored or emitted twice, with or without `ignore_checkpoint`.
+- After a reconnect, the SDK resumes after the last event it delivered. Before
+  the first event it uses the original start position again. Each partition
+  task also skips events at or below the highest sequence number it has already
+  processed, so a replay is never stored or emitted twice, with or without
+  `ignore_checkpoint`.
 - A checkpoint trimmed away by retention resumes at the earliest retained
   event. A checkpoint ahead of the partition's last sequence number (usually
   an event hub deleted and recreated) fails that partition at start, naming
@@ -168,6 +169,11 @@ Events and statistics:
   this machine.
 - A live filter change to an earlier upper bound only affects partitions that
   have not already passed it.
+- A partition whose time window was closed at the start ends at its last event
+  only while the window stays closed. If a live filter change removes the upper
+  bound, or moves it past the time of the start, the partition reads on. If the
+  bound returns after the partition passed that event, the partition ends at its
+  next event.
 - The SDK retries a failed connection for about a minute (8 retries, 60 s in
   total). A longer outage ends the affected partitions, even in an unbounded
   run; restart the run to resume from the checkpoints.

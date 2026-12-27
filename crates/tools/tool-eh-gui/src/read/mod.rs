@@ -72,6 +72,8 @@ pub struct ReadOutcome {
     /// Rows moved onto the screen; their commit lands without motion.
     pub rows_landed: bool,
     pub toasts: Vec<(ToastKind, String)>,
+    /// An export of one message ended in a failure the user must see.
+    pub export_failed: bool,
 }
 
 impl ReadOutcome {
@@ -94,6 +96,7 @@ impl From<ListOutcome<CapturedMessage>> for ReadOutcome {
             changed: out.changed,
             rows_landed: out.rows_landed,
             toasts: out.toasts,
+            export_failed: false,
         }
     }
 }
@@ -220,6 +223,7 @@ impl ReadState {
                     changed: out.changed,
                     rows_landed: false,
                     toasts: out.toasts,
+                    export_failed: out.export_failed,
                 }
             }
             ReadInput::ApplyRules => match self.rules.parsed() {

@@ -4,7 +4,7 @@ use common_capture::filters::CaptureFilters;
 use common_cli::test_writers::{ClosedPipe, FailingDisk};
 use mqtt_core::connection::TargetInput;
 use mqtt_core::link::scripted::{ScriptedLink, Step};
-use mqtt_core::link::{IncomingPublish, LinkEvent};
+use mqtt_core::link::{IncomingPublish, LinkError, LinkEvent};
 use mqtt_core::models::ReceivedMessage;
 use mqtt_core::session::{EVENT_CHANNEL_CAPACITY, MessageSink, SessionConfig, ViewPermit};
 use std::sync::Arc;
@@ -40,6 +40,7 @@ fn summary(end: SessionEnd, connections: u32) -> SessionSummary {
         stats: StatsSnapshot::default(),
         end,
         connections,
+        drops: 0,
         last_error: None,
     }
 }
@@ -357,6 +358,19 @@ async fn scripted_session(
     SessionChannels,
     impl Future<Output = anyhow::Result<SessionSummary>>,
 ) {
+    let mut steps: Vec<Step> = (0..messages).map(publish_step).collect();
+    steps.push(Step::Pending);
+    subscribed_session(steps, sink).await
+}
+
+/// A session over a scripted link that connects, subscribes to `a/#`, and then plays `later`.
+async fn subscribed_session(
+    later: Vec<Step>,
+    sink: CountingSink,
+) -> (
+    SessionChannels,
+    impl Future<Output = anyhow::Result<SessionSummary>>,
+) {
     let mut steps = vec![
         Step::Event(LinkEvent::ConnAck {
             session_present: false,
@@ -365,8 +379,7 @@ async fn scripted_session(
             granted: vec![Some(Qos::AtMostOnce)],
         }),
     ];
-    steps.extend((0..messages).map(publish_step));
-    steps.push(Step::Pending);
+    steps.extend(later);
     let config = SessionConfig {
         target: BrokerTarget::resolve(TargetInput::default()).await.unwrap(),
         subscriptions: vec![(TopicFilter::parse("a/#").unwrap(), Qos::AtMostOnce)],
@@ -404,6 +417,35 @@ async fn a_closed_stdout_ends_a_session_that_has_more_messages_than_its_channel_
     assert_eq!(
         summary.stats.stored,
         sink.stored.load(Ordering::Relaxed) as u64
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn ctrl_c_while_the_session_waits_to_reconnect_reports_the_lost_connection() {
+    let steps = vec![
+        publish_step(0),
+        Step::Error(LinkError::Transient("reset".to_owned())),
+        Step::Pending,
+    ];
+    let (channels, run) = subscribed_session(steps, CountingSink::default()).await;
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&shutdown);
+    let interrupt = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        flag.store(true, Ordering::Relaxed);
+    });
+    let mut renderer = renderer(Vec::new());
+    let mut view = ReadView::new(ADDRESS, false);
+
+    let ended = read_loop(channels, run, &shutdown, &mut renderer, &mut view).await;
+    interrupt.await.unwrap();
+    let lines = summary_lines(&ended.session.unwrap(), ADDRESS, &view.printed, None);
+
+    assert_eq!(lines[0], "Read ended: stopped");
+    assert_eq!(
+        lines[4],
+        "The connection dropped once; messages published while it was down are possibly not in \
+         the archive."
     );
 }
 

@@ -38,22 +38,24 @@ fn clean_ends_map_to_completed_or_interrupted(
     assert_eq!(run_outcome(ended, clean(), Ok(())).unwrap(), expected);
 }
 
-#[test]
-fn a_partition_that_failed_before_the_stop_fails_the_run() {
-    let ended = summary(
-        RunEnd::Stopped,
-        &[
-            ("0", PartitionEnd::Stopped),
-            ("1", PartitionEnd::Failed("recreated".to_owned())),
-        ],
+#[rstest::rstest]
+#[case::one(&["3"], "Partition 3 failed before the stop")]
+#[case::two(&["1", "3"], "Partitions 1, 3 failed before the stop")]
+fn a_partition_that_failed_before_the_stop_fails_the_run(
+    #[case] failed: &[&str],
+    #[case] expected: &str,
+) {
+    let mut partitions = vec![("0", PartitionEnd::Stopped)];
+    partitions.extend(
+        failed
+            .iter()
+            .map(|id| (*id, PartitionEnd::Failed("recreated".to_owned()))),
     );
+    let ended = summary(RunEnd::Stopped, &partitions);
 
     let error = run_outcome(ended, clean(), Ok(())).unwrap_err();
 
-    assert!(
-        error.to_string().contains("Partitions 1 failed"),
-        "{error:#}"
-    );
+    assert_eq!(error.to_string(), expected);
 }
 
 #[test]
@@ -115,7 +117,7 @@ fn a_close_error_after_a_clean_stop_fails_the_run() {
 
 #[test]
 fn a_failed_run_a_finish_error_and_a_close_error_are_all_reported() {
-    let ended = summary(RunEnd::Failed("partitions 1 failed".to_owned()), &[]);
+    let ended = summary(RunEnd::Failed("partition 1 failed".to_owned()), &[]);
 
     let error = run_outcome(
         ended,
@@ -125,7 +127,7 @@ fn a_failed_run_a_finish_error_and_a_close_error_are_all_reported() {
     .unwrap_err();
 
     let rendered = format!("{error:#}");
-    assert!(rendered.contains("partitions 1 failed"), "{rendered}");
+    assert!(rendered.contains("partition 1 failed"), "{rendered}");
     assert!(rendered.contains("archive unreadable"), "{rendered}");
     assert!(
         rendered.contains("Failed to close the archive: handles still open"),

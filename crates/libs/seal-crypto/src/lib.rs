@@ -15,8 +15,10 @@
 //! Not protected: sender authenticity (age does not sign; decryption proves
 //! the file was sealed to your key and arrived intact, not who sent it),
 //! file names and sizes, plaintext the caller leaves on disk, or a
-//! compromised machine that can read identity files. Secret keys only exist
-//! as [`SecretString`]; nothing here logs, prints, or serializes one.
+//! compromised machine that can read identity files or process memory. A new
+//! secret key is a [`SecretString`]; a loaded identity file passes through
+//! plain buffers that are freed but not wiped. Nothing here logs, prints, or
+//! serializes a secret key.
 //!
 //! # Poisoned output
 //!

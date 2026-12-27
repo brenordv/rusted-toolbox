@@ -14,16 +14,26 @@ use tracing::{error, warn};
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about, after_long_help = get_help_text(), arg_required_else_help = true)]
 pub struct CliArgs {
-    /// Type of mock data to generate (e.g., person.first-name, internet.email)
+    /// Type of mock data to generate (e.g., person.first-name, person.email)
     #[arg(value_name = "DATA_TYPE", index = 1, required = true)]
     pub data_type: String,
 
     /// Minimum value for generated data (e.g., for random integers)
-    #[arg(short = 'm', long = "min", required = false)]
+    #[arg(
+        short = 'm',
+        long = "min",
+        required = false,
+        allow_negative_numbers = true
+    )]
     pub min: Option<i32>,
 
     /// Maximum value for generated data (e.g., for random integers)
-    #[arg(short = 'x', long = "max", required = false)]
+    #[arg(
+        short = 'x',
+        long = "max",
+        required = false,
+        allow_negative_numbers = true
+    )]
     pub max: Option<i32>,
 
     /// Length of generated data (e.g., for strings or arrays)
@@ -242,6 +252,44 @@ mod tests {
 
         let error = result.unwrap_err().to_string();
         assert!(error.contains("xx-yy"), "{error}");
+    }
+
+    #[test]
+    fn bounds_can_be_negative() {
+        let spellings: [&[&str]; 3] = [
+            &["--min", "-5", "--max", "-1"],
+            &["-m", "-5", "-x", "-1"],
+            &["--min=-5", "--max=-1"],
+        ];
+
+        for bounds in spellings {
+            let args = CliArgs::try_parse_from(["mock", "random.integer"].iter().chain(bounds))
+                .unwrap_or_else(|error| panic!("{bounds:?}: {error}"));
+
+            assert_eq!((args.min, args.max), (Some(-5), Some(-1)), "{bounds:?}");
+        }
+    }
+
+    #[test]
+    fn a_flag_is_not_taken_as_a_bound() {
+        let result = CliArgs::try_parse_from(["mock", "random.integer", "--min", "--max", "5"]);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn the_data_type_help_names_types_that_exist() {
+        let command = CliArgs::command();
+        let argument = command
+            .get_arguments()
+            .find(|argument| argument.get_id() == "data_type")
+            .unwrap();
+        let help = argument.get_help().unwrap().to_string();
+
+        let (_, examples) = help.split_once("(e.g., ").unwrap();
+        for example in examples.trim_end_matches(')').split(", ") {
+            assert!(DataType::from_command(example).is_ok(), "{example}");
+        }
     }
 
     #[test]

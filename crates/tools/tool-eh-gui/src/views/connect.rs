@@ -332,7 +332,7 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
         SaveStatus::Saving(SaveTo::NewProfile { name, .. }) => {
             Some(format!("Saving profile {}", name.as_str()))
         }
-        SaveStatus::Saved => Some("Saved config.json".to_owned()),
+        SaveStatus::Saved => s.form.is_as_saved().then(|| "Saved config.json".to_owned()),
         SaveStatus::Failed(error) => Some(error_preview(&format!("Not saved: {error}")).shown),
     };
     let status = match caption {

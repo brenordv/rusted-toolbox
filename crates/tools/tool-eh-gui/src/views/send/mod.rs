@@ -3,6 +3,7 @@
 pub mod sidebar;
 pub mod template;
 
+use super::areas::show_section;
 use super::details;
 use crate::app::dispatch;
 use crate::send::SendInput;
@@ -96,9 +97,9 @@ pub fn send_keys(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
         press_send(s, tx);
         return true;
     }
-    match area_chord(Section::ALL.len(), key, tx).and_then(|index| Section::ALL.get(index)) {
-        Some(section) => {
-            dispatch(s, Input::SectionPicked(*section));
+    match area_chord(Section::ALL.len(), key, tx) {
+        Some(index) => {
+            show_section(s, index, tx);
             true
         }
         None => false,

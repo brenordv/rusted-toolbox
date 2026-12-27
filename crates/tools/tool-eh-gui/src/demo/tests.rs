@@ -3,6 +3,7 @@ use crate::state::ConnectionState;
 use crate::tasks::new_slot;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::record::StoreOutcome;
+use common_capture_store::config_file::ConfigLoad;
 use common_mock_data::template::Template;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, EngineCommand, EngineEvent, MessageSink, RunEnd};
@@ -611,6 +612,27 @@ fn the_seeded_workspace_lists_two_profiles_that_load_and_one_that_cannot() {
         .collect();
     assert_eq!(ready, [profiles::BILLING, profiles::ORDERS_DEV]);
     assert_eq!(entries.len(), 3);
+}
+
+#[test]
+fn the_seeded_launch_folder_names_the_demo_event_hub() {
+    let root = tempfile::tempdir().unwrap();
+    seed_profiles(root.path()).unwrap();
+
+    let loaded = runtime().block_on(loaded_profile(1, root.path()));
+
+    let Input::ProfileLoaded {
+        result: Ok(ConfigLoad::Loaded(config)),
+        ..
+    } = loaded
+    else {
+        panic!("the launch folder did not load: {loaded:?}");
+    };
+    assert_eq!(
+        config.target.namespace.as_deref(),
+        Some(hub::DEMO_NAMESPACE)
+    );
+    assert_eq!(config.target.event_hub.as_deref(), Some(hub::DEMO_HUB));
 }
 
 #[test]

@@ -23,8 +23,8 @@ pub mod session_log;
 pub mod store_slot;
 pub mod views;
 
-#[cfg(test)]
-pub(crate) mod test_log;
+#[cfg(any(test, feature = "test-harness"))]
+pub mod test_log;
 #[cfg(test)]
 pub(crate) mod test_profiles;
 #[cfg(test)]

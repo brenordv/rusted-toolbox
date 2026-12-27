@@ -119,8 +119,13 @@ pub(crate) fn run_outcome(
                 RunEnd::Stopped => {
                     interrupted = true;
                     if !failed.is_empty() {
+                        let noun = if failed.len() == 1 {
+                            "Partition"
+                        } else {
+                            "Partitions"
+                        };
                         errors.push(anyhow!(
-                            "Partitions {} failed before the stop",
+                            "{noun} {} failed before the stop",
                             display(failed.join(", "))
                         ));
                     }

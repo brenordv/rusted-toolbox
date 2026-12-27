@@ -5,9 +5,10 @@ use crate::test_log::LogCapture;
 use common_capture::filters::TextFilter;
 use common_capture_store::export::{DiskWriteMode, ExportFormat};
 use common_capture_store::names::ToolNames;
-use common_capture_store::test_support::secret_names;
+use common_capture_store::test_support::{failing_secrets, secret_names};
 use common_capture_store::workspace::{ConfigHome, ProfileName, Workspace};
 use rstest::rstest;
+use std::sync::atomic::Ordering;
 
 const PASSWORD: &str = "sentinel-password-7f3a";
 const USERNAME: &str = "sensors";
@@ -63,7 +64,7 @@ const OTHER_TOOL: ToolNames = ToolNames {
 
 /// A profile in a workspace of its own, with the secrets file of its data folder.
 struct Home {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     profile: Profile,
     paths: DataPaths,
     secrets: SecretsStore,
@@ -79,7 +80,7 @@ impl Home {
         let paths = ConfigHome::Profile(profile.clone()).data_paths(DEFAULT_DATA_FOLDER);
         let secrets = SecretsStore::open(&paths, &MQTT_TOOL).unwrap();
         Self {
-            _root: root,
+            root,
             profile,
             paths,
             secrets,
@@ -986,4 +987,436 @@ fn no_debug_text_holds_the_password() {
         format!("{:?}", nothing_given()),
         "SensitiveValues { password: None }"
     );
+}
+
+const OTHER_PASSWORD: &str = "sentinel-password-9b1c";
+
+impl Home {
+    fn profile_name(name: &str) -> ProfileName {
+        ProfileName::parse(name).unwrap()
+    }
+
+    fn workspace(&self) -> Workspace {
+        Workspace::at(self.root.path().to_path_buf())
+    }
+
+    async fn second_profile(&self) -> Profile {
+        self.workspace()
+            .new_profile(&Self::profile_name("second-broker"))
+            .await
+            .unwrap()
+    }
+
+    /// A profile whose folder does not exist, so its `config.json` cannot be written.
+    async fn unwritable_profile(&self) -> Profile {
+        self.workspace()
+            .profile(&Self::profile_name("no-folder"))
+            .await
+            .unwrap()
+    }
+}
+
+fn broker(host: &str, port: u16, username: &str) -> MqttConfig {
+    MqttConfig::new(TargetConfig {
+        host: host.to_owned(),
+        port: Some(port),
+        tls: TlsConfig::Off,
+        auth: AuthConfig {
+            username: Some(username.to_owned()),
+            stored: Some(StoredSecret::LocalDb),
+        },
+    })
+}
+
+fn without_password(mut config: MqttConfig) -> MqttConfig {
+    config.target.auth.stored = None;
+    config
+}
+
+fn save_with(
+    profile: &Profile,
+    config: &MqttConfig,
+    secrets: &SecretsStore,
+    password: &str,
+) -> anyhow::Result<()> {
+    save_config(
+        profile,
+        config,
+        secrets,
+        &given(password, PasswordSource::Flag),
+    )
+}
+
+fn put(secrets: &SecretsStore, name: &str, password: &str) {
+    secrets
+        .put(name, &SecretString::from(password.to_owned()))
+        .unwrap();
+}
+
+/// The stored password a connection of `config` uses.
+fn loaded_password(config: &MqttConfig, secrets: &SecretsStore) -> Option<String> {
+    let input = config
+        .target_input(None, &nothing_given(), Some(secrets), None)
+        .ok()?;
+    exposed(&input).map(str::to_owned)
+}
+
+#[tokio::test]
+async fn a_first_save_removes_no_password_of_the_data_folder() {
+    let home = Home::new().await;
+    put(
+        &home.secrets,
+        "password:other.example:1883:ana",
+        OTHER_PASSWORD,
+    );
+
+    save_with(&home.profile, &example(), &home.secrets, PASSWORD).unwrap();
+
+    assert_eq!(
+        home.secret_names(),
+        [STORED_NAME, "password:other.example:1883:ana"]
+    );
+}
+
+#[tokio::test]
+async fn two_profiles_in_one_data_folder_keep_their_passwords() {
+    let home = Home::new().await;
+    let second = home.second_profile().await;
+    let other = broker("other.example", 1883, "ana");
+
+    save_with(&home.profile, &example(), &home.secrets, PASSWORD).unwrap();
+    save_with(&second, &other, &home.secrets, OTHER_PASSWORD).unwrap();
+
+    assert_eq!(
+        loaded_password(&example(), &home.secrets).as_deref(),
+        Some(PASSWORD)
+    );
+    assert_eq!(
+        loaded_password(&other, &home.secrets).as_deref(),
+        Some(OTHER_PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn a_new_broker_removes_only_the_old_password_of_its_own_profile() {
+    let home = Home::new().await;
+    let second = home.second_profile().await;
+    let other = broker("other.example", 1883, "ana");
+    save_with(&home.profile, &example(), &home.secrets, PASSWORD).unwrap();
+    save_with(&second, &other, &home.secrets, OTHER_PASSWORD).unwrap();
+
+    save_with(
+        &home.profile,
+        &broker("new.example", 1883, "ana"),
+        &home.secrets,
+        "the-new-password",
+    )
+    .unwrap();
+
+    assert_eq!(
+        home.secret_names(),
+        [
+            "password:new.example:1883:ana",
+            "password:other.example:1883:ana"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_profile_that_moves_to_another_data_folder_removes_nothing_there() {
+    let home = Home::new().await;
+    save_with(&home.profile, &example(), &home.secrets, PASSWORD).unwrap();
+    let shared =
+        SecretsStore::open(&DataPaths::new(home.root.path().join("shared")), &MQTT_TOOL).unwrap();
+    put(&shared, STORED_NAME, OTHER_PASSWORD);
+    let mut moved = without_password(example());
+    moved.storage.base_data_folder = "../shared".to_owned();
+
+    save_config(&home.profile, &moved, &shared, &nothing_given()).unwrap();
+
+    assert_eq!(
+        loaded_password(&example(), &shared).as_deref(),
+        Some(OTHER_PASSWORD)
+    );
+    assert_eq!(home.secret_names(), [STORED_NAME]);
+}
+
+#[tokio::test]
+async fn a_config_that_cannot_be_written_puts_the_older_password_back() {
+    let home = Home::new().await;
+    let unwritable = home.unwritable_profile().await;
+    put(&home.secrets, STORED_NAME, OTHER_PASSWORD);
+
+    let error = save_with(&unwritable, &example(), &home.secrets, PASSWORD).unwrap_err();
+
+    assert!(
+        error.to_string().starts_with("Failed to save "),
+        "{error:#}"
+    );
+    assert_eq!(
+        loaded_password(&example(), &home.secrets).as_deref(),
+        Some(OTHER_PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn a_config_that_cannot_be_written_leaves_no_new_password() {
+    let home = Home::new().await;
+    let unwritable = home.unwritable_profile().await;
+    put(
+        &home.secrets,
+        "password:other.example:1883:ana",
+        OTHER_PASSWORD,
+    );
+
+    save_with(&unwritable, &example(), &home.secrets, PASSWORD).unwrap_err();
+
+    assert_eq!(home.secret_names(), ["password:other.example:1883:ana"]);
+}
+
+#[tokio::test]
+async fn a_new_password_that_cannot_be_taken_back_is_reported_without_the_user_name() {
+    let home = Home::new().await;
+    let unwritable = home.unwritable_profile().await;
+    let (secrets, failing) = failing_secrets(Some(PASSWORD)).unwrap();
+
+    let error = save_with(&unwritable, &example(), &secrets, PASSWORD).unwrap_err();
+
+    let text = format!("{error:#}");
+    assert!(failing.load(Ordering::SeqCst));
+    assert!(
+        error
+            .to_string()
+            .contains("the new secret can still be in the secrets file"),
+        "{text}"
+    );
+    assert!(error.to_string().contains(CONFIG_FILE_NAME), "{text}");
+    assert!(text.contains("Failed to save "), "{text}");
+    assert!(!text.contains(USERNAME), "{text}");
+    assert!(!text.contains(PASSWORD), "{text}");
+}
+
+#[rstest]
+#[case::it_does_not_parse(r#"{"tool": "mqtt", "schema_version": 1, "surprise": true}"#)]
+#[case::it_has_another_version(r#"{"tool": "mqtt", "schema_version": 2, "target": {}}"#)]
+#[tokio::test]
+async fn a_save_over_a_config_that_cannot_be_read_removes_nothing_and_warns(
+    #[case] existing: &str,
+) {
+    let home = Home::new().await;
+    home.write_config(existing);
+    put(
+        &home.secrets,
+        "password:other.example:1883:ana",
+        OTHER_PASSWORD,
+    );
+    let logs = LogCapture::start();
+
+    save_with(&home.profile, &example(), &home.secrets, PASSWORD).unwrap();
+
+    assert_eq!(
+        home.secret_names(),
+        [STORED_NAME, "password:other.example:1883:ana"]
+    );
+    let saved = std::fs::read_to_string(home.config_file()).unwrap();
+    assert_eq!(saved, format!("{EXAMPLE}\n"));
+    let lines = logs.at("WARN", "no stored secret was removed");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(CONFIG_FILE_NAME), "{lines:?}");
+    for held in [USERNAME, PASSWORD, "surprise"] {
+        assert!(logs.with(held).is_empty(), "{held}");
+    }
+}
+
+#[tokio::test]
+async fn an_old_password_that_cannot_be_removed_leaves_the_save_done_and_warns() {
+    let home = Home::new().await;
+    let (secrets, failing) = failing_secrets(None).unwrap();
+    save_with(&home.profile, &example(), &secrets, PASSWORD).unwrap();
+    failing.store(true, Ordering::SeqCst);
+    let logs = LogCapture::start();
+
+    save_config(
+        &home.profile,
+        &without_password(example()),
+        &secrets,
+        &nothing_given(),
+    )
+    .unwrap();
+
+    let ConfigLoad::Loaded(saved) = load_config(&home.profile).await.unwrap() else {
+        panic!("expected a loaded config");
+    };
+    assert_eq!(*saved, without_password(example()));
+    let lines = logs.at("WARN", "can remain in the secrets file");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(CONFIG_FILE_NAME), "{lines:?}");
+    assert!(logs.with(USERNAME).is_empty());
+    assert!(logs.with(PASSWORD).is_empty());
+}
+
+/// The two brokers whose names are one when the host is not encoded.
+fn clashing_pair() -> [MqttConfig; 2] {
+    [
+        broker("fe80::1", 1883, "2:ana"),
+        broker("fe80::1:1883", 2, "ana"),
+    ]
+}
+
+/// The name both brokers of [`clashing_pair`] have when the host is not encoded.
+const CLASHING_NAME: &str = "password:fe80::1:1883:2:ana";
+
+#[rstest]
+#[case::ipv6("FE80::1", "password:fe80%3A%3A1:1883:ana")]
+#[case::ipv6_with_a_zone("fe80::1%eth0", "password:fe80%3A%3A1%25eth0:1883:ana")]
+#[case::text_like_an_encoded_host("fe80%3A%3A1", "password:fe80%253a%253a1:1883:ana")]
+#[case::ipv4("192.168.1.20", "password:192.168.1.20:1883:ana")]
+#[case::name("broker.example", "password:broker.example:1883:ana")]
+fn the_secret_name_encodes_only_a_colon_and_a_percent_sign_of_the_host(
+    #[case] host: &str,
+    #[case] expected: &str,
+) {
+    let config = broker(host, 1883, "ana");
+
+    assert_eq!(password_secret_name(&config.target, "ana"), expected);
+}
+
+#[tokio::test]
+async fn an_ipv6_host_and_a_colon_in_the_user_name_never_share_a_password() {
+    let home = Home::new().await;
+    let second = home.second_profile().await;
+    let [first_broker, second_broker] = clashing_pair();
+
+    save_with(&home.profile, &first_broker, &home.secrets, PASSWORD).unwrap();
+    save_with(&second, &second_broker, &home.secrets, OTHER_PASSWORD).unwrap();
+
+    assert_eq!(
+        loaded_password(&first_broker, &home.secrets).as_deref(),
+        Some(PASSWORD)
+    );
+    assert_eq!(
+        loaded_password(&second_broker, &home.secrets).as_deref(),
+        Some(OTHER_PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn a_host_spelled_like_an_encoded_one_finds_no_password_of_the_other() {
+    let home = Home::new().await;
+    save_with(
+        &home.profile,
+        &broker("fe80::1", 1883, "ana"),
+        &home.secrets,
+        PASSWORD,
+    )
+    .unwrap();
+
+    let found = loaded_password(&broker("fe80%3A%3A1", 1883, "ana"), &home.secrets);
+
+    assert_eq!(found, None);
+}
+
+#[tokio::test]
+async fn a_password_under_the_unencoded_name_loads_and_survives_a_save() {
+    let home = Home::new().await;
+    let config = broker("fe80::1", 1883, "ana");
+    put(&home.secrets, "password:fe80::1:1883:ana", PASSWORD);
+
+    let before = loaded_password(&config, &home.secrets);
+    save_config(&home.profile, &config, &home.secrets, &nothing_given()).unwrap();
+    save_config(&home.profile, &config, &home.secrets, &nothing_given()).unwrap();
+
+    assert_eq!(before.as_deref(), Some(PASSWORD));
+    assert_eq!(
+        loaded_password(&config, &home.secrets).as_deref(),
+        Some(PASSWORD)
+    );
+    assert_eq!(home.secret_names(), ["password:fe80::1:1883:ana"]);
+}
+
+#[tokio::test]
+async fn a_new_password_wins_over_the_one_under_the_unencoded_name() {
+    let home = Home::new().await;
+    let config = broker("fe80::1", 1883, "ana");
+    put(&home.secrets, "password:fe80::1:1883:ana", OTHER_PASSWORD);
+
+    save_with(&home.profile, &config, &home.secrets, PASSWORD).unwrap();
+
+    assert_eq!(
+        loaded_password(&config, &home.secrets).as_deref(),
+        Some(PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn one_of_a_clashing_pair_leaves_the_password_the_other_still_reads() {
+    let home = Home::new().await;
+    let [first_broker, second_broker] = clashing_pair();
+    put(&home.secrets, CLASHING_NAME, OTHER_PASSWORD);
+    save_with(&home.profile, &first_broker, &home.secrets, PASSWORD).unwrap();
+
+    save_with(
+        &home.profile,
+        &broker("new.example", 1883, "ana"),
+        &home.secrets,
+        "the-new-password",
+    )
+    .unwrap();
+
+    assert_eq!(
+        loaded_password(&second_broker, &home.secrets).as_deref(),
+        Some(OTHER_PASSWORD)
+    );
+    assert_eq!(
+        home.secret_names(),
+        [
+            "password:fe80::1:1883:2:ana",
+            "password:new.example:1883:ana"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_name_that_can_be_the_unencoded_one_of_an_ipv6_host_is_not_removed() {
+    let home = Home::new().await;
+    let numeric_host = broker("2001", 1883, ":5:1884:ana");
+    let ipv6_host = broker("2001:1883::5", 1884, "ana");
+    put(&home.secrets, "password:2001:1883::5:1884:ana", PASSWORD);
+    save_config(
+        &home.profile,
+        &numeric_host,
+        &home.secrets,
+        &nothing_given(),
+    )
+    .unwrap();
+
+    save_config(
+        &home.profile,
+        &without_password(numeric_host),
+        &home.secrets,
+        &nothing_given(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        loaded_password(&ipv6_host, &home.secrets).as_deref(),
+        Some(PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn the_old_password_of_a_user_name_with_a_colon_is_removed() {
+    let home = Home::new().await;
+    let config = broker("broker.example", 1883, "plant:ana");
+    save_with(&home.profile, &config, &home.secrets, PASSWORD).unwrap();
+
+    save_config(
+        &home.profile,
+        &without_password(config),
+        &home.secrets,
+        &nothing_given(),
+    )
+    .unwrap();
+
+    assert!(home.secret_names().is_empty());
 }

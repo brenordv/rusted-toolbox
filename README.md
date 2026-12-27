@@ -110,9 +110,10 @@ otherwise, stdout carries only data and diagnostics go to stderr, so chaining th
   the safe folder at whatever Dropbox, OneDrive, or Syncthing replicates. Every file is encrypted to your
   public key before the sync client sees it, and the watching machine never holds a secret key. That is
   end-to-end encrypted cloud backup assembled from parts you already have.
-- **seal in a cron job**: `tar cz docs | seal encrypt -R team.txt -o docs.tar.gz.age` backs up to a file that
-  several named people can open and nobody else. Since seal implements the age format, the archives also open
-  with `age` or `rage`; no lock-in to this repo.
+- **seal in a cron job**: `tar cz docs | seal encrypt -R team.txt -o "docs-$(date -I).tar.gz.age"` backs up to
+  a file that several named people can open and nobody else. seal does not replace an existing file, so the
+  date gives each day its own archive. Since seal implements the age format, the archives also open with `age`
+  or `rage`; no lock-in to this repo.
 - **seal-gui for the colleague who will not touch a terminal**: they get drag-and-drop file batches, a
   recipient book, and a Text tab that turns a secret into ASCII armor ready to paste into chat; you stay on
   the CLI. Both speak the same format, so files cross between them freely.

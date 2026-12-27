@@ -1,7 +1,11 @@
+use crate::shown_path::shown_path;
+use chrono::{DateTime, Datelike, Local, Timelike};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use std::cell::Cell;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
@@ -108,7 +112,7 @@ async fn serve_zip(
     let permit = match ZIP_SLOTS.try_acquire() {
         Ok(permit) => permit,
         Err(_) => {
-            debug!(dir = %base.display(), "Zip download slots exhausted; answering 503");
+            debug!(dir = %shown_path(base), "Zip download slots exhausted; answering 503");
             let mut response = warp::reply::with_status(
                 "zip download limit reached, try again later",
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -147,16 +151,21 @@ async fn serve_zip(
 /// Sends each written chunk to the response-body channel. A dropped receiver
 /// (the client disconnected) surfaces as `BrokenPipe`, which unwinds the
 /// whole archive build.
-struct ChannelWriter {
+struct ChannelWriter<'a> {
     tx: mpsc::Sender<io::Result<Vec<u8>>>,
+    /// Set once the archive will never be complete. From then on writes
+    /// succeed and send nothing: `ZipWriter` writes a central directory when
+    /// it drops, and that must neither fail nor reach the client.
+    abandoned: &'a Cell<bool>,
 }
 
-impl Write for ChannelWriter {
+impl Write for ChannelWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if buf.is_empty() {
-            return Ok(0);
+        if buf.is_empty() || self.abandoned.get() {
+            return Ok(buf.len());
         }
         self.tx.blocking_send(Ok(buf.to_vec())).map_err(|_| {
+            self.abandoned.set(true);
             io::Error::new(io::ErrorKind::BrokenPipe, "response body receiver dropped")
         })?;
         Ok(buf.len())
@@ -173,20 +182,24 @@ fn build_zip(
     serve_hidden: bool,
     tx: &mpsc::Sender<io::Result<Vec<u8>>>,
 ) {
-    debug!(dir = %base.display(), roots = roots.len(), "Building zip archive");
+    debug!(dir = %shown_path(base), roots = roots.len(), "Building zip archive");
     if let Err(error) = write_archive(base, roots, serve_hidden, tx) {
         if error.kind() == io::ErrorKind::BrokenPipe {
-            debug!(dir = %base.display(), roots = roots.len(), "Client disconnected during zip stream");
+            warn!(
+                dir = %shown_path(base),
+                roots = roots.len(),
+                "Client disconnected during a zip download; the server continues"
+            );
             return;
         }
-        warn!(dir = %base.display(), roots = roots.len(), error = %error, "Zip production failed");
+        warn!(dir = %shown_path(base), roots = roots.len(), error = %error, "Zip production failed");
         // The 200 already went out; erroring the body stream aborts the
         // connection so the client at least sees a truncated transfer.
         let _ = tx.blocking_send(Err(error));
     }
 }
 
-type StreamArchive = ZipWriter<StreamWriter<BufWriter<ChannelWriter>>>;
+type StreamArchive<'a> = ZipWriter<StreamWriter<BufWriter<ChannelWriter<'a>>>>;
 
 fn write_archive(
     base: &Path,
@@ -194,8 +207,45 @@ fn write_archive(
     serve_hidden: bool,
     tx: &mpsc::Sender<io::Result<Vec<u8>>>,
 ) -> io::Result<()> {
-    let writer = BufWriter::with_capacity(WRITE_BUFFER_SIZE, ChannelWriter { tx: tx.clone() });
+    stream_archive(tx, |archive| {
+        write_entries(archive, base, roots, serve_hidden)
+    })
+}
+
+/// Streams one archive into `tx`: `write_entries` fills it, and its central
+/// directory follows once every entry is in. After an error of `write_entries`
+/// or a failed send no more bytes go out, so what the client holds does not
+/// open as a zip. An error of `ZipWriter::finish` with another cause has no such
+/// promise: the writer drops inside that call and tries to finish once more.
+fn stream_archive(
+    tx: &mpsc::Sender<io::Result<Vec<u8>>>,
+    write_entries: impl FnOnce(&mut StreamArchive) -> io::Result<()>,
+) -> io::Result<()> {
+    let abandoned = Cell::new(false);
+    let writer = BufWriter::with_capacity(
+        WRITE_BUFFER_SIZE,
+        ChannelWriter {
+            tx: tx.clone(),
+            abandoned: &abandoned,
+        },
+    );
     let mut archive = ZipWriter::new_stream(writer);
+
+    if let Err(error) = write_entries(&mut archive) {
+        abandoned.set(true);
+        return Err(error);
+    }
+
+    let mut inner = archive.finish().map_err(zip_to_io_error)?;
+    inner.flush()
+}
+
+fn write_entries(
+    archive: &mut StreamArchive,
+    base: &Path,
+    roots: &[PathBuf],
+    serve_hidden: bool,
+) -> io::Result<()> {
     // large_file keeps zip64 on from the first byte: without it, an entry
     // crossing 4 GiB errors after start_file, which aborts the whole stream.
     let options = SimpleFileOptions::default()
@@ -209,17 +259,17 @@ fn write_archive(
         let metadata = match std::fs::symlink_metadata(root) {
             Ok(metadata) => metadata,
             Err(error) => {
-                warn!(dir = %base.display(), entry = %root.display(), error = %error, "Skipping unreadable entry while building zip");
+                warn!(dir = %shown_path(base), entry = %shown_path(root), error = %error, "Skipping unreadable entry while building zip");
                 continue;
             }
         };
 
         if metadata.is_file() {
-            write_file_entry(&mut archive, base, root, options)?;
+            write_file_entry(archive, base, root, options)?;
             continue;
         }
         if !metadata.is_dir() {
-            warn!(dir = %base.display(), entry = %root.display(), "Skipping non-regular entry while building zip");
+            warn!(dir = %shown_path(base), entry = %shown_path(root), "Skipping non-regular entry while building zip");
             continue;
         }
 
@@ -237,9 +287,9 @@ fn write_archive(
                 Ok(entry) => entry,
                 Err(error) => {
                     warn!(
-                        dir = %base.display(),
-                        error = %error,
-                        cause = error.io_error().map(tracing::field::display),
+                        dir = %shown_path(base),
+                        entry = error.path().map(|path| display(shown_path(path))),
+                        error = error.io_error().map(display),
                         "Skipping unreadable entry while building zip"
                     );
                     continue;
@@ -251,12 +301,11 @@ fn write_archive(
             if !entry.file_type().is_file() {
                 continue;
             }
-            write_file_entry(&mut archive, base, entry.path(), options)?;
+            write_file_entry(archive, base, entry.path(), options)?;
         }
     }
 
-    let mut inner = archive.finish().map_err(zip_to_io_error)?;
-    inner.flush()
+    Ok(())
 }
 
 /// Writes one file into the archive under its `base`-relative name. A file
@@ -275,16 +324,44 @@ fn write_file_entry(
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) => {
-            warn!(dir = %base.display(), entry = %path.display(), error = %error, "Skipping unreadable entry while building zip");
+            warn!(dir = %shown_path(base), entry = %shown_path(path), error = %error, "Skipping unreadable entry while building zip");
             return Ok(());
         }
     };
 
+    // A file without a time that the format can hold is still archived, with
+    // the format's own default of 1980-01-01.
+    let modified = file
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(entry_time)
+        .unwrap_or_default();
+
     archive
-        .start_file(&entry_name, options)
+        .start_file(&entry_name, options.last_modified_time(modified))
         .map_err(zip_to_io_error)?;
     io::copy(&mut file, archive)?;
     Ok(())
+}
+
+/// The local date and time of `modified` as a zip entry stores it, or `None`
+/// outside the years 1980 to 2107 that the format can hold.
+fn entry_time(modified: SystemTime) -> Option<zip::DateTime> {
+    // chrono's own conversion from `SystemTime` panics on a time that it
+    // cannot represent, so this goes through the checked timestamp.
+    let seconds = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let local = DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0)?.with_timezone(&Local);
+
+    zip::DateTime::from_date_and_time(
+        u16::try_from(local.year()).ok()?,
+        u8::try_from(local.month()).ok()?,
+        u8::try_from(local.day()).ok()?,
+        u8::try_from(local.hour()).ok()?,
+        u8::try_from(local.minute()).ok()?,
+        u8::try_from(local.second()).ok()?,
+    )
+    .ok()
 }
 
 fn zip_to_io_error(error: ZipError) -> io::Error {
@@ -343,10 +420,12 @@ fn content_disposition_for(dir_path: &Path, name_suffix: &str) -> HeaderValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
     use http_body_util::BodyExt;
     use std::fs;
     use std::io::Cursor;
     use std::io::Read;
+    use std::time::Duration;
     use tempfile::tempdir;
 
     async fn zip_bytes(dir: &Path, serve_hidden: bool) -> (warp::http::StatusCode, Vec<u8>) {
@@ -465,12 +544,146 @@ mod tests {
         let (tx, rx) = mpsc::channel::<io::Result<Vec<u8>>>(CHANNEL_CAPACITY);
         drop(rx);
 
-        let mut writer = ChannelWriter { tx };
+        let abandoned = Cell::new(false);
+        let mut writer = ChannelWriter {
+            tx,
+            abandoned: &abandoned,
+        };
         let error = writer.write(b"data").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
         // An empty write never touches the channel.
         assert_eq!(writer.write(b"").unwrap(), 0);
         writer.flush().unwrap();
+    }
+
+    #[test]
+    fn channel_writer_takes_writes_without_sending_them_once_abandoned() {
+        let (tx, mut rx) = mpsc::channel::<io::Result<Vec<u8>>>(CHANNEL_CAPACITY);
+        let abandoned = Cell::new(true);
+        let mut writer = ChannelWriter {
+            tx,
+            abandoned: &abandoned,
+        };
+
+        assert_eq!(writer.write(b"data").unwrap(), 4);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn channel_writer_is_abandoned_by_a_failed_send() {
+        let (tx, rx) = mpsc::channel::<io::Result<Vec<u8>>>(CHANNEL_CAPACITY);
+        drop(rx);
+        let abandoned = Cell::new(false);
+        let mut writer = ChannelWriter {
+            tx,
+            abandoned: &abandoned,
+        };
+
+        writer.write(b"data").unwrap_err();
+
+        assert!(abandoned.get());
+        assert_eq!(writer.write(b"more").unwrap(), 4);
+    }
+
+    /// Gives `left` bytes that deflate cannot shrink, then fails.
+    struct FailingSource {
+        left: usize,
+        seed: u64,
+    }
+
+    impl Read for FailingSource {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.left == 0 {
+                return Err(io::Error::other("read failed in the middle"));
+            }
+            let count = buf.len().min(self.left);
+            for byte in &mut buf[..count] {
+                self.seed ^= self.seed << 13;
+                self.seed ^= self.seed >> 7;
+                self.seed ^= self.seed << 17;
+                *byte = self.seed as u8;
+            }
+            self.left -= count;
+            Ok(count)
+        }
+    }
+
+    fn add_failing_entry(archive: &mut StreamArchive) -> io::Result<()> {
+        archive
+            .start_file("cut.bin", SimpleFileOptions::default())
+            .map_err(zip_to_io_error)?;
+        io::copy(
+            &mut FailingSource {
+                left: 2_000_000,
+                seed: 7,
+            },
+            archive,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_read_error_in_an_entry_leaves_bytes_that_do_not_open_as_a_zip() {
+        let (tx, mut rx) = mpsc::channel::<io::Result<Vec<u8>>>(CHANNEL_CAPACITY);
+        let reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = rx.blocking_recv() {
+                bytes.extend(chunk.unwrap());
+            }
+            bytes
+        });
+
+        let error = stream_archive(&tx, add_failing_entry).unwrap_err();
+        drop(tx);
+        let bytes = reader.join().unwrap();
+
+        assert_eq!(error.to_string(), "read failed in the middle");
+        assert!(bytes.len() > 1_000_000, "{} bytes arrived", bytes.len());
+        assert!(zip::ZipArchive::new(Cursor::new(bytes)).is_err());
+    }
+
+    #[test]
+    fn a_receiver_dropped_in_the_middle_of_an_entry_ends_the_build_with_broken_pipe() {
+        let (tx, mut rx) = mpsc::channel::<io::Result<Vec<u8>>>(1);
+        let reader = std::thread::spawn(move || rx.blocking_recv().unwrap().unwrap().len());
+
+        let error = stream_archive(&tx, add_failing_entry).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert!(reader.join().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn an_entry_carries_the_local_modification_time_of_its_file() {
+        let _lock = ZIP_TEST_LOCK.lock().await;
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("dated.txt");
+        fs::write(&path, "x").unwrap();
+        let modified = Local
+            .with_ymd_and_hms(2024, 5, 17, 10, 20, 30)
+            .single()
+            .unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(modified.into()).unwrap();
+        drop(file);
+
+        let (_, bytes) = zip_bytes(dir.path(), false).await;
+
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(
+            archive.by_name("dated.txt").unwrap().last_modified(),
+            Some(zip::DateTime::from_date_and_time(2024, 5, 17, 10, 20, 30).unwrap())
+        );
+    }
+
+    #[test]
+    fn entry_time_is_none_outside_the_years_of_the_format() {
+        let year = Duration::from_secs(366 * 24 * 60 * 60);
+
+        assert_eq!(entry_time(UNIX_EPOCH), None);
+        assert_eq!(entry_time(UNIX_EPOCH - year), None);
+        assert_eq!(entry_time(UNIX_EPOCH + 200 * year), None);
+        assert!(entry_time(UNIX_EPOCH + 50 * year).is_some());
     }
 
     #[test]

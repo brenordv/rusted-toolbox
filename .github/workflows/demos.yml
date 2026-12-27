@@ -29,8 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Rune (eh-gui, seal-gui, dep-check-gui, speak, alert) needs these to build on Linux,
-      # per its README; rodio (common-audio) needs the ALSA development files.
+      # Rune (eh-gui, mqtt-gui, seal-gui, dep-check-gui, speak, alert) needs these to build on
+      # Linux, per its README; rodio (common-audio) needs the ALSA development files.
       - name: Install GUI system libraries
         run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev libasound2-dev
       # The mqtt tape talks to a broker on 127.0.0.1:1883, which Ubuntu's mosquitto package

@@ -12,6 +12,7 @@ use common_gui_capture::views::list::{
     Cell, Column, ColumnHeader, ColumnWidth, Cut, ListHost, ListSpec, preview_column, size_column,
     time_column, time_text,
 };
+use common_gui_rune::scroll::ScrollMemory;
 use eh_core::models::CapturedMessage;
 use rune_kit::Kit;
 
@@ -117,6 +118,10 @@ impl ListHost<CapturedMessage> for AppState {
             ListSection::Export => Input::Archive(ArchiveInput::ClearSelection),
         };
         dispatch(self, input);
+    }
+
+    fn list_scroll(&self, section: ListSection) -> Option<&ScrollMemory> {
+        Some(self.scroll.list(section))
     }
 
     fn visible_rows(&mut self, section: ListSection, end: usize) -> bool {

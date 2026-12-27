@@ -1,11 +1,12 @@
 use super::*;
 use crate::publish::PublishInput;
-use crate::state::{AppState, Input};
+use crate::state::{AppState, Effect, Input};
 use crate::test_harness::builders::{
-    at, compose, connect, home_open, publish_at, publish_ended, publish_progress, publish_summary,
-    start_publish, state,
+    HOME_BROKER, at, compose, connect, home_config, home_open, profile_home, publish_at,
+    publish_ended, publish_progress, publish_summary, start_publish, state, with_profiles,
 };
 use chrono::TimeDelta;
+use common_capture_store::config_file::ConfigLoad;
 use common_gui_capture::compose::PacingChoice;
 use mqtt_core::publisher::PublishProgress;
 use rstest::rstest;
@@ -16,7 +17,7 @@ fn said(s: &AppState) -> (Phase, String, Option<String>) {
         phase,
         phrase,
         detail,
-    } = status(&s.publish, &s.destination());
+    } = status(&s.publish, &s.destination(), s.profiles().loading());
     (phase, phrase, detail)
 }
 
@@ -127,6 +128,34 @@ fn an_issue_no_press_showed_yet_makes_the_section_not_ready(
     );
     assert!(refused.effects.is_empty());
     assert_eq!(said(&s).0, Phase::Issues);
+}
+
+#[test]
+fn while_a_profile_loads_the_section_is_not_ready_and_says_why() {
+    let mut s = with_profiles(ready("1"));
+    let before = said(&s).0;
+
+    let picked = s.apply(Input::ProfilePicked(profile_home(HOME_BROKER)));
+    let loading = said(&s);
+    let press = s.apply(Input::Publish(PublishInput::PublishPressed));
+    let [Effect::LoadProfile { request, .. }] = picked.effects.as_slice() else {
+        panic!("the pick started no load: {:?}", picked.effects);
+    };
+    s.apply(Input::ProfileLoaded {
+        request: *request,
+        result: Ok(ConfigLoad::Loaded(Box::new(home_config()))),
+    });
+
+    assert!(press.effects.is_empty(), "{:?}", press.effects);
+    assert_eq!(
+        loading,
+        expect(
+            Phase::NotReady,
+            "Not ready to publish",
+            "A profile is loading"
+        )
+    );
+    assert_eq!((before, said(&s).0), (Phase::Ready, Phase::Ready));
 }
 
 #[rstest]

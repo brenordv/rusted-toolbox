@@ -455,6 +455,16 @@ pub(crate) fn summary_lines(
             outcome.exported, outcome.failed
         ));
     }
+    if summary.drops > 0 {
+        let times = match summary.drops {
+            1 => "once".to_owned(),
+            count => format!("{count} times"),
+        };
+        lines.push(format!(
+            "The connection dropped {times}; messages published while it was down are possibly \
+             not in the archive."
+        ));
+    }
     lines
 }
 

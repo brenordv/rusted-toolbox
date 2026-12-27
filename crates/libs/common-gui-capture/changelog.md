@@ -49,3 +49,13 @@
 - Search, Export…, the Cancel of the export bar, and Save profile keep the focus while their own work
   or dialog goes on.
 - The views build on Rune at `e21fa624` of the fork `brenordv/rune`.
+- `quit`: a job that fails after the user closed the window opens the window again with its error.
+- `runtime`: `closed_within` logs an archive that did not close in time, and a close that stopped
+  unexpectedly.
+- `views::export`: Return in a field of the search form starts the search. A tool gets the same key
+  for its own rules fields (`RulesSlot::submitted`).
+- `views::connect`: Replace on a stored secret moves the focus to the field for the new secret.
+- `views::ended_sentence`: gives a text the period that it does not have.
+- `live`: a very long interval between the statistics does not stop the window with an overflow.
+- The feature `test-harness` gives other crates the log capture of the tests
+  (`test_log::LogCapture`).

@@ -2,6 +2,7 @@ use super::*;
 use crate::connection::{Qos, TopicFilter};
 use crate::link::IncomingPublish;
 use crate::storage::search::topic_predicate;
+use crate::test_log::LogCapture;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use common_capture::filters::{TextFilter, TimeFilter};
 use common_capture_store::export::{DiskWriteMode, ExportFormat, ExportOptions};
@@ -458,6 +459,135 @@ async fn an_immediate_dump_that_cannot_be_written_fails_the_store_and_keeps_the_
         "{error:#}"
     );
     assert_eq!(fixture.stored_sequences(), [1]);
+}
+
+fn batch(count: i64) -> Vec<ReceivedMessage> {
+    (1..=count)
+        .map(|index| received("t", &format!("body {index}"), index))
+        .collect()
+}
+
+fn sequences(messages: &[MqttMessage]) -> Vec<i64> {
+    messages.iter().map(|message| message.sequence).collect()
+}
+
+/// The dump of the message with this sequence in a [`batch`].
+fn dump_of(fixture: &Fixture, sequence: i64) -> PathBuf {
+    fixture
+        .root
+        .path()
+        .join("inbound")
+        .join("2026-07-02")
+        .join(format!("2026-07-02T12-30-0{sequence}.000--{sequence}.txt"))
+}
+
+#[tokio::test]
+async fn a_batch_is_one_archive_transaction_and_keeps_its_order() {
+    let logs = LogCapture::start();
+    let fixture = Fixture::new();
+
+    let (stored, error) = fixture.sink.store_all(batch(5)).await;
+
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(sequences(&stored), [1, 2, 3, 4, 5]);
+    let bodies: Vec<&str> = stored.iter().map(|message| message.body.as_str()).collect();
+    assert_eq!(bodies, ["body 1", "body 2", "body 3", "body 4", "body 5"]);
+    assert_eq!(fixture.stored_sequences(), [1, 2, 3, 4, 5]);
+    assert_eq!(fixture.last_sequence().as_deref(), Some("5"));
+    assert_eq!(logs.at("TRACE", "Committed an archive batch").len(), 1);
+}
+
+#[tokio::test]
+async fn a_refusal_inside_a_batch_keeps_the_messages_before_it() {
+    let fixture = Fixture::new();
+    raw::write_raw_record(fixture.archive(), ("t", 3), b"not a message").unwrap();
+
+    let (stored, error) = fixture.sink.store_all(batch(5)).await;
+
+    assert_eq!(sequences(&stored), [1, 2]);
+    let error = error.unwrap();
+    assert!(
+        error.to_string().contains("could not be decoded"),
+        "{error:#}"
+    );
+    assert_eq!(fixture.archive().get(("t", 2)).unwrap().unwrap(), stored[1]);
+    assert_eq!(fixture.last_sequence().as_deref(), Some("2"));
+    assert_eq!(fixture.archive().write_failure(), None);
+}
+
+#[tokio::test]
+async fn a_storage_failure_stores_nothing_of_the_batch() {
+    let (archive, failing) = failing_archive::<MqttMessage>(&MQTT_ARCHIVE).unwrap();
+    let sink = ArchiveSink::new(archive.clone(), no_dumps(), CaptureFilters::default());
+    failing.store(true, Ordering::SeqCst);
+
+    let (stored, error) = sink.store_all(batch(3)).await;
+    failing.store(false, Ordering::SeqCst);
+
+    assert!(stored.is_empty(), "{stored:?}");
+    let error = error.unwrap();
+    assert!(
+        error.to_string().contains("simulated disk failure"),
+        "{error:#}"
+    );
+    assert_eq!(archive.get(("t", 1)).unwrap(), None);
+    assert_eq!(last_sequence(&archive), None);
+}
+
+#[rstest::rstest]
+#[case::immediate(DiskWriteMode::Immediate)]
+#[case::at_end(DiskWriteMode::AtEnd)]
+#[tokio::test]
+async fn every_message_of_a_batch_gets_its_dump(#[case] mode: DiskWriteMode) {
+    let fixture = Fixture::with_dumps(mode, CaptureFilters::default());
+
+    let (_, error) = fixture.sink.store_all(batch(4)).await;
+    fixture.sink.finish(|_| {}).await.unwrap();
+
+    assert!(error.is_none(), "{error:?}");
+    for sequence in 1..=4 {
+        let dumped = std::fs::read_to_string(dump_of(&fixture, sequence)).unwrap();
+        assert_eq!(dumped, format!("body {sequence}"));
+    }
+}
+
+#[tokio::test]
+async fn a_dump_that_fails_inside_a_batch_is_the_error_and_the_later_ones_are_written() {
+    let fixture = Fixture::with_dumps(DiskWriteMode::Immediate, CaptureFilters::default());
+    std::fs::create_dir_all(dump_of(&fixture, 2)).unwrap();
+
+    let (stored, error) = fixture.sink.store_all(batch(4)).await;
+
+    assert_eq!(sequences(&stored), [1, 2, 3, 4]);
+    let error = format!("{:#}", error.unwrap());
+    assert!(
+        error.contains("Failed to write the message file") && error.contains("--2.txt"),
+        "{error}"
+    );
+    assert_eq!(fixture.stored_sequences(), [1, 2, 3, 4]);
+    for sequence in [1, 3, 4] {
+        assert!(dump_of(&fixture, sequence).is_file(), "{sequence}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_the_error_of_a_batch_and_a_failed_dump_beside_it_is_logged() {
+    let logs = LogCapture::start();
+    let fixture = Fixture::with_dumps(DiskWriteMode::Immediate, CaptureFilters::default());
+    std::fs::create_dir_all(dump_of(&fixture, 1)).unwrap();
+    raw::write_raw_record(fixture.archive(), ("t", 3), b"not a message").unwrap();
+
+    let (stored, error) = fixture.sink.store_all(batch(4)).await;
+
+    assert_eq!(sequences(&stored), [1, 2]);
+    let error = error.unwrap();
+    assert!(
+        error.to_string().contains("could not be decoded"),
+        "{error:#}"
+    );
+    let failed = logs.at("WARN", "Failed to write the message file");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("--1.txt"), "{failed:?}");
 }
 
 #[rstest::rstest]

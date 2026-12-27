@@ -1,6 +1,6 @@
 use super::builders::{
     FACTORY_FLOOR, HOME_BROKER, HOME_HOST, cannot_load, home_config, listing, profile, state,
-    test_workspace, with_profiles,
+    stopped, test_workspace, with_profiles,
 };
 use super::scenes::{
     PICKER, first_sheet, home_sheet, load_failed, locked_sheet, pick, picker_open, picker_options,
@@ -9,8 +9,10 @@ use super::scenes::{
 use super::services::ServiceCall;
 use super::{Harness, lists, shared};
 use crate::services::CreateRequest;
-use crate::state::Input;
-use crate::views::{HOST_KEY, PASSWORD_KEY, PILL_KEY, PILL_SCROLL_KEY, SAVE_PROFILE_KEY};
+use crate::state::{Input, SheetPurpose};
+use crate::views::{
+    HOST_KEY, PASSWORD_KEY, PILL_KEY, PILL_SCROLL_KEY, SAVE_PROFILE_KEY, TLS_KEY, TOPICS_KEY,
+};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::profiles::NO_PROFILES;
@@ -20,6 +22,7 @@ use common_gui_capture::views::profiles::{
 };
 use common_gui_rune::tokens::WORKSPACE_SIZE;
 use mqtt_core::config::MqttConfig;
+use rstest::rstest;
 use rune::Key;
 
 const NOT_SAVED: &str = "Not saved. Save as profile… keeps these settings.";
@@ -223,6 +226,69 @@ fn a_saved_profile_is_named_in_the_footer() {
     h.deliver(Input::ConfigSaved(Ok(())));
 
     assert!(h.has_text("Saved profile home-broker"));
+}
+
+fn type_a_host(h: &mut Harness) {
+    h.type_into(HOST_KEY, "typed.example");
+}
+
+fn turn_tls_on(h: &mut Harness) {
+    h.scroll_to(TLS_KEY);
+    h.press(TLS_KEY);
+}
+
+fn type_topics(h: &mut Harness) {
+    h.type_into(TOPICS_KEY, "garage/#");
+}
+
+fn type_a_password(h: &mut Harness) {
+    h.rt.state
+        .form
+        .password_edit_mut()
+        .replace_text("marker-new");
+    h.rt.invalidate();
+    shared::settle(&mut h.rt);
+}
+
+#[rstest]
+#[case::host(type_a_host)]
+#[case::tls(turn_tls_on)]
+#[case::topics(type_topics)]
+#[case::password(type_a_password)]
+fn the_footer_calls_a_profile_saved_only_while_the_sheet_holds_what_was_saved(
+    #[case] edit: fn(&mut Harness),
+    #[values(false, true)] while_saving: bool,
+) {
+    let mut h = home_sheet(WORKSPACE_SIZE);
+    h.press(SAVE_PROFILE_KEY);
+
+    if while_saving {
+        edit(&mut h);
+        h.deliver(Input::ConfigSaved(Ok(())));
+    } else {
+        h.deliver(Input::ConfigSaved(Ok(())));
+        edit(&mut h);
+    }
+
+    assert!(!h.has_text("Saved profile home-broker"));
+}
+
+#[test]
+fn the_footer_calls_no_profile_saved_while_the_form_lacks_the_password_its_session_took() {
+    let mut h = home_sheet(WORKSPACE_SIZE);
+    h.rt.state.form.use_no_password();
+    h.press(SAVE_PROFILE_KEY);
+    h.deliver(Input::ConfigSaved(Ok(())));
+    let saved = h.has_text("Saved profile home-broker");
+    type_a_password(&mut h);
+    let (session, _commands) = h.start_session();
+    h.deliver(stopped(session));
+
+    h.deliver(Input::OpenSheet(SheetPurpose::Connect));
+
+    assert!(saved && h.state().sheet.is_some());
+    assert!(h.state().form.password_is_missing());
+    assert!(!h.has_text("Saved profile home-broker"));
 }
 
 #[test]

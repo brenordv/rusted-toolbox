@@ -1,21 +1,21 @@
 //! Ctrl-C during an export, sent as SIGINT.
 
 use super::*;
-use std::io::Read;
-use std::process::ChildStdout;
+use std::time::{Duration, Instant};
 
 const MESSAGES: u64 = 20_000;
 
-/// Reads `stdout` until `needle` has appeared, returning everything read.
-fn read_until(stdout: &mut ChildStdout, needle: &str) -> Vec<u8> {
-    let mut seen = Vec::new();
-    let mut buffer = [0_u8; 4096];
-    while !String::from_utf8_lossy(&seen).contains(needle) {
-        let read = stdout.read(&mut buffer).unwrap();
-        assert_ne!(read, 0, "mqtt closed stdout before printing {needle:?}");
-        seen.extend_from_slice(&buffer[..read]);
+/// Waits until `folder` holds a file: the first sign of a running export, whose progress line
+/// reaches a pipe only at the end.
+fn wait_for_a_file(folder: &Path) {
+    let started = Instant::now();
+    while files_under(folder).is_empty() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "mqtt exported no file in 60 s"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
-    seen
 }
 
 /// The exported count from the summary line `Exported: N | Skipped (already exported): ...`.
@@ -43,30 +43,29 @@ async fn interrupt_export_exits_130() {
             .unwrap();
     }
     sink.close().await.unwrap();
-    let mut child = mqtt_command(root.path(), &["export"])
+    let exports = data.join("exports");
+    let child = mqtt_command(root.path(), &["export"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut stdout = child.stdout.take().unwrap();
-    let mut seen = read_until(&mut stdout, "Exported: ");
+    wait_for_a_file(&exports);
 
     let signalled = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
         .unwrap();
-    stdout.read_to_end(&mut seen).unwrap();
-    let status = child.wait().unwrap();
+    let output = child.wait_with_output().unwrap();
 
     assert!(signalled.success());
-    let stdout = String::from_utf8_lossy(&seen).into_owned();
-    assert_eq!(status.code(), Some(130), "{stdout}");
+    let stdout = stdout_of(&output);
+    assert_eq!(output.status.code(), Some(130), "{stdout}");
     assert!(
         stdout.contains("Cancelled; every written file is complete."),
         "{stdout}"
     );
     let exported = summary_exported_count(&stdout);
     assert!(exported < MESSAGES, "the export ran to the end: {stdout}");
-    let written = files_under(&data.join("exports"));
+    let written = files_under(&exports);
     assert_eq!(written.len() as u64, exported);
 }

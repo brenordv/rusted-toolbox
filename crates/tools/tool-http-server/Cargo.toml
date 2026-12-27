@@ -13,6 +13,7 @@ common-cli = { workspace = true }
 
 # External
 anyhow = { workspace = true }
+chrono = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
 httpdate = { workspace = true }

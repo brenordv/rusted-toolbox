@@ -9,6 +9,7 @@ use common_cli::app_logger::FileLogging;
 use common_gui_capture::views::export::{
     ArchiveHost, ArchiveWords, export_content, export_sidebar,
 };
+use common_gui_rune::scroll::ScrollMemory;
 use eh_core::models::CapturedMessage;
 use rune::{Cx, El};
 use rune_kit::Kit;
@@ -52,5 +53,9 @@ impl ArchiveHost<CapturedMessage> for AppState {
             FileLogging::Writing(_) => true,
             FileLogging::Off | FileLogging::Failed { .. } => false,
         }
+    }
+
+    fn search_scroll(&self) -> Option<&ScrollMemory> {
+        Some(&self.scroll.search_form)
     }
 }

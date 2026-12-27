@@ -1,7 +1,9 @@
 //! Identity and recipient handling: generation, the standard age identity
 //! file (save and load), and recipient parsing from literals and files.
-//! Secret key material only ever exists as `SecretString`; its string form
-//! leaves that wrapper exactly once, inside [`write_identity`].
+//! Only [`write_identity`] turns a secret key into text, and it writes that
+//! text straight from its `SecretString`. [`load_identities`] reads an
+//! identity file into plain buffers (the bytes and the decoded text), which
+//! are freed but not wiped.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind};
@@ -15,8 +17,9 @@ use anyhow::{Context, anyhow, bail};
 use common_file_utils::permissions::{create_dir_all_owner_only, open_owner_only};
 
 use crate::errors::{
-    MSG_NO_RECIPIENTS, identity_exists, identity_file_malformed, identity_file_unreadable,
-    invalid_recipient_in_file, invalid_recipient_literal, recipient_file_unreadable,
+    MSG_NO_RECIPIENTS, MSG_NOT_TEXT, identity_exists, identity_file_malformed,
+    identity_file_unreadable, invalid_recipient_in_file, invalid_recipient_literal,
+    recipient_file_unreadable,
 };
 
 /// Generates a fresh hybrid post-quantum identity (ML-KEM-768 plus X25519).
@@ -120,6 +123,37 @@ fn write_identity_lines(
     writeln!(out, "{}", secret_key.expose_secret())
 }
 
+/// Reads a text file: UTF-16 when it starts with a UTF-16 byte order mark,
+/// UTF-8 otherwise. The byte order mark is not part of the result. Windows
+/// PowerShell 5.1 writes UTF-16 for `>`, and some editors put a mark in front
+/// of UTF-8.
+///
+/// # Errors
+/// When the file cannot be read, or its bytes are not text in that encoding;
+/// the error never holds any of the content.
+fn read_text(path: &Path) -> anyhow::Result<String> {
+    let bytes = fs::read(path)?;
+    let text = match bytes.as_slice() {
+        [0xFF, 0xFE, units @ ..] => decode_utf16(units, u16::from_le_bytes),
+        [0xFE, 0xFF, units @ ..] => decode_utf16(units, u16::from_be_bytes),
+        [0xEF, 0xBB, 0xBF, text @ ..] => str::from_utf8(text).ok().map(str::to_owned),
+        text => str::from_utf8(text).ok().map(str::to_owned),
+    };
+    text.context(MSG_NOT_TEXT)
+}
+
+/// `bytes` as UTF-16 text; `None` when a unit is cut in half or a surrogate
+/// has no partner.
+fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Option<String> {
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    char::decode_utf16(pairs.iter().map(|pair| unit(*pair)))
+        .collect::<Result<String, _>>()
+        .ok()
+}
+
 /// Parses each file as an age identity file: blank lines and `#` comments are
 /// ignored, every remaining line must parse as an identity. A malformed line
 /// is reported by file and 1-based line number only, never by content.
@@ -127,7 +161,7 @@ pub fn load_identities(paths: &[PathBuf]) -> anyhow::Result<Vec<Identity>> {
     let mut identities = Vec::new();
 
     for path in paths {
-        let content = fs::read_to_string(path).with_context(|| identity_file_unreadable(path))?;
+        let content = read_text(path).with_context(|| identity_file_unreadable(path))?;
 
         for (line_no, line) in content.lines().enumerate() {
             let line = line.trim();
@@ -157,7 +191,7 @@ pub fn parse_recipients(literals: &[String], files: &[PathBuf]) -> anyhow::Resul
     }
 
     for path in files {
-        let content = fs::read_to_string(path).with_context(|| recipient_file_unreadable(path))?;
+        let content = read_text(path).with_context(|| recipient_file_unreadable(path))?;
 
         for (line_no, line) in content.lines().enumerate() {
             let line = line.trim();
@@ -179,6 +213,8 @@ pub fn parse_recipients(literals: &[String], files: &[PathBuf]) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn rendered(err: &anyhow::Error) -> String {
@@ -375,6 +411,104 @@ mod tests {
             "{chain}"
         );
         assert!(!chain.contains("OLDERKIND"), "chain must not echo the line");
+    }
+
+    fn utf8(text: &str) -> Vec<u8> {
+        text.as_bytes().to_vec()
+    }
+
+    fn utf8_with_bom(text: &str) -> Vec<u8> {
+        [b"\xEF\xBB\xBF", text.as_bytes()].concat()
+    }
+
+    fn utf16_le(text: &str) -> Vec<u8> {
+        "\u{FEFF}"
+            .encode_utf16()
+            .chain(text.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+
+    fn utf16_be(text: &str) -> Vec<u8> {
+        "\u{FEFF}"
+            .encode_utf16()
+            .chain(text.encode_utf16())
+            .flat_map(u16::to_be_bytes)
+            .collect()
+    }
+
+    fn utf16_cut_in_a_character(text: &str) -> Vec<u8> {
+        let mut bytes = utf16_le(text);
+        bytes.pop();
+        bytes
+    }
+
+    fn utf16_with_half_a_pair(text: &str) -> Vec<u8> {
+        let mut bytes = utf16_le(text);
+        bytes.extend(0xD800_u16.to_le_bytes());
+        bytes
+    }
+
+    fn latin1_with_an_accent(text: &str) -> Vec<u8> {
+        [text.as_bytes(), b"# caf\xE9\n"].concat()
+    }
+
+    #[rstest]
+    #[case::utf8(utf8)]
+    #[case::utf8_with_bom(utf8_with_bom)]
+    #[case::utf16_le(utf16_le)]
+    #[case::utf16_be(utf16_be)]
+    fn identity_and_recipient_files_load_in_each_text_encoding(
+        #[case] encode: fn(&str) -> Vec<u8>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = generate_identity();
+        let public_key = public_key_of(&identity);
+        let key_file = dir.path().join("id.txt");
+        let recipients_file = dir.path().join("recipients.txt");
+        let identity_text = format!("# équipe\r\n{}\r\n", secret_line(&identity));
+        fs::write(&key_file, encode(&identity_text)).unwrap();
+        fs::write(&recipients_file, encode(&format!("{public_key}\r\n"))).unwrap();
+
+        let identities = load_identities(&[key_file]).unwrap();
+        let recipients = parse_recipients(&[], &[recipients_file]).unwrap();
+
+        assert_eq!(identities.len(), 1);
+        assert_eq!(public_key_of(&identities[0]), public_key);
+        assert_eq!(recipients.len(), 1);
+        assert_eq!(recipients[0].to_string(), public_key);
+    }
+
+    #[rstest]
+    #[case::odd_length_utf16(utf16_cut_in_a_character)]
+    #[case::unpaired_surrogate(utf16_with_half_a_pair)]
+    #[case::not_utf8_and_no_bom(latin1_with_an_accent)]
+    fn a_key_file_in_no_known_text_encoding_is_refused_by_path_only(
+        #[case] encode: fn(&str) -> Vec<u8>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = generate_identity();
+        let key_file = dir.path().join("id.txt");
+        let recipients_file = dir.path().join("recipients.txt");
+        fs::write(&key_file, encode(&format!("{}\n", secret_line(&identity)))).unwrap();
+        fs::write(
+            &recipients_file,
+            encode(&format!("{}\n", public_key_of(&identity))),
+        )
+        .unwrap();
+
+        let from_identity = rendered(&load_identities_err(std::slice::from_ref(&key_file)));
+        let from_recipients =
+            rendered(&parse_recipients(&[], std::slice::from_ref(&recipients_file)).unwrap_err());
+
+        for (chain, path) in [
+            (&from_identity, &key_file),
+            (&from_recipients, &recipients_file),
+        ] {
+            assert!(chain.contains(&path.display().to_string()), "{chain}");
+            assert!(chain.contains("not UTF-8 or UTF-16 text"), "{chain}");
+        }
+        assert!(!format!("{from_identity:?}").contains("AGE-SECRET-KEY"));
     }
 
     #[test]

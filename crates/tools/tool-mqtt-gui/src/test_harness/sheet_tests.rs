@@ -74,6 +74,7 @@ fn a_ca_file_is_picked_with_the_file_dialog_and_cleared() {
 
     assert_eq!(picked.as_deref(), Some("ca.crt"));
     assert_eq!(h.state().form.ca_file, None);
+    assert_eq!(h.focused().as_deref(), Some(CHOOSE_CA_KEY));
 }
 
 #[test]

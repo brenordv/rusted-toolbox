@@ -13,7 +13,7 @@ Options:
                                   history: prefer the MQTT_PASSWORD environment variable, or save it
                                   once with --profile NAME --save-config
       --client-id <ID>            Client id for this run; never saved [default: mqtt plus 16 hex
-                                  characters, new for each connection]
+                                  characters, new for each run]
       --save-config               Save this run's settings to the profile (the password goes to the
                                   secrets file of its data folder, not encrypted), then continue
   -b, --base-data-folder <PATH>   Data folder holding the archive and the secrets file [default:

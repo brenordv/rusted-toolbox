@@ -140,6 +140,42 @@ fn a_topic_filter_with_an_issue_disables_search_until_it_is_fixed() {
 }
 
 #[test]
+fn return_in_the_topic_filter_starts_one_search() {
+    let mut h = export_section(WORKSPACE_SIZE);
+    h.type_into(TOPIC_FILTER_KEY, "home/#");
+
+    h.key(Key::Enter);
+    h.key(Key::Enter);
+
+    let calls = h.take_calls();
+    let [ServiceCall::SearchArchive(request)] = calls.as_slice() else {
+        panic!("expected one search, got {calls:?}");
+    };
+    assert!(request.also.is_some());
+}
+
+#[test]
+fn return_in_a_topic_filter_with_an_issue_starts_no_search() {
+    let mut h = export_section(WORKSPACE_SIZE);
+    h.type_into(TOPIC_FILTER_KEY, "home/#/x");
+
+    h.key(Key::Enter);
+
+    assert!(shared::focus_is_inside(&h.rt, TOPIC_FILTER_KEY));
+    assert!(h.take_calls().is_empty());
+}
+
+#[test]
+fn the_section_chords_still_work_in_the_topic_filter() {
+    let mut h = export_section(WORKSPACE_SIZE);
+    h.press(TOPIC_FILTER_KEY);
+
+    h.section_chord(Section::Read);
+
+    assert_eq!(h.state().section, Section::Read);
+}
+
+#[test]
 fn clear_empties_the_topic_filter_too() {
     let mut h = searched(WORKSPACE_SIZE);
     h.type_into(TOPIC_FILTER_KEY, "home/#");

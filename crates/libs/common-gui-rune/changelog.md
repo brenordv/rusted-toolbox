@@ -58,6 +58,7 @@
   digit strips of a rolling number.
 - The `test-harness` feature turns on `rune/json`. The `demo` feature turns on `rune/devtools` and
   `rune/keys-overlay`, which shows the keys and the taps in a recording.
+- `keys::is_submit`: tells a tool that the user pressed Return in a single-line field.
 - New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,

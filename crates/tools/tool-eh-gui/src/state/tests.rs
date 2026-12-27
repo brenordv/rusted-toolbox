@@ -1,6 +1,6 @@
 use super::*;
 use crate::archive::test_support::{messages as archive_messages, page as archive_page};
-use crate::form::SecretSource;
+use crate::form::{AuthChoice, CredentialChoice, SecretKind, SecretSource};
 use crate::read::RULES_SPEC;
 use chrono::TimeDelta;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
@@ -486,6 +486,20 @@ fn a_stop_with_a_failed_partition_fails_naming_it() {
 }
 
 #[test]
+fn a_stop_with_one_failed_partition_names_it_in_the_singular() {
+    let mut f = fixture();
+    let id = f.stopping();
+
+    f.apply(done(
+        id,
+        Ok(summary(RunEnd::Stopped, &["1"])),
+        clean_finish(),
+    ));
+
+    assert_eq!(f.failed_text(), "Partition 1 failed before the stop");
+}
+
+#[test]
 fn a_failed_run_fails_with_its_reason() {
     let mut f = fixture();
     let (id, _) = f.connected();
@@ -493,17 +507,27 @@ fn a_failed_run_fails_with_its_reason() {
     f.apply(done(
         id,
         Ok(summary(
-            RunEnd::Failed("partitions 0 failed".to_owned()),
+            RunEnd::Failed("partition 0 failed".to_owned()),
             &["0"],
         )),
         clean_finish(),
     ));
 
-    assert_eq!(f.failed_text(), "The run failed: partitions 0 failed");
+    assert_eq!(f.failed_text(), "The run failed: partition 0 failed");
 }
 
-#[test]
-fn unwritten_message_files_fail_the_session() {
+#[rstest::rstest]
+#[case::one(
+    1,
+    "1 message file could not be written; the message is in the archive, and the \
+     Export section can write it"
+)]
+#[case::two(
+    2,
+    "2 message files could not be written; the messages are in the archive, and the \
+     Export section can write them"
+)]
+fn unwritten_message_files_fail_the_session(#[case] failed: u64, #[case] expected: &str) {
     let mut f = fixture();
     let id = f.stopping();
 
@@ -511,17 +535,12 @@ fn unwritten_message_files_fail_the_session() {
         id,
         Ok(summary(RunEnd::Stopped, &[])),
         Ok(ExportOutcome {
-            failed: 2,
+            failed,
             ..ExportOutcome::default()
         }),
     ));
 
-    assert!(
-        f.failed_text()
-            .starts_with("2 message file(s) could not be written"),
-        "{}",
-        f.failed_text()
-    );
+    assert_eq!(f.failed_text(), expected);
 }
 
 #[test]
@@ -699,6 +718,8 @@ fn force_quit_is_ignored_when_nothing_is_still_finishing() {
     ));
 }
 
+const DISK_FULL: &str = "disk full";
+
 /// A job a closed window waits for, other than a session.
 #[derive(Clone, Copy, Debug)]
 enum Waiting {
@@ -732,6 +753,33 @@ impl Fixture {
             Waiting::Send => {
                 let run = self.send_running();
                 send_finished(run, eh_core::producer::SendEnd::Cancelled)
+            }
+        }
+    }
+
+    /// Starts `job`; returns the input that ends it with the failure [`DISK_FULL`].
+    fn start_failing(&mut self, job: Waiting) -> Input {
+        let failure = DISK_FULL.to_owned();
+        match job {
+            Waiting::Save => {
+                self.apply(Input::SavePressed);
+                Input::ConfigSaved(Err(failure))
+            }
+            Waiting::ReadExport => {
+                let (owner, key) = self.message_export_running(ListSection::Read);
+                message_export_done(ListSection::Read, owner, key, Err(failure))
+            }
+            Waiting::ArchiveExport => {
+                let (owner, key) = self.message_export_running(ListSection::Export);
+                message_export_done(ListSection::Export, owner, key, Err(failure))
+            }
+            Waiting::Bulk => {
+                let export = self.bulk_running();
+                bulk_done(export, Err(failure))
+            }
+            Waiting::Send => {
+                let run = self.send_running();
+                send_finished(run, eh_core::producer::SendEnd::Failed(failure))
             }
         }
     }
@@ -824,6 +872,73 @@ fn the_waited_job_ending_takes_the_notice_and_force_quit_away_without_quitting(
     assert_eq!(f.state.waited(), None);
     assert!(!has_quit(&forced));
     assert!(!f.state.window_is_closed());
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+#[case::send(Waiting::Send)]
+fn a_job_that_fails_after_the_close_brings_the_window_back_with_the_failure(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start_failing(job);
+    f.apply(Input::WindowClosed(base_time()));
+
+    let failed = f.apply(end);
+
+    assert!(has_reopen(&failed) && !has_quit(&failed));
+    assert!(!f.state.window_is_closed());
+    let toasts: Vec<&str> = f
+        .state
+        .toasts()
+        .entries()
+        .iter()
+        .map(|entry| entry.options.text.as_str())
+        .collect();
+    assert!(
+        matches!(toasts.as_slice(), [text] if text.contains(DISK_FULL)),
+        "{toasts:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+fn a_job_that_ends_well_after_the_close_quits(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start(job);
+    f.apply(Input::WindowClosed(base_time()));
+
+    let ended = f.apply(end);
+
+    assert!(has_quit(&ended) && !has_reopen(&ended));
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+#[case::send(Waiting::Send)]
+fn a_job_that_fails_after_force_quit_opens_no_window(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start_failing(job);
+    let closed = base_time();
+    f.close_and_wait_past_the_bound(closed);
+    f.apply(Input::ForceQuit);
+    let again = closed + TimeDelta::seconds(60);
+    f.apply(Input::WindowClosed(again));
+
+    let overdue = f.apply(Input::Tick(
+        again + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    let failed = f.apply(end);
+
+    assert!(!has_reopen(&overdue));
+    assert!(!has_reopen(&failed) && !has_quit(&failed));
 }
 
 #[test]
@@ -1036,6 +1151,38 @@ fn a_secret_typed_while_saving_stays_typed() {
 
     assert!(!f.state.form.connection_string.is_stored());
     assert_eq!(typed_text(&f.state), "typed-after-save");
+}
+
+fn use_a_client_secret(form: &mut ConnectForm) {
+    form.set_auth(AuthChoice::Credential);
+    form.credential = CredentialChoice::ClientSecret;
+    form.namespace.replace_text("orders.servicebus.windows.net");
+    form.event_hub.replace_text("orders");
+    form.tenant_id.replace_text("tenant");
+    form.client_id.replace_text("client");
+    form.client_secret.edit_mut().replace_text("marker-client");
+}
+
+#[rstest::rstest]
+#[case::connection_string(|_: &mut ConnectForm| {}, SecretKind::ConnectionString)]
+#[case::client_secret(use_a_client_secret, SecretKind::ClientSecret)]
+fn a_secret_a_session_took_while_its_save_ran_is_stored_once_the_save_lands(
+    #[case] fill: fn(&mut ConnectForm),
+    #[case] secret: SecretKind,
+) {
+    let mut f = fixture();
+    f.with_hub();
+    fill(&mut f.state.form);
+    f.apply(Input::SavePressed);
+    f.with_session();
+    let taken = f.state.form.typed_secret();
+
+    f.apply(Input::ConfigSaved(Ok(())));
+
+    assert_eq!(taken, None);
+    assert_eq!(f.state.form.stored_secret(), Some(secret));
+    assert!(f.state.form.is_as_saved());
+    assert_ne!(f.state.send.destination, crate::send::Destination::Missing);
 }
 
 #[test]

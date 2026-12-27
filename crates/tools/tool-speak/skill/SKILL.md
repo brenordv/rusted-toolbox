@@ -66,6 +66,6 @@ takes to say.
 ## First run
 
 When stderr says `speak has no speech server set yet`, stop. Tell the user speak needs its
-server once, and give them the two ways the message lists: run `speak` once in their own
-terminal and answer the two questions, or run `speak --gui` and save the server in
+server once, and give them the two ways the message lists: run `speak "Hello"` once in their
+own terminal and answer the two questions, or run `speak --gui` and save the server in
 Settings. Do not try to set it up for them (hard rule 2).

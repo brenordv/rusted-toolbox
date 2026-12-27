@@ -9,6 +9,7 @@ use crate::state::{
     AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, SheetPurpose,
     still_finishing_text,
 };
+use common_gui_capture::views::ended_sentence;
 use common_gui_rune::notices::details_button;
 use common_gui_rune::tokens::CAPTION_ROW_HEIGHT;
 use common_gui_rune::{icons, parts};
@@ -212,14 +213,5 @@ pub(super) fn topic_filters(count: usize) -> String {
     match count {
         1 => "1 topic filter".to_owned(),
         count => format!("{count} topic filters"),
-    }
-}
-
-/// `text` ending as a sentence, so another one can follow it.
-pub(super) fn ended_sentence(text: &str) -> String {
-    if text.ends_with(['.', '!', '?', '…']) {
-        text.to_owned()
-    } else {
-        format!("{text}.")
     }
 }

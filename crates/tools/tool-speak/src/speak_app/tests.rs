@@ -208,7 +208,7 @@ async fn no_config_and_nobody_to_ask_gives_the_two_ways_out_and_creates_nothing(
 
     let message = error.to_string();
     assert!(
-        message.contains("Run `speak` once in a terminal"),
+        message.contains("Run `speak \"Hello\"` once in a terminal"),
         "{message}"
     );
     assert!(message.contains("`speak --gui`"), "{message}");

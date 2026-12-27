@@ -37,7 +37,7 @@ pub struct CommonToolArgs {
     #[arg(long = "log-to-file")]
     pub log_to_file: bool,
 
-    /// Rotate the log file by day
+    /// Add the start date to the log file name, for one file per day
     #[arg(long = "rotate-log-file-by-day")]
     pub rotate_log_file_by_day: bool,
 }
@@ -183,7 +183,7 @@ pub struct CommonToolArgsNoVerbose {
     #[arg(long = "log-to-file")]
     pub log_to_file: bool,
 
-    /// Rotate the log file by day
+    /// Add the start date to the log file name, for one file per day
     #[arg(long = "rotate-log-file-by-day")]
     pub rotate_log_file_by_day: bool,
 }

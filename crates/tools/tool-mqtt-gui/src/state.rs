@@ -67,6 +67,7 @@ pub enum SaveStatus {
     Idle,
     /// A save runs to where `SaveTo` says.
     Saving(SaveTo),
+    /// The last save landed. The sheet says so while [`ConnectForm::is_as_saved`].
     Saved,
     Failed(String),
 }
@@ -432,6 +433,9 @@ impl AppState {
         if read.rows_landed {
             out.motion = Motion::Instant;
         }
+        if read.export_failed {
+            self.reopen_for_failure("message export", out);
+        }
     }
 
     /// The form's config with the read rules in force, so a session's first filters and a saved
@@ -462,7 +466,8 @@ impl AppState {
         }
         let (mut config, given) = self.config_with_rules();
         relative_ca_file(&mut config, profile.dir());
-        self.save_status = SaveStatus::Saving(SaveTo::Home(self.form.pending_save()));
+        let pending = self.form.pending_save();
+        self.save_status = SaveStatus::Saving(SaveTo::Home(pending));
         out.effects.push(Effect::SaveConfig(SaveRequest {
             config,
             given,
@@ -489,17 +494,19 @@ impl AppState {
                 self.form.settle_after_save(&pending);
                 self.save_status = SaveStatus::Saved;
             }
-            Err(text) => self.profile_save_failed(text),
+            Err(text) => self.profile_save_failed(text, out),
         }
     }
 
-    /// A profile save that failed with `text`: a Danger toast and the footer's "Not saved".
-    fn profile_save_failed(&mut self, text: String) {
+    /// A profile save that failed with `text`: a Danger toast and the footer's "Not saved", in a
+    /// window that comes back for them when it is closed.
+    fn profile_save_failed(&mut self, text: String, out: &mut Outcome) {
         self.toast(
             ToastKind::Danger,
             format!("Could not save the profile: {text}"),
         );
         self.save_status = SaveStatus::Failed(text);
+        self.reopen_for_failure("profile save", out);
     }
 
     /// Why the data folder cannot change now, or `None` when it can: nothing may be using the
@@ -615,9 +622,12 @@ impl AppState {
         }
     }
 
-    fn reopen(&mut self, out: &mut Outcome) {
-        self.quit.reopened();
-        out.effects.push(Effect::ReopenWindow);
+    /// Brings a closed window back to show that `failed` did, unless the app is quitting.
+    fn reopen_for_failure(&mut self, failed: &'static str, out: &mut Outcome) {
+        if self.quit.window_closed() && self.quit.reopened() {
+            info!(failed, "a failure with the window closed; reopening it");
+            out.effects.push(Effect::ReopenWindow);
+        }
     }
 
     /// Whether the window is closed (the app keeps running for a session's at-end pass).

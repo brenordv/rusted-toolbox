@@ -1,11 +1,13 @@
 use crate::models::{DepCheckArgs, ExitCode, Format, Input};
 use clap::Parser;
 use clap::error::ErrorKind;
+use common_cli::broken_pipe::{BrokenPipe, write_out};
 use common_cli::common_tool_args::CommonToolArgsNoVerbose;
 use common_cli::tool_log_level::ToolLogLevel;
 use common_utils::string_utils::display_lines;
 use dep_check_core::ecosystem::Ecosystem;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::PathBuf;
 
 /// The tool and its version, as the report names it.
@@ -143,6 +145,17 @@ impl EarlyExit {
             code: ExitCode::Usage.code(),
         }
     }
+
+    /// Writes the text and a line end to `out`, and gives the code to exit with: the one the
+    /// command line earned, also when the reader closed the pipe, or 4 when `out` cannot be
+    /// written.
+    pub fn print<W: Write>(&self, out: &mut W) -> i32 {
+        match write_out(out, format!("{}\n", self.text).as_bytes()) {
+            Ok(()) => self.code,
+            Err(error) if error.is::<BrokenPipe>() => self.code,
+            Err(_) => ExitCode::Failed.code(),
+        }
+    }
 }
 
 /// The refusal for `--help` or `--version` among other arguments.
@@ -213,6 +226,7 @@ pub fn initialize() -> Result<DepCheckArgs, EarlyExit> {
 mod tests {
     use super::*;
     use clap::CommandFactory;
+    use common_cli::test_writers::{ClosedPipe, FailingDisk};
     use dep_check_core::ecosystem::ALIASES;
     use rstest::rstest;
 
@@ -258,6 +272,20 @@ mod tests {
                 code: 2
             }
         );
+    }
+
+    #[test]
+    fn an_early_exit_keeps_its_code_on_a_closed_pipe_and_gives_4_on_a_failed_write() {
+        let help = parse_command_line(["dep-check", "--help"]).unwrap_err();
+        let mut written = Vec::new();
+
+        assert_eq!(help.print(&mut written), 0);
+        assert_eq!(
+            String::from_utf8(written).unwrap(),
+            help.text.clone() + "\n"
+        );
+        assert_eq!(help.print(&mut ClosedPipe), 0);
+        assert_eq!(help.print(&mut FailingDisk), 4);
     }
 
     #[test]

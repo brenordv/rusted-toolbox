@@ -81,6 +81,47 @@
 - The demos of `mqtt`, `seal`, `mqtt-gui`, and `seal-gui` show the current versions of these tools.
   The `demo` feature of `common-gui-rune` also turns on `rune/keys-overlay`, because
   `.demos/record.sh gui` needs it.
+- `https` prints one line for each request: the client, the method, the path, the status, the size, and
+  the time to the answer. `--log-level error` hides these lines.
+- `https` stays up when a client stops a zip download, and it logs the stop. A zip whose build fails
+  no longer opens as a complete archive. The entries of a zip keep the times of their files.
+- `https` on Windows answers a network path, a drive path, or a file stream in a URL with 404. Such a
+  path could make the machine contact another computer. An `index.html` that links to a file outside
+  the served folder is not served.
+- `https` prints an error and exits with code 1 when its port is in use. It redirects `/folder` to
+  `/folder/` when the folder has an index file, so the relative links of the page work. The links of a
+  listing stay on the server when the path starts with more than one slash.
+- `dep-check` reads every version that a `.csproj` or `.props` file can set for a package, also
+  versions of `Update` items, versions under a condition, and `PackageVersion` items in the project
+  file. It could report such a project as clean. A version in an MSBuild property, or for a wildcard
+  or a list of packages, counts as not checked (exit code 3).
+- `mqtt read` stores the messages that wait in one step, so it keeps up with a faster topic. Its summary
+  says how many times the connection dropped.
+- `mqtt publish` closes its connection before it exits. On Windows, messages with QoS 0 could get lost.
+- `eh`, `eh-gui`, `mqtt`, and `mqtt-gui`: saving a profile keeps the stored secrets of the other
+  profiles in the same data folder. Two `mqtt` profiles there with the same broker and user name share
+  one password. Two `eh` profiles there that use a connection string, or the same client id, share one
+  secret. Passwords for IPv6 brokers no longer share a name, and stored passwords still work.
+- `eh` and `mqtt`: the peak rate uses periods of 500 ms or more, or the average rate when that is
+  higher. Output to a file or a pipe has no color codes. A failed write leaves a condensed txt, csv, or
+  json file as it was.
+- `eh-gui`: a read goes on when you remove its end time or move it into the future during the run. Each
+  section keeps its scroll position, Escape closes an open popover, and the toolbar says why Connect
+  is disabled.
+- `eh-gui` and `mqtt-gui`: Return in a field of the archive search starts the search. When a save or the
+  export of one message fails after you close the window, the window opens again with the error.
+- `mqtt-gui`: a publish uses the password that you connected with, also when a save of an older one ends
+  later.
+- `seal-gui`: two files of one run no longer replace each other in the output folder. The second file
+  fails, and the row names the output. With Overwrite off, a file whose output existed before the run
+  is skipped, also when that output is in the list.
+- `seal watch` exits with code 1 when its folder disappears. `seal` refuses `--app-header` and
+  `--log-to-console` when the data goes to stdout. `seal` and `seal-gui` read key files in UTF-16 and
+  key files that start with a byte order mark.
+- `speak`: the first-run text and the agent skill name a command that works. Copy the skill again.
+- `mock` takes negative values for `--min` and `--max`, and a birthday matches the age.
+- `mock` and `dep-check` no longer panic when the reader of their output closes the pipe.
+- All tools: `--log-to-console` writes color codes only to a terminal, and it respects `NO_COLOR`.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

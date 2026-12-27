@@ -87,8 +87,8 @@ When the settings file does not exist:
   address is refused: the port has its own question, and an empty answer means 10157.
 
 - anywhere else (an agent, a pipe, a redirected stderr), speak exits 1 and tells you to run
-  it once in a terminal, or to run `speak --gui` and save the server in Settings. It never
-  guesses a server.
+  `speak "Hello"` once in a terminal, or to run `speak --gui` and save the server in Settings.
+  It never guesses a server.
 
 - with `--gui`, the window opens on Settings with the caret in the Server field.
 

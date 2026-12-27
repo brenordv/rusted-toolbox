@@ -1,6 +1,7 @@
 use crate::models::{DecryptJob, EncryptJob, KeygenJob, OutputSpec, SealCommand, WatchJob};
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use common_cli::common_tool_args::CommonToolArgs;
 use common_cli::header_format::format_config_item;
 use std::path::PathBuf;
@@ -134,6 +135,11 @@ pub fn initialize() -> Result<SealCommand> {
     let args = CliArgs::parse();
 
     let command = build_command(args.command);
+    if let Err(message) = check_stdout(&command, &args.common) {
+        CliArgs::command()
+            .error(ErrorKind::ArgumentConflict, message)
+            .exit();
+    }
 
     args.common.app_boot_up(
         env!("CARGO_PKG_NAME"),
@@ -184,6 +190,43 @@ fn output_spec(output: Option<PathBuf>) -> OutputSpec {
         Some(path) if path.as_os_str() == "-" => OutputSpec::Stdout,
         Some(path) => OutputSpec::Path(path),
     }
+}
+
+/// Whether stdout holds the command's data: a whole identity file, a sealed file, or an opened
+/// one.
+fn writes_data_to_stdout(command: &SealCommand) -> bool {
+    let (output, input) = match command {
+        SealCommand::Keygen(job) => return job.output.is_none(),
+        SealCommand::Watch(_) => return false,
+        SealCommand::Encrypt(job) => (&job.output, &job.input),
+        SealCommand::Decrypt(job) => (&job.output, &job.input),
+    };
+    match output {
+        OutputSpec::Stdout => true,
+        OutputSpec::Derived => input.is_none(),
+        OutputSpec::Path(_) => false,
+    }
+}
+
+/// Refuses a flag that prints to stdout when stdout holds the command's data.
+///
+/// # Errors
+/// The text that names the flag and what to do instead.
+fn check_stdout(command: &SealCommand, common: &CommonToolArgs) -> Result<(), String> {
+    if !writes_data_to_stdout(command) {
+        return Ok(());
+    }
+    if common.app_header {
+        return Err(
+            "--app-header prints to stdout, which holds the data of this command; leave it out, or write the data to a file with -o".to_owned(),
+        );
+    }
+    if common.log_to_stdout {
+        return Err(
+            "--log-to-console writes log lines to stdout, which holds the data of this command; leave it out, or use --log-to-file".to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// Prints the tool's runtime configuration, shown under `--app-header`. Key
@@ -276,7 +319,7 @@ fn display_output(output: &OutputSpec) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
+    use rstest::rstest;
 
     fn parse(argv: &[&str]) -> CliArgs {
         CliArgs::try_parse_from(argv).unwrap()
@@ -397,6 +440,42 @@ mod tests {
         assert_eq!(
             error.kind(),
             clap::error::ErrorKind::MissingRequiredArgument
+        );
+    }
+
+    #[rstest]
+    #[case::keygen_to_stdout(&["keygen"], true)]
+    #[case::keygen_to_a_file(&["keygen", "-o", "key.txt"], false)]
+    #[case::encrypt_stdin(&["encrypt", "-R", "team.txt"], true)]
+    #[case::encrypt_stdin_to_a_file(&["encrypt", "-R", "team.txt", "-o", "out.age"], false)]
+    #[case::encrypt_file_to_stdout(&["encrypt", "-R", "team.txt", "-o", "-", "in.txt"], true)]
+    #[case::encrypt_file(&["encrypt", "-R", "team.txt", "in.txt"], false)]
+    #[case::decrypt_stdin(&["decrypt", "-i", "key.txt"], true)]
+    #[case::decrypt_file_to_stdout(&["decrypt", "-i", "key.txt", "-o", "-", "in.age"], true)]
+    #[case::decrypt_file(&["decrypt", "-i", "key.txt", "in.age"], false)]
+    #[case::watch(&["watch", "-R", "team.txt", "--watch-dir", "in", "--safe-dir", "out"], false)]
+    fn a_flag_that_prints_to_stdout_is_refused_only_beside_data(
+        #[case] command: &[&str],
+        #[case] refused: bool,
+        #[values("--app-header", "--log-to-console")] flag: &str,
+    ) {
+        let args = parse(&[&["seal", flag], command].concat());
+
+        let checked = check_stdout(&build_command(args.command), &args.common);
+
+        match checked {
+            Ok(()) => assert!(!refused),
+            Err(message) => assert!(refused && message.starts_with(flag), "{message}"),
+        }
+    }
+
+    #[test]
+    fn data_on_stdout_takes_the_flags_that_print_elsewhere() {
+        let args = parse(&["seal", "--log-to-file", "--verbose", "keygen"]);
+
+        assert_eq!(
+            check_stdout(&build_command(args.command), &args.common),
+            Ok(())
         );
     }
 

@@ -517,7 +517,12 @@ impl SupervisionOutcome {
         } else if failed.len() == self.ends.len() {
             RunEnd::Failed("every partition failed".to_owned())
         } else {
-            RunEnd::Failed(format!("partitions {} failed", failed.join(", ")))
+            let noun = if failed.len() == 1 {
+                "partition"
+            } else {
+                "partitions"
+            };
+            RunEnd::Failed(format!("{noun} {} failed", failed.join(", ")))
         }
     }
 }
@@ -752,9 +757,27 @@ mod tests {
 
         assert_eq!(
             outcome.run_end(),
-            RunEnd::Failed("partitions 1 failed".to_owned())
+            RunEnd::Failed("partition 1 failed".to_owned())
         );
         assert_eq!(outcome.ends["1"], PartitionEnd::Failed("boom".to_owned()));
+    }
+
+    #[test]
+    fn several_failed_partitions_are_all_named() {
+        let failed = || PartitionEnd::Failed("boom".to_owned());
+        let outcome = SupervisionOutcome {
+            ends: BTreeMap::from([
+                ("0".to_owned(), PartitionEnd::NothingLeftInWindow),
+                ("3".to_owned(), failed()),
+                ("5".to_owned(), failed()),
+            ]),
+            stopped: false,
+        };
+
+        assert_eq!(
+            outcome.run_end(),
+            RunEnd::Failed("partitions 3, 5 failed".to_owned())
+        );
     }
 
     #[test]
