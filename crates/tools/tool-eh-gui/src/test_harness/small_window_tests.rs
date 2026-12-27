@@ -1,5 +1,5 @@
 //! What stays readable and free to press where room is short: the sheet's footer under toasts, the
-//! list's columns beside the inspector, and counts of many digits in the statistics tiles.
+//! list's columns beside the inspector, and the counts in the statistics tiles.
 
 use super::sweep_tests::{export_selected, orders_form, read_selected};
 use super::worst_cases::{long_save_failure, long_text};
@@ -7,7 +7,7 @@ use super::{Harness, inside_window, rect};
 use crate::state::Input;
 use common_capture::stats::StatsSnapshot;
 use common_gui_rune::notices::ToastInput;
-use common_gui_rune::test_harness::{overlap, texts_past_the_right_edge, tooltip_of};
+use common_gui_rune::test_harness::{number_color, overlap, texts_past_the_right_edge, tooltip_of};
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use rstest::rstest;
 
@@ -105,6 +105,23 @@ fn counts_of_nine_digits_fit_their_tiles_at_the_smallest_window() {
         let past = texts_past_the_right_edge(&h.rt, tile);
         assert_eq!(past, Vec::<String>::new(), "{tile}");
     }
+}
+
+#[test]
+fn a_window_that_skipped_no_rows_has_no_tile_for_them() {
+    let h = counts(WORKSPACE_SIZE, 0);
+
+    assert!(h.has_key("stat-received"));
+    assert!(!h.has_key("stat-ui-dropped"));
+}
+
+#[test]
+fn the_count_of_skipped_rows_has_the_warning_color() {
+    let h = counts(WORKSPACE_SIZE, 1);
+
+    let color = number_color(&h.rt, "stat-ui-dropped-value");
+
+    assert_eq!(color, h.state().theme.kit(true).c.warning.fg);
 }
 
 #[test]

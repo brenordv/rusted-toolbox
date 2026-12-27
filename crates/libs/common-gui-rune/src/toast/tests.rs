@@ -67,6 +67,10 @@ fn the_stack_extent_covers_its_cards(
 #[case::footer_over_a_short_stack(76.0, [280.0, 400.0, 400.0, 60.0], TOAST_INSET_BOTTOM)]
 #[case::the_same_footer_beside_a_tall_stack(300.0, [280.0, 400.0, 400.0, 60.0], 208.0)]
 #[case::footer_beside_the_foot(76.0, [280.0, 516.0, 400.0, 60.0], 92.0)]
+#[case::footer_meeting_the_left_end_of_the_stack(76.0, [280.0, 516.0, 340.0, 60.0], 92.0)]
+#[case::footer_touching_the_stack_on_the_left(76.0, [280.0, 516.0, 328.0, 60.0], TOAST_INSET_BOTTOM)]
+#[case::footer_touching_the_stack_on_the_right(76.0, [928.0, 516.0, 20.0, 60.0], TOAST_INSET_BOTTOM)]
+#[case::footer_touching_the_top_of_the_stack(300.0, [280.0, 192.0, 400.0, 60.0], TOAST_INSET_BOTTOM)]
 fn a_stack_rises_over_a_footer_that_it_would_meet(
     #[case] height: f32,
     #[case] footer: [f32; 4],

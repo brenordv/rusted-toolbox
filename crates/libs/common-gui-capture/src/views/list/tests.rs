@@ -3,6 +3,7 @@ use crate::list::PREVIEW_CHARS;
 use crate::test_records::{TestRecord, captured};
 use crate::views::test_support::{ListApp, Section, children_of, with_role};
 use common_gui_rune::icons;
+use common_gui_rune::selection_fill;
 use common_gui_rune::test_harness::{
     FRAME, clipboard_text, command, deliver, element, focused_key, has_key, has_text, press,
     press_key, rect, runtime_at, settle, tooltip_over, use_memory_clipboard,
@@ -524,6 +525,24 @@ fn a_press_selects_its_row_and_the_keys_move_and_clear_the_selection() {
     assert_eq!(selected(&rt), None);
     assert!(rt.state.live.inspector.selected.is_none());
     assert_eq!(focused_key(&rt).as_deref(), Some("archive-list"));
+}
+
+#[test]
+fn only_the_selected_row_is_highlighted() {
+    let mut rt = runtime_at(ListApp::with_rows(3), both_view, SIZE);
+
+    deliver(&mut rt, |app, _| {
+        app.select(Section::Archive, "p0-s1".to_owned());
+        true
+    });
+
+    let fill = selection_fill(rt.state.kit(true));
+    let highlighted: Vec<_> = children_of(&rt, &element(&rt, "archive-rows").path)
+        .into_iter()
+        .filter(|row| children_of(&rt, &row.path)[0].fill == fill)
+        .filter_map(|row| row.label)
+        .collect();
+    assert_eq!(highlighted, ["0 number 1"]);
 }
 
 #[test]

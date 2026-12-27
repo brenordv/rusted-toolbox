@@ -737,6 +737,15 @@ fn a_window_that_fell_behind_says_how_many_rows_it_skipped() {
     );
 }
 
+#[test]
+fn the_count_of_skipped_rows_has_the_warning_color() {
+    let behind = live_list(WORKSPACE_SIZE);
+
+    let color = shared::number_color(&behind.rt, "stat-ui-dropped-value");
+
+    assert_eq!(color, behind.state().theme.kit(true).c.warning.fg);
+}
+
 // Assistive technology.
 
 #[test]

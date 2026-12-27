@@ -171,7 +171,7 @@ The `test-harness` feature adds these modules for tests:
   `press_key`, `command`, `type_into`, `element`, `rect`, `bottom`, `has_key`, `has_text`,
   `text_visible`, `focused_key`, `focus_is_inside`, `label_of`, `is_disabled`, `a11y_nodes`,
   `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`,
-  `tooltip_over`, `inside`, `inside_window`, `overlap`, `past_the_window`,
+  `tooltip_over`, `inside`, `inside_window`, `number_color`, `overlap`, `past_the_window`,
   `texts_past_the_right_edge`).
 - `test_harness::child`: runs a test program again as a child process and ends it after 120 seconds.
   Use it for code that ends its own process or needs the main thread. The program is a `[[test]]`

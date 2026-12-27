@@ -7,7 +7,7 @@
 pub mod child;
 
 use rune::clipboard::MemoryClipboard;
-use rune::{Cx, El, ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{Color, Cx, El, ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::Value;
 use std::path::Path;
 
@@ -284,6 +284,20 @@ pub fn texts_past_the_right_edge<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<
         .filter(|(end, _)| *end > edge)
         .map(|(_, text)| text)
         .collect()
+}
+
+/// The color of the rolling number keyed `key`, taken from its first text that is drawn: a digit
+/// also holds a transparent text that only gives it its width.
+///
+/// # Panics
+/// When nothing is keyed `key`, or it draws no text.
+pub fn number_color<S: 'static>(rt: &Runtime<S>, key: &str) -> Color {
+    let within = format!("{}/", element(rt, key).path);
+    rt.elements()
+        .into_iter()
+        .filter(|element| element.path.starts_with(&within) && element.opacity > 0.0)
+        .find_map(|element| element.text_color)
+        .unwrap_or_else(|| panic!("{key} draws no text"))
 }
 
 /// Whether the box `rect` lies inside a window `size` large.

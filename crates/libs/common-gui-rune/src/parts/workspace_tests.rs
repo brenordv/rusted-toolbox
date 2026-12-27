@@ -1,7 +1,7 @@
 use super::*;
 use crate::Ds;
 use crate::test_harness::{
-    a11y_node, a11y_nodes, has_key, inside, is_disabled, label_of, rect, runtime_at,
+    a11y_node, a11y_nodes, has_key, inside, is_disabled, label_of, number_color, rect, runtime_at,
     texts_past_the_right_edge, tooltip_of, wheel_past_the_end,
 };
 use crate::tokens::{TILE_MIN_WIDTH, TYPE_CAPTION};
@@ -196,9 +196,11 @@ fn a_number_wider_than_its_stat_tile_shows_only_inside_the_tile() {
     assert!(outside.is_empty(), "{tile:?}: {outside:?}");
 }
 
-#[test]
-fn a_number_that_fits_its_stat_tile_is_cut_on_no_side() {
-    let rt = tile_runtime("1,234");
+#[rstest::rstest]
+#[case::with_room_left("1,234")]
+#[case::the_longest_whole_count("999,999")]
+fn a_number_that_fits_its_stat_tile_is_cut_on_no_side(#[case] text: &'static str) {
+    let rt = tile_runtime(text);
     let tile = rect(&rt, TILE_KEY);
     let key = format!("{TILE_KEY}-value");
     let number = rt
@@ -211,11 +213,34 @@ fn a_number_that_fits_its_stat_tile_is_cut_on_no_side() {
         .filter(|part| part.parent == number)
         .collect();
 
-    assert_eq!(characters.len(), "1,234".len());
+    assert_eq!(characters.len(), text.len());
     assert!(characters[0].rect[0] < tile[0] + SPACE_MD);
     for character in characters {
         assert_eq!(character.visible, character.rect, "{}", character.path);
     }
+}
+
+/// Two stat tiles, of which only the one keyed `"warns"` holds a value that warns.
+fn warning_view(ds: &Ds, _: &mut Cx<Ds>) -> El {
+    let k = ds.kit(true);
+    let tile = |key: &str, warning: bool| {
+        let value = Metric {
+            warning,
+            ..crate::metrics::count(12)
+        };
+        stat_tile(k, key, "Skipped", value, 0)
+    };
+    row().child(tile("calm", false)).child(tile("warns", true))
+}
+
+#[test]
+fn a_stat_tile_draws_a_value_that_warns_in_the_warning_color() {
+    let rt = runtime_at(Ds::new(), warning_view, SIZE);
+
+    let colors = ["calm-value", "warns-value"].map(|key| number_color(&rt, key));
+
+    let c = &rt.state.kit(true).c;
+    assert_eq!(colors, [c.text_base, c.warning.fg]);
 }
 
 /// A stat tile that counts messages, at the smallest width a strip gives it.
