@@ -12,15 +12,16 @@ use anyhow::{Context, Result, bail};
 use common_azure::auth::AuthMethod;
 use common_capture::filters::{CaptureFilters, TextFilter, TimeFilter};
 use common_capture::pacing::Pacing;
+use common_capture_store::config_file::{DiskWriteSettings, ExportSettings, StoredSecret};
+use common_capture_store::workspace::ConfigHome;
 use common_mock_data::template::Template;
 use common_utils::string_utils::{SecretString, non_blank};
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};
 use eh_core::producer::{OutgoingEvent, Routing, SendPlan, insert_property, parse_property};
 use eh_persistence::config::{
-    AuthMethodConfig, CaptureConfig, CredentialKindConfig, DiskWriteSettings, ExportSettings,
-    SensitiveValues, StorageConfig, StoredSecret, TargetConfig, ToolConfig,
+    AuthMethodConfig, CaptureConfig, CredentialKindConfig, SensitiveValues, StorageConfig,
+    TargetConfig, ToolConfig,
 };
-use eh_persistence::workspace::ConfigHome;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;

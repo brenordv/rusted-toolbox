@@ -35,7 +35,7 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/common-mock-data`: the mock-data generators behind `tool-mock`.
    - `crates/libs/common-azure`: Azure credentials, Key Vault secret fetching, and host suffix checks.
    - `crates/libs/common-capture`: the UI-free parts of a capture tool: the record trait, capture filters, live statistics, the cancel wait, and send pacing.
-   - `crates/libs/common-capture-store`: what a capture tool keeps on disk: the data folder, the record archive with search and export, the disk-write modes, and the secrets store.
+   - `crates/libs/common-capture-store`: what a capture tool keeps on disk: the data folder, the record archive with search and export, the disk-write modes, the secrets store, `config.json`, and the workspace of profiles.
    - `crates/libs/dep-check-core`: the vulnerability check engine behind `dep-check` and `dep-check-gui`: package input, the OSV.dev, deps.dev, and GitHub Advisory Database sources, the merge, the report, the text renderer, and the saved rate-limit blocks.
    - `crates/libs/eh-core`: the Event Hubs connection, capture engine, message model, and producer behind `eh`.
    - `crates/libs/eh-persistence`: the message archive, search, exporters, and `config.json` handling behind `eh`.

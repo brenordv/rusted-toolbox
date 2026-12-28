@@ -4,6 +4,7 @@
 //! the only test in its binary, so a global subscriber sees every event of the run.
 
 use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::Workspace;
 use common_utils::string_utils::SecretString;
 use eh_gui::bridge::{EngineDone, UiDelivery, UiPort};
 use eh_gui::design::tokens::WINDOW_SIZE;
@@ -24,7 +25,6 @@ use eh_gui::views::details::{COPY_KEY, FAILURE_KEY};
 use eh_gui::views::{NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY};
 use eh_persistence::config::SensitiveValues;
 use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
-use eh_persistence::workspace::Workspace;
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc;

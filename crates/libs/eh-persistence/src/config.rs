@@ -8,29 +8,27 @@ use crate::secret_names::{CONNECTION_STRING_SECRET, client_secret_name};
 use anyhow::Context;
 use common_azure::auth::{AuthMethod, CredentialKind};
 use common_capture::filters::CaptureFilters;
-use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportFormat};
+use common_capture_store::config_file::{
+    CONFIG_FILE_NAME, ConfigLoad, DiskWriteSettings, ExportSettings, StorageSettings, StoredSecret,
+    ToolConfigFile, prepare_save, read_config,
+};
+use common_capture_store::export::DiskWriteConfig;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::secret_store::SecretsStore;
-use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};
 use eh_core::engine::EngineConfig;
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 use tracing::info;
 
-/// The config file's name, in the working directory.
-pub const CONFIG_FILE_NAME: &str = "config.json";
 /// The `tool` value that marks a `config.json` as this tool's.
 pub const TOOL_MARKER: &str = "eh";
 /// The config schema version this build reads and writes.
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
-
-const STORED_IN_SECRETS_FILE: &str = "local-db";
 
 /// A saved run configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,36 +92,6 @@ pub enum CredentialKindConfig {
     },
 }
 
-/// Marks a secret as kept in the data folder's secrets file. Serialized as
-/// `"local-db"`, the only value it accepts; the rejection never quotes what
-/// was found, because a mistake here is usually a pasted secret.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StoredSecret {
-    #[default]
-    LocalDb,
-}
-
-impl Serialize for StoredSecret {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::LocalDb => serializer.serialize_str(STORED_IN_SECRETS_FILE),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for StoredSecret {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = String::deserialize(deserializer)?;
-        if value == STORED_IN_SECRETS_FILE {
-            Ok(Self::LocalDb)
-        } else {
-            Err(D::Error::custom(
-                "auth.stored must be `local-db`; config.json never holds the secret itself",
-            ))
-        }
-    }
-}
-
 /// Capture settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -168,48 +136,42 @@ impl Default for StorageConfig {
     }
 }
 
-/// The disk-write mode and where its files go (relative to the data folder
-/// unless absolute).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct DiskWriteSettings {
-    pub mode: DiskWriteMode,
-    pub received_msg_path: String,
-    pub content_only: bool,
-}
+impl StorageSettings for StorageConfig {
+    fn base_data_folder(&self) -> &str {
+        &self.base_data_folder
+    }
 
-impl Default for DiskWriteSettings {
-    fn default() -> Self {
-        Self {
-            mode: DiskWriteMode::Off,
-            received_msg_path: "inbound".to_owned(),
-            content_only: false,
-        }
+    fn base_data_folder_mut(&mut self) -> &mut String {
+        &mut self.base_data_folder
+    }
+
+    fn disk_write(&self) -> &DiskWriteSettings {
+        &self.disk_write
+    }
+
+    fn disk_write_mut(&mut self) -> &mut DiskWriteSettings {
+        &mut self.disk_write
+    }
+
+    fn export(&self) -> &ExportSettings {
+        &self.export
+    }
+
+    fn export_mut(&mut self) -> &mut ExportSettings {
+        &mut self.export
     }
 }
 
-/// Export settings.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct ExportSettings {
-    pub format: ExportFormat,
-    pub include_metadata: bool,
-    pub condense_output: bool,
-    pub use_local_time: bool,
-    pub export_folder: String,
-    pub skip_already_exported: bool,
-}
+impl ToolConfigFile for ToolConfig {
+    const TOOL_MARKER: &'static str = TOOL_MARKER;
+    const SCHEMA_VERSION: u32 = CONFIG_SCHEMA_VERSION;
 
-impl Default for ExportSettings {
-    fn default() -> Self {
-        Self {
-            format: ExportFormat::Txt,
-            include_metadata: true,
-            condense_output: false,
-            use_local_time: false,
-            export_folder: "exports".to_owned(),
-            skip_already_exported: true,
-        }
+    fn tool(&self) -> &str {
+        &self.tool
+    }
+
+    fn schema_version(&self) -> u32 {
+        self.schema_version
     }
 }
 
@@ -256,12 +218,7 @@ impl ToolConfig {
     /// The disk-write settings for a capture run of this config, with the
     /// received-messages folder placed in the data folder `paths`.
     pub fn disk_write_config(&self, paths: &DataPaths) -> DiskWriteConfig {
-        let disk_write = &self.storage.disk_write;
-        DiskWriteConfig {
-            mode: disk_write.mode,
-            inbound_dir: paths.inbound_dir(&disk_write.received_msg_path),
-            content_only: disk_write.content_only,
-        }
+        self.storage.disk_write.config(paths)
     }
 
     /// The engine settings for a capture run of this config against `target`.
@@ -317,24 +274,15 @@ pub struct SensitiveValues {
     pub client_secret: Option<SecretString>,
 }
 
-/// What [`load_config`] found.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ConfigLoad {
-    /// No `config.json` in the directory.
-    Missing,
-    /// A `config.json` that is not this tool's (no `"tool": "eh"`, or not a
-    /// JSON object at all); it is ignored.
-    Foreign,
-    Loaded(Box<ToolConfig>),
-}
-
-/// Reads `config.json` from `dir`, logging what it found.
+/// Reads `config.json` from `dir`, logging what it found. A `config.json`
+/// that is not this tool's (no `"tool": "eh"`, or not a JSON object at all)
+/// is [`ConfigLoad::Foreign`]; it is ignored.
 ///
 /// # Errors
 /// Fails when the file cannot be read, or when it is marked as this tool's
 /// but does not match the config schema.
-pub async fn load_config(dir: &Path) -> anyhow::Result<ConfigLoad> {
-    let loaded = read_config(dir).await?;
+pub async fn load_config(dir: &Path) -> anyhow::Result<ConfigLoad<ToolConfig>> {
+    let loaded = read_config::<ToolConfig>(dir).await?;
     let path = dir.join(CONFIG_FILE_NAME);
     match &loaded {
         ConfigLoad::Missing => {}
@@ -350,103 +298,6 @@ pub async fn load_config(dir: &Path) -> anyhow::Result<ConfigLoad> {
         ),
     }
     Ok(loaded)
-}
-
-/// Reads `config.json` from `dir`; logs nothing.
-///
-/// # Errors
-/// As [`load_config`].
-pub(crate) async fn read_config(dir: &Path) -> anyhow::Result<ConfigLoad> {
-    let path = dir.join(CONFIG_FILE_NAME);
-    let bytes = match tokio::fs::read(&path).await {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(ConfigLoad::Missing);
-        }
-        Err(error) => {
-            return Err(
-                anyhow::Error::new(error).context(format!("Failed to read '{}'", path.display()))
-            );
-        }
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let text = text.trim_start_matches('\u{FEFF}');
-    if !is_ours(text) {
-        return Ok(ConfigLoad::Foreign);
-    }
-
-    let config: ToolConfig = serde_json::from_str(text).map_err(|error| {
-        anyhow::anyhow!(
-            "'{}' is an eh config, but it is not valid: {}",
-            path.display(),
-            redact_quoted(&redact_unknown_name(&error.to_string()))
-        )
-    })?;
-    if config.schema_version != CONFIG_SCHEMA_VERSION {
-        anyhow::bail!(
-            "'{}' has config schema version {}; this build reads version {CONFIG_SCHEMA_VERSION}",
-            path.display(),
-            config.schema_version
-        );
-    }
-    Ok(ConfigLoad::Loaded(Box::new(config)))
-}
-
-/// Whether `text` is a JSON object marked as this tool's config. Text that is
-/// not JSON at all (another tool's JSONC, a truncated or UTF-16 file) cannot
-/// be this tool's config. A leading UTF-8 BOM is ignored.
-fn is_ours(text: &str) -> bool {
-    let parsed = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{FEFF}'));
-    let Ok(document) = parsed else {
-        return false;
-    };
-
-    document.get("tool").and_then(serde_json::Value::as_str) == Some(TOOL_MARKER)
-}
-
-/// Replaces every double-quoted run in a serde message with `"<redacted>"`.
-/// serde quotes the offending string value in type errors, and in a config a
-/// misplaced string is most often a pasted secret.
-fn redact_quoted(message: &str) -> String {
-    redact_delimited(message, '"')
-}
-
-/// Replaces the name in a serde "unknown field" or "unknown variant" message
-/// with `<redacted>`. That name is whatever the file held (a pasted secret, as
-/// often as not) and can contain anything, backticks and the word "expected"
-/// included, so everything from its opening backtick to the last
-/// `` `, expected `` (or `` `, there are no ``) is replaced. The schema's own
-/// names after that boundary stay, so the message still says what is valid;
-/// with no boundary, the rest of the message goes.
-fn redact_unknown_name(message: &str) -> String {
-    const OPENERS: [&str; 2] = ["unknown variant `", "unknown field `"];
-    const BOUNDARIES: [&str; 2] = ["`, expected", "`, there are no"];
-
-    let Some(name_start) = OPENERS
-        .iter()
-        .filter_map(|opener| message.find(opener).map(|at| at + opener.len()))
-        .min()
-    else {
-        return message.to_owned();
-    };
-    let (before, rest) = message.split_at(name_start);
-    match BOUNDARIES
-        .iter()
-        .filter_map(|boundary| rest.rfind(boundary))
-        .max()
-    {
-        Some(name_end) => format!("{before}<redacted>{}", &rest[name_end..]),
-        None => format!("{before}<redacted>`"),
-    }
-}
-
-fn redact_delimited(message: &str, delimiter: char) -> String {
-    message
-        .split(delimiter)
-        .enumerate()
-        .map(|(index, part)| if index % 2 == 0 { part } else { "<redacted>" })
-        .collect::<Vec<_>>()
-        .join(&delimiter.to_string())
 }
 
 fn auth_method_name(auth: &AuthMethodConfig) -> &'static str {
@@ -475,8 +326,8 @@ pub fn save_config(
     secrets: &SecretsStore,
     sensitive: &SensitiveValues,
 ) -> anyhow::Result<()> {
-    let path = dir.join(CONFIG_FILE_NAME);
-    check_savable(&path, config, secrets, sensitive)?;
+    let prepared = prepare_save(dir, config)?;
+    check_auth_savable(config, secrets, sensitive)?;
 
     if let (AuthMethodConfig::ConnectionString { .. }, Some(connection_string)) =
         (&config.target.auth, &sensitive.connection_string)
@@ -489,52 +340,23 @@ pub fn save_config(
         secrets.put(&client_secret_name(client_id), client_secret)?;
     }
 
-    let mut document =
-        serde_json::to_string_pretty(config).context("Failed to serialize the config")?;
-    document.push('\n');
-    write_via_temp(&path, |temp| {
-        std::fs::write(temp, &document).context("Failed to write the config")
-    })
-    .with_context(|| format!("Failed to save '{}'", path.display()))?;
+    prepared.write()?;
 
-    let referenced = config.referenced_secrets();
-    for name in secrets.names()? {
-        if !referenced.contains(&name) {
-            secrets.remove(&name)?;
-        }
-    }
+    secrets.retain(&config.referenced_secrets())?;
     info!(
-        path = %path.display(),
+        path = %dir.join(CONFIG_FILE_NAME).display(),
         auth = auth_method_name(&config.target.auth),
         "Saved config.json"
     );
     Ok(())
 }
 
-fn check_savable(
-    path: &Path,
+/// The auth rules of a save: what `sensitive` and `secrets` must hold for `config`'s auth.
+fn check_auth_savable(
     config: &ToolConfig,
     secrets: &SecretsStore,
     sensitive: &SensitiveValues,
 ) -> anyhow::Result<()> {
-    if config.tool != TOOL_MARKER || config.schema_version != CONFIG_SCHEMA_VERSION {
-        anyhow::bail!(
-            "Refusing to save a config without \"tool\": \"{TOOL_MARKER}\" and schema version \
-             {CONFIG_SCHEMA_VERSION}"
-        );
-    }
-    if path.exists() {
-        let existing = std::fs::read(path)
-            .with_context(|| format!("Failed to read the existing '{}'", path.display()))?;
-        if !is_ours(&String::from_utf8_lossy(&existing)) {
-            anyhow::bail!(
-                "'{}' belongs to another tool (it has no \"tool\": \"{TOOL_MARKER}\"); move or \
-                 rename it before saving",
-                path.display()
-            );
-        }
-    }
-
     match &config.target.auth {
         AuthMethodConfig::KeyVaultConnectionString { .. }
             if sensitive.connection_string.is_some() =>

@@ -1,12 +1,13 @@
 //! Archives whose writes fail on demand, for tests of what follows a failed
 //! write: an archive over a backend that can be switched to fail, and an
 //! archive whose writer thread dies on its first batch. [`raw`] reaches the
-//! shared tables directly.
+//! shared tables directly, and [`secret_names`] lists a secrets file.
 
 use crate::archive::writer::test_writers::spawn_panicking;
 use crate::archive::{Archive, ArchiveSpec};
 use crate::database::open_database;
 use crate::paths::DataPaths;
+use crate::secret_store::SecretsStore;
 use anyhow::Context;
 use common_capture::record::CaptureRecord;
 use redb::backends::InMemoryBackend;
@@ -94,6 +95,14 @@ pub fn archive_with_dead_writer<R: CaptureRecord>(
     let database = Arc::new(open_database(&path, "archive", &spec.tool)?);
     let writer = spawn_panicking(Arc::clone(&database), path.clone(), spec)?;
     Ok(Archive::from_parts(writer, database, path, spec))
+}
+
+/// The names of every secret in `secrets`.
+///
+/// # Errors
+/// Fails when the secrets file cannot be read.
+pub fn secret_names(secrets: &SecretsStore) -> anyhow::Result<Vec<String>> {
+    secrets.names()
 }
 
 pub mod raw {

@@ -37,13 +37,14 @@ use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput, SendState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::{ConfigHome, Profile, ProfileEntry, ProfileName, Workspace};
 use common_cli::app_logger::FileLogging;
 use common_gui_rune::Theme;
 use common_utils::file_system::get_current_dir;
 use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
-use eh_persistence::config::{ConfigLoad, SensitiveValues, ToolConfig};
-use eh_persistence::workspace::{ConfigHome, Profile, ProfileEntry, ProfileName, Workspace};
+use eh_persistence::config::{SensitiveValues, ToolConfig};
 use ending::{log_summary, session_failures};
 use rune::TextEdit;
 use rune_kit::PaneState;
@@ -227,12 +228,12 @@ pub enum Input {
     /// The answer to [`Effect::LoadProfile`] `request`.
     ProfileLoaded {
         request: u64,
-        result: Result<ConfigLoad, String>,
+        result: Result<ConfigLoad<ToolConfig>, String>,
     },
     /// The answer to [`Effect::ListProfiles`] `request`.
     ProfilesListed {
         request: u64,
-        result: Result<Vec<ProfileEntry>, String>,
+        result: Result<Vec<ProfileEntry<ToolConfig>>, String>,
     },
     /// Save as profile… was pressed: the row with the profile name opens.
     NewProfileOpened,

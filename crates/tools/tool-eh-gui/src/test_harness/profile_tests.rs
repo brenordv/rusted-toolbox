@@ -13,12 +13,10 @@ use crate::views::{
     NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY, PROFILE_NOTE_KEY,
     ROW_ISSUE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES,
 };
+use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad, StoredSecret};
 use common_capture_store::export::DiskWriteMode;
-use eh_persistence::config::{
-    AuthMethodConfig, CONFIG_FILE_NAME, ConfigLoad, CredentialKindConfig, StoredSecret,
-    TargetConfig, ToolConfig,
-};
-use eh_persistence::workspace::{ConfigHome, ProfileEntry};
+use common_capture_store::workspace::{ConfigHome, ProfileEntry};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use rune::accesskit::Action;
 use rune::text::{RichLayoutOptions, measure_with};
 use rune::{Key, KeyEvent, Mods};
@@ -289,7 +287,7 @@ fn the_open_list_draws_over_the_sheet_inside_the_window(#[case] size: (f32, f32)
 }
 
 /// The sheet opened over a workspace that lists as `listed` (`None`: no workspace at all).
-fn sheet_listing(listed: Option<Result<Vec<ProfileEntry>, String>>) -> Harness {
+fn sheet_listing(listed: Option<Result<Vec<ProfileEntry<ToolConfig>>, String>>) -> Harness {
     let mut s = orders_form();
     if listed.is_none() {
         s.set_launch(launch_folder(), Err("No home folder was found".to_owned()));
@@ -318,7 +316,7 @@ fn sheet_listing(listed: Option<Result<Vec<ProfileEntry>, String>>) -> Harness {
     "2 profiles can't load; eh profile list shows why."
 )]
 fn the_listing_caption_says_what_the_workspace_holds(
-    #[case] listed: Option<Result<Vec<ProfileEntry>, String>>,
+    #[case] listed: Option<Result<Vec<ProfileEntry<ToolConfig>>, String>>,
     #[case] caption: &str,
 ) {
     let h = sheet_listing(listed);

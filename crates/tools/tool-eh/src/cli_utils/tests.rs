@@ -2,12 +2,13 @@ use super::*;
 use crate::models::ConfigSource;
 use clap::CommandFactory;
 use clap::error::ErrorKind;
+use common_capture_store::config_file::StoredSecret;
 use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::{ProfileName, Workspace};
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_persistence::config::{
-    AuthMethodConfig, CredentialKindConfig, SensitiveValues, StoredSecret, TargetConfig,
+    AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig,
 };
-use eh_persistence::workspace::{ProfileName, Workspace};
 use std::path::{Path, PathBuf};
 
 fn parse(argv: &[&str]) -> CliArgs {

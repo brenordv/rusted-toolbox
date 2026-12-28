@@ -15,6 +15,9 @@
 - New general lib `common-capture-store` 1.0.0 holds the data folder, the record archive with
   its search and export, the disk-write modes, and the secrets store that `eh-persistence` had. `eh-persistence`
   is 3.0.0 and builds on it.
+- `common-capture-store` also holds the `config.json` reading and saving and the workspace of
+  profiles that `eh-persistence` had. A tool gives its marker, its schema version, and its
+  workspace names.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

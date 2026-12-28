@@ -77,7 +77,7 @@ async fn the_menu_lists_profiles_moved_from_the_old_folder_and_keeps_the_move_to
     let mut adoption = None;
 
     let context = gather(keeping_adoption(
-        || Workspace::locate_with(None, Some(home.path().to_path_buf())),
+        || Workspace::locate_with(&EH_WORKSPACE, None, Some(home.path().to_path_buf())),
         &mut adoption,
     ))
     .await

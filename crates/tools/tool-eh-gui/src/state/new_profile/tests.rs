@@ -14,11 +14,10 @@ use crate::test_harness::builders::{
 use chrono::Utc;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture::pacing::Pacing;
+use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::paths::DataPaths;
 use eh_core::models::MessageKey;
-use eh_persistence::config::{
-    AuthMethodConfig, ConfigLoad, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
-};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use rune::TextEdit;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,7 +27,7 @@ const NEW: &str = "orders-new";
 const SAVE_LOCK: &str = "The data folder can change once the save finishes.";
 const BULK_LOCK: &str = "The data folder can change once the bulk export ends.";
 
-fn loaded(config: ToolConfig) -> Result<ConfigLoad, String> {
+fn loaded(config: ToolConfig) -> Result<ConfigLoad<ToolConfig>, String> {
     Ok(ConfigLoad::Loaded(Box::new(config)))
 }
 

@@ -8,7 +8,7 @@ use crate::read::search::RebuildRequest;
 use crate::send::SendRequest;
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use common_capture_store::paths::DataPaths;
-use eh_persistence::workspace::Workspace;
+use common_capture_store::workspace::Workspace;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

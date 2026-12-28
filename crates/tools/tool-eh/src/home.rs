@@ -4,8 +4,9 @@
 use crate::cli_utils::DataArgs;
 use crate::models::ConfigSource;
 use anyhow::{Result, bail};
-use eh_persistence::config::{CONFIG_FILE_NAME, ConfigLoad, ToolConfig, load_config};
-use eh_persistence::workspace::{ConfigHome, ProfileName, Workspace};
+use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad};
+use common_capture_store::workspace::{ConfigHome, ProfileName, Workspace};
+use eh_persistence::config::{ToolConfig, load_config};
 use std::path::PathBuf;
 
 /// A run's config home, the `config.json` recalled from it, and what
@@ -73,7 +74,7 @@ pub(crate) async fn load_home(
     }
 }
 
-fn recall(loaded: ConfigLoad) -> (Option<ToolConfig>, ConfigSource) {
+fn recall(loaded: ConfigLoad<ToolConfig>) -> (Option<ToolConfig>, ConfigSource) {
     match loaded {
         ConfigLoad::Missing => (None, ConfigSource::Missing),
         ConfigLoad::Foreign => (None, ConfigSource::Foreign),

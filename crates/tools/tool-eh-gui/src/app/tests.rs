@@ -1,8 +1,8 @@
 use super::*;
 use crate::form::AuthChoice;
 use crate::state::NO_WORKSPACE;
+use common_capture_store::config_file::CONFIG_FILE_NAME;
 use common_capture_store::export::ExportFormat;
-use eh_persistence::config::CONFIG_FILE_NAME;
 
 async fn preload(dir: &Path) -> Preload {
     preload_config(dir, Err(NO_WORKSPACE.to_owned()), FileLogging::Off).await

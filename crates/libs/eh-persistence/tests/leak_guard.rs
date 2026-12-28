@@ -3,6 +3,7 @@
 //! event from every thread, the archive writer's included.
 
 use chrono::{TimeZone, Utc};
+use common_capture_store::config_file::StoredSecret;
 use common_capture_store::export::{ExportFormat, ExportOptions};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::search::SearchQuery;
@@ -12,8 +13,7 @@ use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{BodyKind, CapturedMessage, MessageKey};
 use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
-    AuthMethodConfig, SensitiveValues, StoredSecret, TargetConfig, ToolConfig, resolve_target,
-    save_config,
+    AuthMethodConfig, SensitiveValues, TargetConfig, ToolConfig, resolve_target, save_config,
 };
 use eh_persistence::store::MessageStore;
 use std::collections::BTreeMap;

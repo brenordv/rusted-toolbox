@@ -1,6 +1,8 @@
 use super::*;
 use crate::EH_TOOL;
+use common_capture_store::export::DiskWriteMode;
 use common_capture_store::paths::DataPaths;
+use common_capture_store::test_support::secret_names;
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0LWtleQ==";
 const CLIENT_SECRET: &str = "client-secret-value-never-on-disk";
@@ -274,19 +276,6 @@ async fn a_pasted_secret_shaped_like_the_message_is_still_redacted(#[case] paste
     assert_no_secret_material(&error);
 }
 
-#[rstest::rstest]
-#[case::no_boundary(
-    "unknown variant `Endpoint=sb://x/;SharedAccessKey=k at line 1",
-    "unknown variant `<redacted>`"
-)]
-#[case::not_an_unknown_name("missing field `target` at line 1", "missing field `target` at line 1")]
-fn redact_unknown_name_handles_messages_without_a_boundary(
-    #[case] message: &str,
-    #[case] expected: &str,
-) {
-    assert_eq!(redact_unknown_name(message), expected);
-}
-
 #[tokio::test]
 async fn another_schema_version_fails() {
     let fixture = Fixture::new();
@@ -479,7 +468,28 @@ fn a_key_vault_save_with_a_connection_string_is_rejected_and_writes_nothing() {
         "{error:#}"
     );
     assert!(!fixture.config_path().exists());
-    assert!(secrets.names().unwrap().is_empty());
+    assert!(secret_names(&secrets).unwrap().is_empty());
+}
+
+#[test]
+fn a_foreign_config_json_refuses_the_save_before_any_secret_is_written() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.config_path(), r#"{"tool":"other"}"#).unwrap();
+    let secrets = fixture.secrets();
+
+    let error = save_config(
+        fixture.dir(),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap_err();
+
+    assert!(
+        error.to_string().contains("belongs to another tool"),
+        "{error:#}"
+    );
+    assert!(secrets.get(CONNECTION_STRING_SECRET).unwrap().is_none());
 }
 
 #[test]
@@ -780,6 +790,25 @@ fn disk_write_config_places_the_inbound_folder_in_the_data_folder() {
     assert_eq!(disk_write.mode, DiskWriteMode::AtEnd);
     assert_eq!(disk_write.inbound_dir, Path::new("data").join("inbound"));
     assert!(disk_write.content_only);
+}
+
+#[test]
+fn eh_storage_settings_reach_its_three_blocks() {
+    let mut storage = StorageConfig::default();
+    let defaults = [
+        storage.base_data_folder().to_owned(),
+        storage.disk_write().received_msg_path.clone(),
+        storage.export().export_folder.clone(),
+    ];
+
+    storage.base_data_folder_mut().push_str("-2");
+    storage.disk_write_mut().content_only = true;
+    storage.export_mut().condense_output = true;
+
+    assert_eq!(defaults, [".eh-data", "inbound", "exports"]);
+    assert_eq!(storage.base_data_folder, ".eh-data-2");
+    assert!(storage.disk_write.content_only);
+    assert!(storage.export.condense_output);
 }
 
 #[test]

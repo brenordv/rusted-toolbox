@@ -1,12 +1,10 @@
 use super::*;
 use common_azure::auth::AuthMethod;
+use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad, StoredSecret};
+use common_capture_store::workspace::{ProfileName, Workspace};
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
-use eh_persistence::config::{
-    AuthMethodConfig, CONFIG_FILE_NAME, ConfigLoad, CredentialKindConfig, StoredSecret,
-    TargetConfig, load_config,
-};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, load_config};
 use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
-use eh_persistence::workspace::{ProfileName, Workspace};
 use std::path::PathBuf;
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0";

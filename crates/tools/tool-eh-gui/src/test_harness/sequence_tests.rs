@@ -20,13 +20,14 @@ use crate::read::test_support::captured;
 use crate::send::SendInput;
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, ListSection, MAX_TOASTS, NO_WORKSPACE, Section};
+use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::search::SearchCursor;
+use common_capture_store::workspace::{ConfigHome, ProfileEntry};
 use eh_core::engine::EngineEvent;
 use eh_core::models::MessageKey;
 use eh_core::producer::{SendEnd, SendSummary};
-use eh_persistence::config::ConfigLoad;
-use eh_persistence::workspace::{ConfigHome, ProfileEntry};
+use eh_persistence::config::ToolConfig;
 use rand::rngs::Xoshiro256PlusPlus;
 use rand::{Rng, SeedableRng};
 use rune::{Key, KeyEvent, Mods};
@@ -110,7 +111,7 @@ struct Sequence {
     /// Steps that ended with a message export as the only job running.
     lone_export_steps: usize,
     /// The workspace's listing and the homes a pick chooses from.
-    entries: Vec<ProfileEntry>,
+    entries: Vec<ProfileEntry<ToolConfig>>,
     homes: Vec<ConfigHome>,
     /// Steps that moved the home.
     switched_steps: usize,
@@ -323,7 +324,7 @@ impl Sequence {
 
     /// What the real load of `dir` would read: nothing in the launch folder, each profile's
     /// config, and now and then a failure.
-    fn load_result(&mut self, dir: &std::path::Path) -> Result<ConfigLoad, String> {
+    fn load_result(&mut self, dir: &std::path::Path) -> Result<ConfigLoad<ToolConfig>, String> {
         if self.below(6) == 0 {
             return Err(LONG_FAILURE.to_owned());
         }

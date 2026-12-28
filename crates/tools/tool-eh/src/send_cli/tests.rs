@@ -2,12 +2,12 @@ use super::*;
 use crate::models::ConfigSource;
 use common_capture::pacing::Pacing;
 use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::ConfigHome;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_core::producer::{OutgoingEvent, Routing, SendPlan};
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };
-use eh_persistence::workspace::ConfigHome;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;

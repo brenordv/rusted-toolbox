@@ -1,13 +1,14 @@
 mod cli_utils;
 
 use anyhow::Context;
+use common_capture_store::workspace::Workspace;
 use common_cli::app_logger::FileLogging;
 use common_cli::tool_exit_helpers::{exit_error, exit_success};
 use eh_core::tls::install_crypto_provider;
 use eh_gui::app::{build_app, preload_config};
 use eh_gui::services::{ProdServices, gpu_hint};
 use eh_gui::tasks::StoreSlot;
-use eh_persistence::workspace::Workspace;
+use eh_persistence::EH_WORKSPACE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{error, warn};
@@ -43,7 +44,7 @@ fn run(file_logging: FileLogging) -> anyhow::Result<()> {
         .enable_all()
         .build()
         .context("Failed to start the async runtime")?;
-    let workspace = Workspace::locate()
+    let workspace = Workspace::locate(&EH_WORKSPACE)
         .map(|(workspace, adoption)| {
             if let Some(adoption) = adoption {
                 adoption.report();

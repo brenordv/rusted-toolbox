@@ -2,10 +2,11 @@ use super::*;
 use crate::form::ConnectForm;
 use crate::state::{Effect, Outcome, SheetPurpose};
 use common_azure::auth::AuthMethod;
+use common_capture_store::config_file::StoredSecret;
 use common_cli::app_logger::FileLogging;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
-use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, StoredSecret, TargetConfig};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig};
 use eh_persistence::secret_names::{CONNECTION_STRING_SECRET, client_secret_name};
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0;EntityPath=orders";
@@ -519,7 +520,11 @@ fn a_panic_inside_a_gated_open_does_not_lock_the_next_one_out() {
 /// Writes `text` as `config.json` in `dir`, creating `dir`.
 fn write_config(dir: &Path, text: &str) {
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(dir.join(eh_persistence::config::CONFIG_FILE_NAME), text).unwrap();
+    std::fs::write(
+        dir.join(common_capture_store::config_file::CONFIG_FILE_NAME),
+        text,
+    )
+    .unwrap();
 }
 
 const CREDENTIAL_CONFIG: &str = r#"{"tool":"eh","schema_version":1,"target":{"auth":{"method":"credential","credential":{"kind":"developer-tools"}}}}"#;
@@ -572,7 +577,7 @@ async fn loading_a_profile_answers_its_config_for_the_request() {
             &answer,
             Input::ProfileLoaded {
                 request: 3,
-                result: Ok(eh_persistence::config::ConfigLoad::Loaded(_)),
+                result: Ok(common_capture_store::config_file::ConfigLoad::Loaded(_)),
             }
         ),
         "{answer:?}"
@@ -649,7 +654,7 @@ async fn a_created_profile_holds_its_config_and_typed_string_and_lists_ready() {
         stored.as_ref().map(SecretString::expose),
         Some(CONNECTION_STRING)
     );
-    let entries = workspace.list().await.unwrap();
+    let entries = workspace.list::<ToolConfig>().await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].profile.name(), "orders-new");
     assert!(entries[0].state.is_ready());
@@ -664,7 +669,7 @@ async fn a_second_create_of_the_name_in_another_case_fails_and_writes_nothing() 
     let config = workspace
         .root()
         .join("orders-new")
-        .join(eh_persistence::config::CONFIG_FILE_NAME);
+        .join(common_capture_store::config_file::CONFIG_FILE_NAME);
     let before = std::fs::read(&config).unwrap();
 
     let answer = created_profile(new_profile_request(&workspace, "ORDERS-NEW", "captures")).await;

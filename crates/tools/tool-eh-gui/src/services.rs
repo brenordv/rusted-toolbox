@@ -23,6 +23,7 @@ use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::{SearchPage, SearchQuery};
 use common_capture_store::secret_store::SecretsStore;
+use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_rune::window::{GPU_BACKENDS, window_failure};
 use eh_core::connection::EventHubTarget;
 use eh_core::engine::CaptureEngine;
@@ -33,7 +34,6 @@ use eh_persistence::config::{
     resolve_target_with, save_config, with_stored_secrets,
 };
 use eh_persistence::export::WritingSink;
-use eh_persistence::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use rune::{AppHandle, Tx};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -159,7 +159,10 @@ impl ProdServices {
 
 /// The answer to listing `workspace` for `request`: its profiles, or why it can't be listed.
 pub(crate) async fn listed_profiles(request: u64, workspace: Workspace) -> Input {
-    let result = workspace.list().await.map_err(|error| format!("{error:#}"));
+    let result = workspace
+        .list::<ToolConfig>()
+        .await
+        .map_err(|error| format!("{error:#}"));
     Input::ProfilesListed { request, result }
 }
 

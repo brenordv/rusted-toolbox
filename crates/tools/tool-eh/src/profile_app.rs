@@ -5,9 +5,9 @@ use crate::models::RunOutcome;
 use crate::progress::{describe_auth, display, target_label};
 use anyhow::Context;
 use clap::{Args, Subcommand};
+use common_capture_store::workspace::{ProfileEntry, ProfileState, Workspace};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
 use eh_persistence::config::{AuthMethodConfig, ToolConfig};
-use eh_persistence::workspace::{ProfileEntry, ProfileState, Workspace};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -32,7 +32,7 @@ pub(crate) enum ProfileCommand {
 /// Fails when the workspace exists but cannot be listed, and when stdout
 /// fails for any reason but a closed reader.
 pub async fn run(workspace: &Workspace) -> anyhow::Result<RunOutcome> {
-    let entries = workspace.list().await?;
+    let entries = workspace.list::<ToolConfig>().await?;
     print_list(
         &mut io::stdout().lock(),
         &list_text(workspace.root(), &entries),
@@ -49,7 +49,7 @@ pub(crate) fn profile_header(workspace: &Workspace) -> Vec<String> {
 }
 
 /// The listing: one line per profile, names aligned, every value escaped.
-pub(crate) fn list_text(root: &Path, entries: &[ProfileEntry]) -> String {
+pub(crate) fn list_text(root: &Path, entries: &[ProfileEntry<ToolConfig>]) -> String {
     if entries.is_empty() {
         return format!("{}\n", no_profiles(root));
     }

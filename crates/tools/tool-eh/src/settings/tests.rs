@@ -5,9 +5,9 @@ use chrono::{DateTime, TimeZone, Utc};
 use common_capture::filters::TimeWindow;
 use common_capture_store::export::{DiskWriteMode, ExportFormat};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::{ProfileName, Workspace};
 use common_utils::string_utils::SecretString;
 use eh_persistence::config::resolve_target_with;
-use eh_persistence::workspace::{ProfileName, Workspace};
 use rstest::rstest;
 use std::path::{Path, PathBuf};
 
