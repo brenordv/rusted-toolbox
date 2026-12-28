@@ -15,6 +15,8 @@ use tracing::warn;
 
 /// Change, beside the data folder.
 pub const CHANGE_FOLDER_KEY: &str = "change-folder";
+/// The folder the message files go to, while they are written.
+pub const RECEIVED_PATH_KEY: &str = "received-path";
 const DISK_WRITE_LABELS: [&str; 3] = ["Off", "Immediate", "At end"];
 /// The disk-write modes in the order of [`DISK_WRITE_LABELS`].
 const DISK_WRITE_MODES: [DiskWriteMode; 3] = [
@@ -39,6 +41,11 @@ pub struct SecretFieldWords {
     pub label: &'static str,
     /// The muted caption under the typed field.
     pub hint: &'static str,
+}
+
+/// The key of the input of the typed [`secret_field`] keyed `key`.
+pub fn typed_input_key(key: &str) -> String {
+    format!("{key}-input")
 }
 
 /// A secret field: typed (hidden, with Show and Hide, then its issue, its hint, and `extra`)
@@ -95,7 +102,8 @@ pub fn secret_field<S: 'static>(
             .invalid(issue.is_some())
             .trailing(toggle)
             .on_edit(access)
-            .build(k),
+            .build(k)
+            .key(typed_input_key(key)),
     );
     if let Some(issue) = issue {
         field = field.child(parts::caption(k, issue));
@@ -187,7 +195,7 @@ pub fn storage_group<S: 'static, F: StorageSlot<S>>(s: &S, k: &Kit, words: &Stor
         if let Some(issue) = received_issue {
             field = field.error(issue);
         }
-        group = group.child(field.build(k));
+        group = group.child(field.build(k).key(RECEIVED_PATH_KEY));
     }
     group
 }

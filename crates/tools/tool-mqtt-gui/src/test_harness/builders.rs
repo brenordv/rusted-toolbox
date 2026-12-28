@@ -1,0 +1,288 @@
+//! App states and engine output the state tests, the journeys, and the sweeps start from. Every
+//! view event is built with a permit that holds nothing, since no session runs.
+
+use super::services::{CallLog, RecordingServices};
+use crate::state::{AppState, ConnectionState, Effect, EngineDone, Input, UiDelivery};
+use chrono::{DateTime, TimeZone, Utc};
+use common_capture::stats::StatsTracker;
+use common_capture_store::config_file::{ConfigLoad, StoredSecret};
+use common_capture_store::export::ExportOutcome;
+use common_capture_store::workspace::{
+    ConfigHome, Profile, ProfileEntry, ProfileName, ProfileState, Workspace,
+};
+use common_cli::app_logger::FileLogging;
+use common_gui_capture::bridge::test_support::detached_session;
+use mqtt_core::config::{AuthConfig, MqttConfig, TargetConfig, TlsConfig};
+use mqtt_core::connection::{Qos, TopicFilter};
+use mqtt_core::link::IncomingPublish;
+use mqtt_core::models::ReceivedMessage;
+use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SessionSummary, ViewPermit};
+use std::path::PathBuf;
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+/// A profile that loads, with a user name and a stored password.
+pub const HOME_BROKER: &str = "home-broker";
+/// The host [`HOME_BROKER`] connects to.
+pub const HOME_HOST: &str = "broker.example";
+/// The user name of [`HOME_BROKER`].
+pub const HOME_USER: &str = "reader";
+/// A profile that loads, over TLS with no user name.
+pub const FACTORY_FLOOR: &str = "factory-floor";
+/// A profile folder whose `config.json` can't load.
+pub const OLD_GARAGE: &str = "old-garage";
+
+/// A first-launch state: disconnected, no services, no workspace.
+pub fn state() -> AppState {
+    AppState::new(None, FileLogging::Off)
+}
+
+/// Gives `state` recording services and returns their log.
+pub fn record(state: &mut AppState) -> CallLog {
+    let log = CallLog::default();
+    state.services = Some(Box::new(RecordingServices::new(log.clone())));
+    log
+}
+
+/// The fixed time the built deliveries carry.
+///
+/// # Panics
+/// Never: the date is valid.
+pub fn at() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 5, 4, 10, 0, 0)
+        .single()
+        .unwrap_or_else(|| panic!("a valid date"))
+}
+
+/// `events` from `session`, delivered at [`at`].
+pub fn delivery(session: u64, events: Vec<SessionEvent>) -> Input {
+    Input::Delivery(UiDelivery {
+        session,
+        at: at(),
+        events,
+        stats: None,
+    })
+}
+
+/// The broker accepted the session after `attempts` failed ones.
+pub fn broker_up(reconnect: bool, attempts: u32) -> SessionEvent {
+    SessionEvent::Connected {
+        reconnect,
+        attempts,
+    }
+}
+
+/// The broker is not reachable, with `error`; the session tries again in a second.
+pub fn broker_lost(error: &str) -> SessionEvent {
+    SessionEvent::ConnectionLost {
+        error: error.to_owned(),
+        retry_in: Duration::from_secs(1),
+        ever_connected: true,
+    }
+}
+
+/// The broker's answer to the topic filters: `granted` granted and `refused` refused.
+///
+/// # Panics
+/// Never: the built filters are valid.
+pub fn answered(granted: usize, refused: usize) -> SessionEvent {
+    let filter = |name: String| {
+        TopicFilter::parse(&name).unwrap_or_else(|error| panic!("a test filter: {error:#}"))
+    };
+    SessionEvent::Subscribed {
+        granted: (0..granted)
+            .map(|n| (filter(format!("granted/{n}")), Qos::AtMostOnce))
+            .collect(),
+        refused: (0..refused)
+            .map(|n| filter(format!("refused/{n}")))
+            .collect(),
+    }
+}
+
+/// A received message on `topic`.
+pub fn message(topic: &str, sequence: i64) -> SessionEvent {
+    let publish = IncomingPublish {
+        topic: topic.to_owned(),
+        qos: Qos::AtMostOnce,
+        retain: false,
+        dup: false,
+        payload: b"21.4".to_vec(),
+    };
+    SessionEvent::Message {
+        message: Box::new(ReceivedMessage::from_publish(publish, at()).with_sequence(sequence)),
+        permit: ViewPermit::none(),
+    }
+}
+
+/// A session's summary: it ended with `end` after `connections` accepted connects.
+pub fn summary(end: SessionEnd, connections: u32) -> SessionSummary {
+    SessionSummary {
+        stats: StatsTracker::new(at()).snapshot(),
+        end,
+        connections,
+        last_error: None,
+    }
+}
+
+/// The end of `session` with `end`, its at-end pass clean.
+pub fn done(session: u64, end: SessionEnd, connections: u32) -> Input {
+    Input::SessionDone(EngineDone {
+        session,
+        engine: Ok(summary(end, connections)),
+        finish: Ok(ExportOutcome::default()),
+    })
+}
+
+/// The clean end of `session`.
+pub fn stopped(session: u64) -> Input {
+    done(session, SessionEnd::Stopped, 1)
+}
+
+/// `s` after Connect was pressed: preparing. Returns the attempt.
+///
+/// # Panics
+/// When the form has issues, so that Connect starts nothing.
+pub fn prepare(s: &mut AppState) -> u64 {
+    s.apply(Input::ConnectPressed);
+    match &s.connection {
+        ConnectionState::Connecting { attempt, .. } => *attempt,
+        other => panic!("Connect did not prepare a session: {other:?}"),
+    }
+}
+
+/// `s` with a started session that waits for the broker. Returns the session's id and the
+/// commands the app sends it.
+pub fn connect(
+    s: &mut AppState,
+    rt: &tokio::runtime::Runtime,
+) -> (u64, mpsc::Receiver<SessionCommand>) {
+    let attempt = prepare(s);
+    let (session, commands) = detached_session(attempt, rt.handle());
+    s.apply(Input::SessionReady {
+        attempt,
+        result: Ok(session),
+    });
+    (attempt, commands)
+}
+
+/// The name of a profile.
+///
+/// # Panics
+/// When `name` is not a valid profile name.
+pub fn profile_name(name: &str) -> ProfileName {
+    ProfileName::parse(name).unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+/// A launch folder that nothing creates or writes. The view can show it, so it is a relative
+/// path that reads the same on every machine.
+pub fn launch_folder() -> PathBuf {
+    PathBuf::from("mqtt-gui-test-launch")
+}
+
+/// A workspace that nothing creates, so listing it finds no profiles. The view shows its
+/// profile folders, so its root is a relative path that reads the same on every machine.
+pub fn test_workspace() -> Workspace {
+    Workspace::at(PathBuf::from("mqtt-gui-test-workspace"))
+}
+
+/// `s` launched in [`launch_folder`] over [`test_workspace`].
+pub fn with_profiles(mut s: AppState) -> AppState {
+    s.set_launch(launch_folder(), Ok(test_workspace()));
+    s
+}
+
+/// The profile folder `name` of [`test_workspace`].
+///
+/// # Panics
+/// When `name` is not a valid profile name, or the lookup fails.
+pub fn profile(name: &str) -> Profile {
+    let name = profile_name(name);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|error| panic!("a test tokio runtime: {error}"))
+        .block_on(test_workspace().profile(&name))
+        .unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+/// The home of profile `name`.
+pub fn profile_home(name: &str) -> ConfigHome {
+    ConfigHome::Profile(profile(name))
+}
+
+/// [`HOME_BROKER`]'s config: a stored password for [`HOME_USER`], two topic filters, QoS 1.
+pub fn home_config() -> MqttConfig {
+    let mut config = MqttConfig::new(TargetConfig {
+        host: HOME_HOST.to_owned(),
+        port: None,
+        tls: TlsConfig::Off,
+        auth: AuthConfig {
+            username: Some(HOME_USER.to_owned()),
+            stored: Some(StoredSecret::LocalDb),
+        },
+    });
+    config.read.topics = vec!["home/#".to_owned(), "garage/+/state".to_owned()];
+    config.read.qos = 1;
+    config
+}
+
+/// [`FACTORY_FLOOR`]'s config: TLS with the system's certificates, no user name.
+pub fn factory_config() -> MqttConfig {
+    MqttConfig::new(TargetConfig {
+        host: "factory.example".to_owned(),
+        port: None,
+        tls: TlsConfig::SystemRoots,
+        auth: AuthConfig {
+            username: None,
+            stored: None,
+        },
+    })
+}
+
+/// `s` after a pick of `home` whose load gave `config`.
+///
+/// # Panics
+/// When the pick starts no load.
+pub fn load(s: &mut AppState, home: ConfigHome, config: MqttConfig) {
+    let out = s.apply(Input::ProfilePicked(home));
+    let [Effect::LoadProfile { request, .. }] = out.effects.as_slice() else {
+        panic!("the pick started no load: {:?}", out.effects);
+    };
+    s.apply(Input::ProfileLoaded {
+        request: *request,
+        result: Ok(ConfigLoad::Loaded(Box::new(config))),
+    });
+}
+
+/// A state with [`HOME_BROKER`] open.
+pub fn home_open() -> AppState {
+    let mut s = with_profiles(state());
+    load(&mut s, profile_home(HOME_BROKER), home_config());
+    s
+}
+
+/// The entry of profile `name` that loads `config`.
+pub fn ready(name: &str, config: MqttConfig) -> ProfileEntry<MqttConfig> {
+    ProfileEntry {
+        profile: profile(name),
+        state: ProfileState::Ready(Box::new(config)),
+    }
+}
+
+/// The entry of profile `name` that can't load.
+pub fn cannot_load(name: &str) -> ProfileEntry<MqttConfig> {
+    ProfileEntry {
+        profile: profile(name),
+        state: ProfileState::CannotLoad("missing field `target`".to_owned()),
+    }
+}
+
+/// The test workspace's listing: [`FACTORY_FLOOR`] and [`HOME_BROKER`] load, [`OLD_GARAGE`]
+/// can't.
+pub fn listing() -> Vec<ProfileEntry<MqttConfig>> {
+    vec![
+        ready(FACTORY_FLOOR, factory_config()),
+        ready(HOME_BROKER, home_config()),
+        cannot_load(OLD_GARAGE),
+    ]
+}

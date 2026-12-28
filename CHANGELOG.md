@@ -40,6 +40,9 @@
   tokens, the parts, the pane rule, the toasts, the error details sheet, and the Lucide icons.
   Its `DESIGN.md` has a section with the rules of a workspace window. The window of `eh-gui` does
   not change. Some of its log lines have new targets, which its changelog lists.
+- New tool `mqtt-gui` 1.0.0: a desktop window for MQTT brokers, built on Rune. It connects with the
+  engine of `mqtt`, stores every message in the same archive, and opens, saves, and creates the
+  same profiles. This version does not list the messages in the window.
 - `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
   of `eh send` and of `mqtt publish` shows the new line.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to

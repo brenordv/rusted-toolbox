@@ -1,0 +1,64 @@
+[package]
+name = "mqtt-gui"
+version = "1.0.0"
+description = "Desktop GUI for MQTT: connects to a broker, subscribes, and archives what arrives, with saved connection profiles"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+default-run = "mqtt-gui"
+
+[features]
+# Dev-only demo mode: the `mqtt-gui-demo` binary with a generated broker. Release builds
+# (`cargo build --release --workspace`) leave it out.
+demo = [
+    "dep:tempfile",
+    "common-gui-capture/demo",
+    "common-gui-rune/demo",
+    "mqtt-core/test-support",
+]
+# Dev-only headless test harness: the test support modules and the drivers the integration
+# tests share with the unit tests. Release builds leave it out.
+test-harness = ["dep:serde_json", "common-gui-capture/test-harness", "common-gui-rune/test-harness"]
+
+[[bin]]
+name = "mqtt-gui-demo"
+path = "src/bin/mqtt_gui_demo.rs"
+required-features = ["demo"]
+
+[[test]]
+name = "logging"
+path = "tests/logging.rs"
+required-features = ["test-harness"]
+
+[dependencies]
+# Internal
+common-capture = { workspace = true }
+common-capture-store = { workspace = true }
+common-cli = { workspace = true }
+common-gui-capture = { workspace = true }
+common-gui-rune = { workspace = true }
+common-utils = { workspace = true }
+mqtt-core = { workspace = true }
+
+# External
+anyhow = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+rune = { workspace = true }
+rune-kit = { workspace = true }
+serde_json = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+common-gui-capture = { workspace = true, features = ["test-harness"] }
+common-gui-rune = { workspace = true, features = ["test-harness"] }
+mqtt-core = { workspace = true, features = ["test-support"] }
+
+rstest = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }

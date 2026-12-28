@@ -11,5 +11,8 @@
 - The layout of an exported message, with the exact bytes of a binary payload as base64.
 - A search of the archive by topic filter.
 - The `config.json` of a profile. The password goes to the file `mqtt-secrets.redb` under the
-  broker and the user name.
+  broker and the user name. The log line of a connection says if the password came from a flag,
+  from the environment, from a window (`typed`), or from the file.
+- `TargetConfig::effective_port` gives the port that a connection uses: the port of the config, or
+  the default port for the TLS setting.
 - The workspace of profiles, with the variable `MQTT_WORKSPACE`.

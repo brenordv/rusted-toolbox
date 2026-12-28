@@ -1,0 +1,367 @@
+use super::*;
+use crate::form::ConnectForm;
+use crate::state::{ConnectionState, FailureStage};
+use crate::tasks::new_slot;
+use crate::views;
+use common_gui_rune::tokens::WORKSPACE_SIZE;
+use mqtt_core::connection::{Qos, TopicFilter};
+use mqtt_core::link::{
+    BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkEvents, LinkRequests,
+};
+use mqtt_core::session::{SessionCommand, SessionEvent};
+use rstest::rstest;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// Services that do nothing, for states no work runs behind.
+struct NoServices;
+
+impl Services for NoServices {
+    fn prepare_session(&self, _attempt: u64, _request: ConnectRequest) {}
+    fn stop_session(&self, _session: &EngineSession) {}
+    fn save_config(&self, _request: SaveRequest) {}
+    fn switch_data_folder(&self, _paths: DataPaths) {}
+    fn list_profiles(&self, _request: u64, _workspace: Workspace) {}
+    fn load_profile(&self, _request: u64, _home: ConfigHome) {}
+    fn create_profile(&self, _request: CreateRequest) {}
+    fn reopen_window(&self) {}
+    fn quit(&self) {}
+}
+
+fn seeded(scenario: Scenario, root: &Path) -> AppState {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    if scenario.seeds_profiles() {
+        rt.block_on(profiles::seed_profiles(root)).unwrap();
+    }
+    initial_state(scenario, root, Box::new(NoServices), rt.handle())
+}
+
+// The scenarios.
+
+#[test]
+fn every_scenario_name_parses_and_an_unknown_one_lists_them() {
+    for (name, scenario) in Scenario::NAMES {
+        assert_eq!(Scenario::parse(name), Ok(scenario));
+    }
+
+    let error = Scenario::parse("nope").unwrap_err();
+
+    assert_eq!(
+        error,
+        "Unknown MQTT_GUI_DEMO scenario 'nope'. Valid scenarios: live, flaky, error-details, \
+         profiles"
+    );
+}
+
+#[test]
+fn every_scenario_renders_its_first_state() {
+    for (name, scenario) in Scenario::NAMES {
+        let root = tempfile::tempdir().unwrap();
+        let state = seeded(scenario, root.path());
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = rune::Runtime::new(state, views::view, WORKSPACE_SIZE, env);
+
+        rt.frame(0.0);
+
+        assert!(!rt.elements().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn live_and_flaky_start_disconnected_with_a_form_that_connects() {
+    for scenario in [Scenario::Live, Scenario::Flaky] {
+        let root = tempfile::tempdir().unwrap();
+
+        let state = seeded(scenario, root.path());
+
+        assert!(matches!(state.connection, ConnectionState::Disconnected));
+        assert!(!state.sheet_open && state.form.issues().is_empty());
+    }
+}
+
+#[test]
+fn error_details_shows_a_failed_connect_and_the_whole_error() {
+    let root = tempfile::tempdir().unwrap();
+
+    let state = seeded(Scenario::ErrorDetails, root.path());
+
+    let ConnectionState::Failed(failure) = &state.connection else {
+        panic!("expected a failed connect, got {:?}", state.connection);
+    };
+    let open = state.notices().details().expect("the details are open");
+    let error = open
+        .text
+        .strip_prefix("Could not connect to localhost:1883: ")
+        .unwrap_or_else(|| panic!("no broker in: {}", open.text));
+    assert_eq!(failure.stage, FailureStage::Starting);
+    assert_eq!(open.text, failure.text);
+    assert_eq!(error.chars().count(), LONG_ERROR_CHARS);
+}
+
+#[test]
+fn profiles_opens_the_sheet_over_two_profiles_that_load_and_one_that_cannot() {
+    let root = tempfile::tempdir().unwrap();
+
+    let state = seeded(Scenario::Profiles, root.path());
+
+    let listing = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(profiles::workspace(root.path()).list::<MqttConfig>())
+        .unwrap();
+    let ready: Vec<&str> = listing
+        .iter()
+        .filter(|entry| entry.state.is_ready())
+        .map(|entry| entry.profile.name())
+        .collect();
+    assert!(state.sheet_open);
+    assert_eq!(ready, [profiles::FACTORY_FLOOR, profiles::HOME_LAB]);
+    assert_eq!(listing.len(), 3);
+}
+
+// What the demo writes stays under its root.
+
+#[test]
+fn a_data_folder_under_the_root_stays_and_any_other_becomes_the_demos() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let profile = DataPaths::new(root.path().join("workspace").join("home-lab").join("data"));
+
+    let kept = confined(root.path(), profile.clone());
+    let moved = [
+        outside.path().join("data"),
+        root.path().join("..").join("elsewhere"),
+        PathBuf::from("mqtt-data"),
+    ]
+    .map(|base| confined(root.path(), DataPaths::new(base)));
+
+    assert_eq!(kept, profile);
+    assert_eq!(moved, [(); 3].map(|()| data_paths(root.path())));
+}
+
+#[test]
+fn a_connect_writes_its_messages_and_files_under_the_root() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let mut form = ConnectForm::default();
+    let typed = outside.path().display().to_string();
+    form.received_msg_path.replace_text(&typed);
+    form.data_folder = typed;
+    let paths = DataPaths::new(form.data_folder.clone());
+    let (config, given) = form.to_config();
+
+    let request = confined_connect(
+        root.path(),
+        ConnectRequest {
+            config: Arc::new(config),
+            given,
+            paths,
+        },
+    );
+
+    let files = request.config.disk_write_config(&request.paths);
+    assert_eq!(request.paths, data_paths(root.path()));
+    assert!(files.inbound_dir.starts_with(root.path()));
+}
+
+// The broker, on its own.
+
+/// The events of a broker with `outage` for `span`, each with the time it came at.
+async fn events_for(
+    outage: Outage,
+    span: Duration,
+) -> Vec<(Duration, Result<LinkEvent, LinkError>)> {
+    let started = Instant::now();
+    let (requests, mut broker) = DemoBroker::new(outage).split();
+    let filters = ["home/#", "garage/#"].map(|filter| {
+        let filter = TopicFilter::parse(filter).unwrap();
+        (filter, Qos::AtLeastOnce)
+    });
+    let mut events = Vec::new();
+    while started.elapsed() < span {
+        let event = broker.next().await;
+        if matches!(event, Ok(LinkEvent::ConnAck { .. })) {
+            requests.subscribe(&filters).unwrap();
+        }
+        events.push((started.elapsed(), event));
+    }
+    events
+}
+
+fn publishes(events: &[(Duration, Result<LinkEvent, LinkError>)]) -> Vec<&IncomingPublish> {
+    events
+        .iter()
+        .filter_map(|(_, event)| match event {
+            Ok(LinkEvent::Publish(publish)) => Some(publish),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_broker_grants_the_filters_then_sends_the_status_and_eight_readings_a_second() {
+    let events = events_for(Outage::Never, Duration::from_millis(2_300)).await;
+
+    assert!(matches!(events[0].1, Ok(LinkEvent::ConnAck { .. })));
+    assert_eq!(
+        events[1].1,
+        Ok(LinkEvent::SubAck {
+            granted: vec![Some(Qos::AtLeastOnce); 2]
+        })
+    );
+    let sent = publishes(&events);
+    assert_eq!((sent[0].topic.as_str(), sent[0].retain), (STATUS, true));
+    assert_eq!(sent.len(), 1 + 16);
+    assert!(sent[1..].iter().all(|publish| !publish.retain));
+    let mut topics: Vec<&str> = sent[1..].iter().map(|p| p.topic.as_str()).collect();
+    topics.sort_unstable();
+    topics.dedup();
+    assert_eq!(
+        topics,
+        [
+            "home/garage/temperature",
+            "home/kitchen/humidity",
+            "home/kitchen/temperature",
+            "home/office/humidity",
+            "home/office/temperature",
+        ]
+    );
+}
+
+const STATUS: &str = "home/status";
+
+#[tokio::test(start_paused = true)]
+async fn every_message_is_a_json_object_with_one_value() {
+    let events = events_for(Outage::Never, Duration::from_secs(20)).await;
+
+    let bodies = publishes(&events)
+        .into_iter()
+        .map(|publish| serde_json::from_slice::<serde_json::Value>(&publish.payload).unwrap());
+
+    assert!(bodies.into_iter().all(|body| {
+        body.as_object().is_some_and(|fields| {
+            fields.len() == 1
+                && ["state", "celsius", "percent"]
+                    .iter()
+                    .any(|name| fields.contains_key(*name))
+        })
+    }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_drops_the_connection_once_after_six_seconds_and_ends_two_later() {
+    let events = events_for(Outage::Once, Duration::from_secs(30)).await;
+
+    let connected = Duration::from_millis(300);
+    let changes: Vec<(Duration, bool)> = events
+        .iter()
+        .filter_map(|(at, event)| match event {
+            Ok(LinkEvent::ConnAck { .. }) => Some((*at, true)),
+            Err(LinkError::Transient(_)) => Some((*at, false)),
+            _ => None,
+        })
+        .collect();
+    let dropped = connected + Duration::from_secs(6);
+    assert_eq!(
+        changes,
+        [
+            (connected, true),
+            (dropped, false),
+            (dropped + Duration::from_secs(2), true)
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_disconnect_is_answered_and_ends_the_messages() {
+    let (requests, mut broker) = DemoBroker::new(Outage::Once).split();
+    broker.next().await.unwrap();
+    requests
+        .subscribe(&[(TopicFilter::parse("#").unwrap(), Qos::AtMostOnce)])
+        .unwrap();
+    broker.next().await.unwrap();
+
+    requests.disconnect().unwrap();
+    let written = broker.next().await;
+    let after = tokio::time::timeout(Duration::from_secs(60), broker.next()).await;
+
+    assert_eq!(written, Ok(LinkEvent::DisconnectWritten));
+    assert!(after.is_err(), "{after:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_half_reports_that_the_other_one_is_gone() {
+    let (requests, mut broker) = DemoBroker::new(Outage::Never).split();
+    broker.next().await.unwrap();
+    let (orphan, dropped) = DemoBroker::new(Outage::Never).split();
+
+    drop(requests);
+    drop(dropped);
+
+    assert_eq!(broker.next().await, Err(LinkError::Closed));
+    assert_eq!(orphan.disconnect(), Err(LinkError::Closed));
+}
+
+// The broker under a real session.
+
+/// The control events of a session over a broker with `outage` until it has seen `connects`
+/// CONNACKs answered, then its summary's end.
+async fn session_events(outage: Outage, connects: usize) -> (Vec<String>, SessionEnd) {
+    let root = tempfile::tempdir().unwrap();
+    let (config, given) = ConnectForm::default().to_config();
+    let request = ConnectRequest {
+        config: Arc::new(config),
+        given,
+        paths: data_paths(root.path()),
+    };
+    let slot = new_slot(request.paths.clone());
+    let (config, sink) = crate::services::session_parts(&request, &slot)
+        .await
+        .unwrap();
+    let (mut channels, run) = Session::build_with(config, sink.clone(), DemoBroker::new(outage));
+    let running = tokio::spawn(run);
+    let mut seen = Vec::new();
+    let mut messages = 0;
+    while messages < 3 || seen.iter().filter(|event| *event == "subscribed").count() < connects {
+        match channels.events.recv().await.unwrap() {
+            SessionEvent::Connected { reconnect, .. } => {
+                seen.push(
+                    if reconnect {
+                        "reconnected"
+                    } else {
+                        "connected"
+                    }
+                    .to_owned(),
+                );
+            }
+            SessionEvent::Subscribed { .. } => seen.push("subscribed".to_owned()),
+            SessionEvent::ConnectionLost { error, .. } => seen.push(error),
+            SessionEvent::Message { .. } => messages += 1,
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    channels.commands.send(SessionCommand::Stop).await.unwrap();
+    drop(channels);
+    (seen, running.await.unwrap().unwrap().end)
+}
+
+#[rstest]
+#[case::live(Scenario::Live, 1, &["connected", "subscribed"])]
+#[case::flaky(
+    Scenario::Flaky,
+    2,
+    &["connected", "subscribed", "connection reset by peer", "reconnected", "subscribed"]
+)]
+#[tokio::test(start_paused = true)]
+async fn a_session_runs_over_the_broker_and_stops(
+    #[case] scenario: Scenario,
+    #[case] connects: usize,
+    #[case] expected: &[&str],
+) {
+    let (seen, end) = session_events(scenario.outage(), connects).await;
+
+    assert_eq!(seen, expected);
+    assert_eq!(end, SessionEnd::Stopped);
+}

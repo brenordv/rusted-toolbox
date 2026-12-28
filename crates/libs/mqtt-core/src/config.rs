@@ -117,7 +117,7 @@ impl Default for TargetConfig {
 
 impl TargetConfig {
     /// The port a connection uses: the configured one, else 1883, or 8883 with TLS.
-    fn effective_port(&self) -> u16 {
+    pub fn effective_port(&self) -> u16 {
         match (self.port, &self.tls) {
             (Some(port), _) => port,
             (None, TlsConfig::Off) => DEFAULT_PORT,
@@ -214,14 +214,17 @@ impl ReadConfig {
 pub enum PasswordSource {
     Flag,
     Environment,
+    /// Typed into a window's password field.
+    Typed,
 }
 
 impl PasswordSource {
-    /// "flag" or "environment", for log fields.
+    /// "flag", "environment", or "typed", for log fields.
     fn label(self) -> &'static str {
         match self {
             Self::Flag => "flag",
             Self::Environment => "environment",
+            Self::Typed => "typed",
         }
     }
 }
@@ -289,8 +292,8 @@ impl MqttConfig {
     /// is placed in the folder of `profile`.
     ///
     /// Logs the "Resolved the broker target" line at `info`, with how the connection signs in,
-    /// where the password came from ("flag", "environment", "stored", or "none"), and the TLS
-    /// setting. The line holds no user name.
+    /// where the password came from ("flag", "environment", "typed", "stored", or "none"), and the
+    /// TLS setting. The line holds no user name.
     ///
     /// # Errors
     /// Fails when the config marks a password as stored and it has no user name, when `secrets`

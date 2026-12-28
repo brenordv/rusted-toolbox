@@ -556,6 +556,7 @@ pub(crate) fn auth_line(config: &MqttConfig, given: &SensitiveValues) -> String 
     let source = match &given.password {
         Some((_, PasswordSource::Flag)) => "--password",
         Some((_, PasswordSource::Environment)) => PASSWORD_ENV,
+        Some((_, PasswordSource::Typed)) => "a password field",
         None if config.needs_stored_secret(given) => "the secrets file",
         None => return user,
     };

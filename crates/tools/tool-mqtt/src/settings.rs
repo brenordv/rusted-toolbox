@@ -305,6 +305,7 @@ fn merge_connection(
         let source = match source {
             PasswordSource::Flag => "--password",
             PasswordSource::Environment => PASSWORD_ENV,
+            PasswordSource::Typed => "a password field",
         };
         check_password_pairing(username.as_deref(), true).map_err(|issue| {
             anyhow!("{issue}: add --username NAME (the password comes from {source})")

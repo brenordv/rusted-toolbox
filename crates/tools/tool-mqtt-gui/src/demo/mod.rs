@@ -1,0 +1,269 @@
+//! Demo mode: the real window over a made-up broker and a temporary folder, for manual and
+//! agent-driven testing without a broker. Built only with the `demo` feature; the shipped
+//! `mqtt-gui` never contains it.
+
+pub mod broker;
+pub mod profiles;
+
+use crate::services::{
+    ConnectRequest, CreateRequest, ProdServices, SaveRequest, Services, listed_profiles,
+};
+use crate::state::{AppState, Effect, EngineDone, EngineSession, Input};
+use crate::tasks::StoreSlot;
+use crate::views::details;
+use broker::{DemoBroker, Outage};
+use chrono::Utc;
+use common_capture::stats::StatsTracker;
+use common_capture_store::export::ExportOutcome;
+use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::{ConfigHome, Workspace};
+use common_cli::app_logger::FileLogging;
+use mqtt_core::config::MqttConfig;
+use mqtt_core::session::{Session, SessionEnd, SessionSummary};
+use rune::AppHandle;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use tokio::runtime::Handle;
+use tracing::debug;
+
+/// The environment variable naming the scenario (argv belongs to Rune's agent flags).
+pub const SCENARIO_VARIABLE: &str = "MQTT_GUI_DEMO";
+/// How long the error of `error-details` is, in characters.
+const LONG_ERROR_CHARS: usize = 2_000;
+
+/// What the demo shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scenario {
+    /// Not connected; Connect reaches a broker that sends about 8 messages a second.
+    Live,
+    /// [`Scenario::Live`] over a broker that drops the connection once.
+    Flaky,
+    /// A connect that failed with a 2,000-character error, its details open.
+    ErrorDetails,
+    /// The sheet open over a workspace of two profiles that load and one that can't.
+    Profiles,
+}
+
+impl Scenario {
+    const NAMES: [(&'static str, Scenario); 4] = [
+        ("live", Self::Live),
+        ("flaky", Self::Flaky),
+        ("error-details", Self::ErrorDetails),
+        ("profiles", Self::Profiles),
+    ];
+
+    /// The scenario named `name`.
+    ///
+    /// # Errors
+    /// An unknown name returns the list of valid ones.
+    pub fn parse(name: &str) -> Result<Self, String> {
+        Self::NAMES
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, scenario)| *scenario)
+            .ok_or_else(|| {
+                let names: Vec<&str> = Self::NAMES.iter().map(|(known, _)| *known).collect();
+                format!(
+                    "Unknown {SCENARIO_VARIABLE} scenario '{name}'. Valid scenarios: {}",
+                    names.join(", ")
+                )
+            })
+    }
+
+    /// The scenario in [`SCENARIO_VARIABLE`], `live` when unset.
+    ///
+    /// # Errors
+    /// An unknown or non-UTF-8 value returns the list of valid names.
+    pub fn from_env() -> Result<Self, String> {
+        match std::env::var(SCENARIO_VARIABLE) {
+            Ok(name) => Self::parse(&name),
+            Err(std::env::VarError::NotPresent) => Ok(Self::Live),
+            Err(std::env::VarError::NotUnicode(_)) => Self::parse("<not UTF-8>"),
+        }
+    }
+
+    /// Whether the demo's profiles are written before the window opens.
+    pub fn seeds_profiles(self) -> bool {
+        match self {
+            Self::Profiles => true,
+            Self::Live | Self::Flaky | Self::ErrorDetails => false,
+        }
+    }
+
+    /// What the broker of a session does.
+    fn outage(self) -> Outage {
+        match self {
+            Self::Flaky => Outage::Once,
+            Self::Live | Self::ErrorDetails | Self::Profiles => Outage::Never,
+        }
+    }
+}
+
+/// The demo's data folder inside its temporary root.
+pub fn data_paths(root: &Path) -> DataPaths {
+    DataPaths::new(root.join("data"))
+}
+
+/// The first state of `scenario`, reached by feeding inputs through `apply`, so it is a real
+/// state rather than a hand-assembled one.
+pub fn initial_state(
+    scenario: Scenario,
+    root: &Path,
+    services: Box<dyn Services>,
+    rt: &Handle,
+) -> AppState {
+    let mut state = AppState::new(Some(services), FileLogging::Off);
+    state.set_launch(root.to_path_buf(), Ok(profiles::workspace(root)));
+    match scenario {
+        Scenario::Live | Scenario::Flaky => {}
+        Scenario::ErrorDetails => fail_to_connect(&mut state, rt),
+        Scenario::Profiles => open_listed(&mut state, rt),
+    }
+    state
+}
+
+/// A session that ended before any CONNACK with a long error, and its details open. The connect
+/// reaches no services: its answers are given here.
+fn fail_to_connect(state: &mut AppState, rt: &Handle) {
+    for effect in state.apply(Input::ConnectPressed).effects {
+        if let Effect::PrepareSession { attempt, .. } = effect {
+            let result = Ok(EngineSession::idle(attempt, rt));
+            state.apply(Input::SessionReady { attempt, result });
+            state.apply(Input::SessionDone(EngineDone {
+                session: attempt,
+                engine: Ok(SessionSummary {
+                    stats: StatsTracker::new(Utc::now()).snapshot(),
+                    end: SessionEnd::Failed(long_error()),
+                    connections: 0,
+                    last_error: None,
+                }),
+                finish: Ok(ExportOutcome::default()),
+            }));
+        }
+    }
+    details::open_error(state);
+}
+
+/// A connect error of [`LONG_ERROR_CHARS`] characters, worded as the session words a TLS one.
+fn long_error() -> String {
+    let certificate = "certificate 'CN=broker.demo.example' was issued by 'CN=Demo Test CA', which \
+                       this computer does not trust; ";
+    "TLS failed: "
+        .chars()
+        .chain(certificate.chars().cycle())
+        .take(LONG_ERROR_CHARS)
+        .collect()
+}
+
+/// Opens the sheet and answers its listing on the spot, so the first frame shows the picker.
+fn open_listed(state: &mut AppState, rt: &Handle) {
+    for effect in state.apply(Input::OpenSheet).effects {
+        if let Effect::ListProfiles { request, workspace } = effect {
+            state.apply(rt.block_on(listed_profiles(request, workspace)));
+        }
+    }
+}
+
+/// The app's own services, kept under the demo's temporary root and off the network: a session
+/// talks to the made-up broker.
+pub struct DemoServices {
+    app: ProdServices,
+    root: PathBuf,
+    scenario: Scenario,
+}
+
+impl DemoServices {
+    /// Builds the services and starts the once-a-second UI tick.
+    pub fn new(
+        handle: AppHandle<AppState>,
+        rt: Handle,
+        slot: Arc<StoreSlot>,
+        root: PathBuf,
+        scenario: Scenario,
+    ) -> Self {
+        Self {
+            app: ProdServices::new(handle, rt, slot),
+            root,
+            scenario,
+        }
+    }
+}
+
+impl Services for DemoServices {
+    fn prepare_session(&self, attempt: u64, request: ConnectRequest) {
+        let outage = self.scenario.outage();
+        self.app.prepare_over(
+            attempt,
+            confined_connect(&self.root, request),
+            move |config, sink| Session::build_with(config, sink, DemoBroker::new(outage)),
+        );
+    }
+
+    fn stop_session(&self, session: &EngineSession) {
+        self.app.stop_session(session);
+    }
+
+    fn save_config(&self, request: SaveRequest) {
+        self.app.save_config(SaveRequest {
+            paths: confined(&self.root, request.paths),
+            ..request
+        });
+    }
+
+    fn switch_data_folder(&self, paths: DataPaths) {
+        self.app.switch_data_folder(confined(&self.root, paths));
+    }
+
+    fn list_profiles(&self, request: u64, workspace: Workspace) {
+        self.app.list_profiles(request, workspace);
+    }
+
+    fn load_profile(&self, request: u64, home: ConfigHome) {
+        self.app.load_profile(request, home);
+    }
+
+    fn create_profile(&self, request: CreateRequest) {
+        let stored_from = request.stored_from.map(|paths| confined(&self.root, paths));
+        self.app.create_profile(CreateRequest {
+            stored_from,
+            ..request
+        });
+    }
+
+    fn reopen_window(&self) {
+        self.app.reopen_window();
+    }
+
+    fn quit(&self) {
+        self.app.quit();
+    }
+}
+
+/// `paths` when they lie under `root`, else the demo's own data folder.
+fn confined(root: &Path, paths: DataPaths) -> DataPaths {
+    let climbs = paths
+        .base()
+        .components()
+        .any(|part| part == Component::ParentDir);
+    if paths.base().starts_with(root) && !climbs {
+        return paths;
+    }
+    debug!("the demo keeps its data in its own folder");
+    data_paths(root)
+}
+
+/// `request` with its data under `root` and its message files in the default folder there: a
+/// typed folder could name a place outside `root`.
+fn confined_connect(root: &Path, request: ConnectRequest) -> ConnectRequest {
+    let mut config = Arc::unwrap_or_clone(request.config);
+    let defaults = MqttConfig::defaults();
+    config.storage.disk_write.received_msg_path = defaults.storage.disk_write.received_msg_path;
+    ConnectRequest {
+        config: Arc::new(config),
+        given: request.given,
+        paths: confined(root, request.paths),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,319 @@
+//! The window in each state it can rest in, at a given size: what the sweeps walk and the
+//! journeys start from.
+
+use super::builders::{
+    self, HOME_BROKER, answered, broker_lost, broker_up, home_config, listing, profile_home, state,
+    with_profiles,
+};
+use super::services::ServiceCall;
+use super::{Harness, shared};
+use crate::state::{AppState, Input};
+use crate::views::{CONNECT_KEY, PASSWORD_KEY, PILL_KEY, TLS_KEY, USERNAME_KEY};
+use chrono::TimeDelta;
+use common_capture_store::config_file::ConfigLoad;
+use common_capture_store::export::DiskWriteMode;
+use common_capture_store::workspace::ProfileEntry;
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
+use common_gui_capture::views::profiles::{NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY};
+use common_gui_rune::notices::ToastKind;
+use common_gui_rune::tokens::SIDEBAR_MAX;
+use mqtt_core::config::MqttConfig;
+use mqtt_core::session::{SessionCommand, SessionEnd};
+use tokio::sync::mpsc;
+
+/// The profile picker's button.
+pub const PICKER: &str = "profile-picker-trigger";
+
+/// A failure text far past what the window shows in place.
+pub fn long_error() -> String {
+    "the broker sent an answer nobody expected; ".repeat(50)
+}
+
+pub fn not_connected(size: (f32, f32)) -> Harness {
+    Harness::new(state(), size)
+}
+
+pub fn preparing(size: (f32, f32)) -> Harness {
+    let mut h = not_connected(size);
+    h.deliver(Input::ConnectPressed);
+    h
+}
+
+/// A window whose session waits for the broker's first answer, with its id and commands.
+pub fn session(size: (f32, f32)) -> (Harness, u64, mpsc::Receiver<SessionCommand>) {
+    let mut h = not_connected(size);
+    let (id, commands) = h.start_session();
+    (h, id, commands)
+}
+
+pub fn connecting(size: (f32, f32)) -> Harness {
+    session(size).0
+}
+
+pub fn retrying(size: (f32, f32)) -> Harness {
+    let (mut h, id, _) = session(size);
+    h.session_events(id, vec![broker_lost("connection refused")]);
+    h
+}
+
+pub fn retrying_long(size: (f32, f32)) -> Harness {
+    let (mut h, id, _) = session(size);
+    h.session_events(id, vec![broker_lost(&long_error())]);
+    h
+}
+
+/// A connected window whose broker refused one of two topic filters.
+pub fn connected(size: (f32, f32)) -> Harness {
+    let (mut h, id, _) = session(size);
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 1)]);
+    h
+}
+
+pub fn finishing(size: (f32, f32)) -> Harness {
+    let mut h = connected(size);
+    h.deliver(Input::DisconnectPressed);
+    h
+}
+
+/// The window after a connect whose prepare failed with `error`.
+pub fn failed_with(size: (f32, f32), error: &str) -> Harness {
+    let mut h = preparing(size);
+    h.take_calls();
+    let attempt = match &h.state().connection {
+        crate::state::ConnectionState::Connecting { attempt, .. } => *attempt,
+        other => panic!("not preparing: {other:?}"),
+    };
+    h.deliver(Input::SessionReady {
+        attempt,
+        result: Err(error.to_owned()),
+    });
+    h
+}
+
+pub fn failed(size: (f32, f32)) -> Harness {
+    failed_with(size, "the archive is in use by another mqtt")
+}
+
+pub fn failed_long(size: (f32, f32)) -> Harness {
+    failed_with(size, &long_error())
+}
+
+/// The window after a session that connected and then failed for good.
+pub fn session_stopped(size: (f32, f32)) -> Harness {
+    let (mut h, id, _) = session(size);
+    h.session_events(id, vec![broker_up(false, 0)]);
+    h.deliver(builders::done(
+        id,
+        SessionEnd::Failed("the archive is full".to_owned()),
+        1,
+    ));
+    h
+}
+
+/// The window reopened because a closed session's message files take too long.
+pub fn still_finishing(size: (f32, f32)) -> Harness {
+    let mut h = connected(size);
+    let closed = h.now();
+    h.deliver(Input::WindowClosed(closed));
+    h.deliver(Input::Tick(
+        closed + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    h
+}
+
+pub fn popover(size: (f32, f32)) -> Harness {
+    let mut h = failed_long(size);
+    h.press(PILL_KEY);
+    h
+}
+
+pub fn details(size: (f32, f32)) -> Harness {
+    let mut h = failed_long(size);
+    h.press("failure-details");
+    h
+}
+
+/// Three danger toasts whose texts are cut in place.
+pub fn toasts(size: (f32, f32)) -> Harness {
+    let mut h = not_connected(size);
+    for n in 0..3 {
+        shared::deliver(&mut h.rt, move |s, tx| {
+            s.toast(ToastKind::Danger, format!("{n}: {}", long_error()));
+            tx.animated();
+            true
+        });
+    }
+    h
+}
+
+/// The sheet opened from the empty state of `s`, its workspace listed as `listed`.
+pub fn sheet_over(
+    s: AppState,
+    size: (f32, f32),
+    listed: Result<Vec<ProfileEntry<MqttConfig>>, String>,
+) -> Harness {
+    let mut h = Harness::new(s, size);
+    h.press("empty-connect");
+    answer_listing(&mut h, listed);
+    h
+}
+
+/// Answers the listing the sheet asked for.
+pub fn answer_listing(h: &mut Harness, result: Result<Vec<ProfileEntry<MqttConfig>>, String>) {
+    let request = h.take_calls().into_iter().find_map(|call| match call {
+        ServiceCall::ListProfiles { request, .. } => Some(request),
+        _ => None,
+    });
+    let Some(request) = request else {
+        panic!("the sheet asked for no listing");
+    };
+    h.deliver(Input::ProfilesListed { request, result });
+}
+
+/// The sheet of a first launch: a workspace with no profiles.
+pub fn first_sheet(size: (f32, f32)) -> Harness {
+    sheet_over(with_profiles(state()), size, Ok(Vec::new()))
+}
+
+/// The sheet over the listed test workspace, with no profile open.
+pub fn profiles_sheet(size: (f32, f32)) -> Harness {
+    sheet_over(with_profiles(state()), size, Ok(listing()))
+}
+
+pub fn picker_open(size: (f32, f32)) -> Harness {
+    let mut h = profiles_sheet(size);
+    h.press(PICKER);
+    h
+}
+
+/// Picks the profile labeled `label` in the open sheet and returns its load's request.
+pub fn pick(h: &mut Harness, label: &str) -> u64 {
+    h.press(PICKER);
+    h.press_named("profile-picker-content", label);
+    match h.take_calls().as_slice() {
+        [ServiceCall::LoadProfile { request, .. }] => *request,
+        other => panic!("expected one LoadProfile, got {other:?}"),
+    }
+}
+
+/// The sheet with [`HOME_BROKER`] open: a stored password and a plain connection.
+pub fn home_sheet(size: (f32, f32)) -> Harness {
+    let mut h = profiles_sheet(size);
+    let request = pick(&mut h, HOME_BROKER);
+    h.deliver(Input::ProfileLoaded {
+        request,
+        result: Ok(ConfigLoad::Loaded(Box::new(home_config()))),
+    });
+    h.take_calls();
+    h
+}
+
+/// The sheet of an open profile whose stored password belongs to another user name, after a
+/// Connect that asked for the password again.
+pub fn password_asked_sheet(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.type_into(USERNAME_KEY, "writer");
+    h.press(CONNECT_KEY);
+    h
+}
+
+/// The sheet after a pick whose load failed with a long reason.
+pub fn load_failed(size: (f32, f32)) -> Harness {
+    let mut h = profiles_sheet(size);
+    let request = pick(&mut h, HOME_BROKER);
+    h.deliver(Input::ProfileLoaded {
+        request,
+        result: Err(format!(
+            "'{}' is an mqtt config, but it is not valid: {}",
+            profile_home(HOME_BROKER).dir().display(),
+            long_error()
+        )),
+    });
+    h
+}
+
+/// The sheet while a connect cancelled during its prepare holds the data folder.
+pub fn locked_sheet(size: (f32, f32)) -> Harness {
+    let mut h = Harness::new(with_profiles(state()), size);
+    h.deliver(Input::ConnectPressed);
+    h.deliver(Input::DisconnectPressed);
+    h.take_calls();
+    h.press("empty-connect");
+    answer_listing(&mut h, Ok(listing()));
+    h
+}
+
+/// The sheet with every field wrong and every group at its tallest.
+pub fn issues_sheet(size: (f32, f32)) -> Harness {
+    let mut s = with_profiles(state());
+    s.form.host.replace_text("mqtt://broker.example");
+    s.form.port.replace_text("70000");
+    s.form.topics.replace_text("home/#/kitchen");
+    s.form.ca_file = Some("a/long/path/to/the/certificates/of/this/site/ca.crt".to_owned());
+    s.form.data_folder = String::new();
+    s.form.disk_write = DiskWriteMode::AtEnd;
+    s.form.received_msg_path.replace_text("");
+    let mut h = sheet_over(s, size, Ok(listing()));
+    h.press(TLS_KEY);
+    h.type_into(PASSWORD_KEY, "marker-7");
+    h.deliver(Input::ConnectPressed);
+    h
+}
+
+/// The sheet with a password that would cross the network in the clear.
+pub fn plain_password_sheet(size: (f32, f32)) -> Harness {
+    let mut s = with_profiles(state());
+    s.form.host.replace_text("broker.example");
+    let mut h = sheet_over(s, size, Ok(listing()));
+    h.type_into(USERNAME_KEY, "reader");
+    h.type_into(PASSWORD_KEY, "marker-7");
+    h
+}
+
+/// The sheet of the open profile after a save that failed with a long reason. The failure's
+/// toast is closed: at the smallest window it lies over the footer's buttons.
+pub fn save_failed(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.deliver(Input::SavePressed);
+    h.deliver(Input::ConfigSaved(Err(long_error())));
+    h.press("toast-1-close");
+    h.take_calls();
+    h
+}
+
+/// The sheet of the open profile with a data folder about 300 characters deep.
+pub fn deep_folder_sheet(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.rt.state.form.data_folder = ["a-data-folder-nested-under-another-one"; 7].join("/");
+    h.rt.invalidate();
+    shared::settle(&mut h.rt);
+    h
+}
+
+/// A connected window with the sidebar dragged to its widest.
+pub fn widest_sidebar(size: (f32, f32)) -> Harness {
+    let mut h = connected(size);
+    h.rt.state.sidebar.set_width(SIDEBAR_MAX);
+    h.rt.invalidate();
+    shared::settle(&mut h.rt);
+    h
+}
+
+pub fn saving(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.deliver(Input::SavePressed);
+    h.take_calls();
+    h
+}
+
+/// The open Save as profile row after a press with a name against the rules.
+pub fn new_profile_row(size: (f32, f32)) -> Harness {
+    let mut h = home_sheet(size);
+    h.press(NEW_PROFILE_KEY);
+    h.type_into(
+        common_gui_capture::views::profiles::NEW_PROFILE_NAME_KEY,
+        "second floor",
+    );
+    h.press(NEW_PROFILE_SAVE_KEY);
+    h
+}

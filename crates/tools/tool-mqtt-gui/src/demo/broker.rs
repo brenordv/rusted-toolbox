@@ -1,0 +1,260 @@
+//! The demo's broker: a made-up [`BrokerLink`] that answers the connect and the subscription,
+//! then sends readings of a small home. It opens no socket, and it sends the same topics whatever
+//! the topic filters are.
+
+use mqtt_core::connection::{Qos, Topic, TopicFilter};
+use mqtt_core::link::{
+    BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkEvents, LinkRequests, Queued,
+};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep_until};
+
+/// How long the first connect takes.
+const CONNECT_TAKES: Duration = Duration::from_millis(300);
+/// Eight messages a second.
+const MESSAGE_EVERY: Duration = Duration::from_millis(125);
+/// How long the connection lasts before the outage.
+const OUTAGE_AFTER: Duration = Duration::from_secs(6);
+const OUTAGE_TAKES: Duration = Duration::from_secs(2);
+/// The error the outage gives, worded as the operating system words one.
+const OUTAGE_ERROR: &str = "connection reset by peer";
+
+/// The topic of the one retained message.
+const STATUS_TOPIC: &str = "home/status";
+/// Each reading's topic, the name of its value, and the middle of the values it takes.
+const SENSORS: [(&str, &str, f64); 5] = [
+    ("home/kitchen/temperature", "celsius", 21.4),
+    ("home/kitchen/humidity", "percent", 48.0),
+    ("home/office/temperature", "celsius", 22.8),
+    ("home/office/humidity", "percent", 41.5),
+    ("home/garage/temperature", "celsius", 14.2),
+];
+
+/// Whether the broker drops its connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outage {
+    Never,
+    /// Once, [`OUTAGE_AFTER`] into the first connection, for [`OUTAGE_TAKES`].
+    Once,
+}
+
+/// A broker for one session.
+pub struct DemoBroker {
+    outage: Outage,
+}
+
+impl DemoBroker {
+    pub fn new(outage: Outage) -> Self {
+        Self { outage }
+    }
+}
+
+impl BrokerLink for DemoBroker {
+    type Requests = DemoRequests;
+    type Events = DemoEvents;
+
+    fn split(self) -> (DemoRequests, DemoEvents) {
+        let (tx, requests) = mpsc::unbounded_channel();
+        let events = DemoEvents {
+            requests,
+            outage: self.outage,
+            line: Line::Down {
+                back_at: Instant::now() + CONNECT_TAKES,
+            },
+            readings: 0,
+        };
+        (DemoRequests(tx), events)
+    }
+}
+
+/// What the session asked for.
+enum Request {
+    /// One entry per topic filter.
+    Subscribe(Vec<Qos>),
+    Disconnect,
+}
+
+/// The request half: hands each request to the event half.
+#[derive(Clone)]
+pub struct DemoRequests(mpsc::UnboundedSender<Request>);
+
+impl DemoRequests {
+    fn queue(&self, request: Request) -> Result<Queued, LinkError> {
+        match self.0.send(request) {
+            Ok(()) => Ok(Queued::Yes),
+            Err(_) => Err(LinkError::Closed),
+        }
+    }
+}
+
+impl LinkRequests for DemoRequests {
+    fn subscribe(&self, filters: &[(TopicFilter, Qos)]) -> Result<Queued, LinkError> {
+        self.queue(Request::Subscribe(
+            filters.iter().map(|(_, qos)| *qos).collect(),
+        ))
+    }
+
+    /// Takes the message and forgets it.
+    fn publish(
+        &self,
+        _topic: &Topic,
+        _qos: Qos,
+        _retain: bool,
+        _payload: Vec<u8>,
+    ) -> Result<Queued, LinkError> {
+        Ok(Queued::Yes)
+    }
+
+    fn disconnect(&self) -> Result<Queued, LinkError> {
+        self.queue(Request::Disconnect)
+    }
+}
+
+/// The connection.
+#[derive(Clone, Copy)]
+enum Line {
+    /// The next CONNACK comes at `back_at`.
+    Down { back_at: Instant },
+    Up {
+        /// When the outage starts, if one does.
+        drops_at: Option<Instant>,
+        sends: Sends,
+    },
+}
+
+/// What the broker sends next, and when.
+#[derive(Clone, Copy)]
+enum Sends {
+    /// Nothing: no subscription yet, or the session disconnected.
+    Nothing,
+    /// The retained message, which follows the subscription.
+    Status(Instant),
+    Reading(Instant),
+}
+
+impl Sends {
+    fn at(self) -> Option<Instant> {
+        match self {
+            Self::Nothing => None,
+            Self::Status(at) | Self::Reading(at) => Some(at),
+        }
+    }
+}
+
+/// The event half: the broker itself.
+pub struct DemoEvents {
+    requests: mpsc::UnboundedReceiver<Request>,
+    /// The outage still to come.
+    outage: Outage,
+    line: Line,
+    /// How many readings went out.
+    readings: u32,
+}
+
+impl LinkEvents for DemoEvents {
+    async fn next(&mut self) -> Result<LinkEvent, LinkError> {
+        match self.line {
+            Line::Down { back_at } => {
+                sleep_until(back_at).await;
+                Ok(self.connected())
+            }
+            Line::Up { drops_at, sends } => tokio::select! {
+                biased;
+                request = self.requests.recv() => self.answer(request, drops_at),
+                () = reached(drops_at) => {
+                    self.line = Line::Down { back_at: Instant::now() + OUTAGE_TAKES };
+                    Err(LinkError::Transient(OUTAGE_ERROR.to_owned()))
+                }
+                () = reached(sends.at()) => Ok(LinkEvent::Publish(self.message(sends, drops_at))),
+            },
+        }
+    }
+}
+
+impl DemoEvents {
+    fn connected(&mut self) -> LinkEvent {
+        let drops_at = match self.outage {
+            Outage::Never => None,
+            Outage::Once => Some(Instant::now() + OUTAGE_AFTER),
+        };
+        self.outage = Outage::Never;
+        self.line = Line::Up {
+            drops_at,
+            sends: Sends::Nothing,
+        };
+        LinkEvent::ConnAck {
+            session_present: false,
+        }
+    }
+
+    /// The broker's answer to `request`; `None` when the request half is gone.
+    fn answer(
+        &mut self,
+        request: Option<Request>,
+        drops_at: Option<Instant>,
+    ) -> Result<LinkEvent, LinkError> {
+        match request {
+            Some(Request::Subscribe(granted)) => {
+                self.line = Line::Up {
+                    drops_at,
+                    sends: Sends::Status(Instant::now()),
+                };
+                Ok(LinkEvent::SubAck {
+                    granted: granted.into_iter().map(Some).collect(),
+                })
+            }
+            Some(Request::Disconnect) => {
+                self.line = Line::Up {
+                    drops_at: None,
+                    sends: Sends::Nothing,
+                };
+                Ok(LinkEvent::DisconnectWritten)
+            }
+            None => Err(LinkError::Closed),
+        }
+    }
+
+    /// The message `sends` names; a reading follows every message.
+    fn message(&mut self, sends: Sends, drops_at: Option<Instant>) -> IncomingPublish {
+        self.line = Line::Up {
+            drops_at,
+            sends: Sends::Reading(Instant::now() + MESSAGE_EVERY),
+        };
+        match sends {
+            Sends::Nothing | Sends::Reading(_) => {
+                let (topic, body) = reading(self.readings);
+                self.readings = self.readings.wrapping_add(1);
+                publish(topic, body, false)
+            }
+            Sends::Status(_) => publish(STATUS_TOPIC, r#"{"state":"online"}"#.to_owned(), true),
+        }
+    }
+}
+
+fn publish(topic: &str, body: String, retain: bool) -> IncomingPublish {
+    IncomingPublish {
+        topic: topic.to_owned(),
+        qos: Qos::AtMostOnce,
+        retain,
+        dup: false,
+        payload: body.into_bytes(),
+    }
+}
+
+/// The topic and the body of reading `number`: the sensors take turns, and each value moves up
+/// and down by at most 0.6.
+fn reading(number: u32) -> (&'static str, String) {
+    let sensors = SENSORS.len() as u32;
+    let (topic, value, middle) = SENSORS[(number % sensors) as usize];
+    let drift = f64::from(number / sensors * 7 % 13) / 10.0 - 0.6;
+    (topic, format!("{{\"{value}\":{:.1}}}", middle + drift))
+}
+
+/// Resolves at `at`; never for `None`.
+async fn reached(at: Option<Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}

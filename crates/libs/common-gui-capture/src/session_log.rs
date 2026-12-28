@@ -1,5 +1,5 @@
 //! The session log the connection pill's popover shows: a bounded queue of lines and how many of
-//! them were logged since the popover last opened. What a line reports is the app's own kind.
+//! them wait for the user to look. What a line reports is the app's own kind.
 
 use chrono::{DateTime, Utc};
 use std::collections::VecDeque;
@@ -40,14 +40,14 @@ impl<K> Default for SessionLog<K> {
 
 impl<K> SessionLog<K> {
     /// Logs a line with the next id, dropping the oldest at the cap; counted as unseen unless
-    /// the popover is open.
+    /// it is `seen`: the popover is open, or the line reports nothing the user must look at.
     pub fn log(
         &mut self,
         at: DateTime<Utc>,
         kind: K,
         source: Option<String>,
         text: String,
-        popover_open: bool,
+        seen: bool,
     ) {
         if self.lines.len() == SESSION_LOG_CAP {
             self.lines.pop_front();
@@ -60,7 +60,7 @@ impl<K> SessionLog<K> {
             text,
         });
         self.next_id += 1;
-        if !popover_open {
+        if !seen {
             self.unseen = self.unseen.saturating_add(1);
         }
     }
@@ -70,7 +70,7 @@ impl<K> SessionLog<K> {
         self.unseen = 0;
     }
 
-    /// The lines logged while the popover was closed, since it last opened.
+    /// The lines not `seen` when they were logged, since the popover last opened.
     pub fn unseen(&self) -> usize {
         self.unseen
     }
