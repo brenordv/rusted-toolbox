@@ -21,6 +21,7 @@ use rstest::rstest;
 const PASSWORD_BLOCK: &str = "password-group";
 const BROKER: &str = "broker.example:1883";
 const SUMMARY: &str = "1 message to home/office · QoS 1";
+const NO_BROKER: &str = "Set up the broker first";
 
 /// The Publish section after a session that signed in with a typed password ended, with a valid
 /// message composed.
@@ -157,6 +158,25 @@ fn a_new_host_that_drops_the_stored_password_refuses_a_publish_until_it_is_typed
 
 fn no_host(s: &mut AppState) {
     s.form.host.replace_text("");
+}
+
+#[rstest]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
+fn a_refused_press_with_no_broker_says_under_the_broker_to_set_one_up(#[case] size: (f32, f32)) {
+    let mut s = state();
+    no_host(&mut s);
+    compose(&mut s, "home/office", "21.4");
+    let mut h = publish_section(s, size);
+    let before = texts_in(&h, DESTINATION_KEY);
+
+    h.press(PUBLISH_KEY);
+
+    let after = texts_in(&h, DESTINATION_KEY);
+    assert!(!before.iter().any(|text| text == NO_BROKER), "{before:?}");
+    assert!(after.iter().any(|text| text == NO_BROKER), "{after:?}");
+    assert!(shared::text_visible(&h.rt, NO_BROKER));
+    assert!(h.take_calls().is_empty());
 }
 
 #[rstest]

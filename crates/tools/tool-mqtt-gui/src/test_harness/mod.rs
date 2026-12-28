@@ -9,6 +9,8 @@ pub mod builders;
 pub mod services;
 
 #[cfg(test)]
+mod a11y_tests;
+#[cfg(test)]
 mod area_tests;
 #[cfg(test)]
 mod export_tests;
@@ -31,9 +33,15 @@ mod read_value_tests;
 #[cfg(test)]
 pub(crate) mod scenes;
 #[cfg(test)]
+mod section_rows;
+#[cfg(test)]
+mod sequence_tests;
+#[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod sweep_tests;
+#[cfg(test)]
+mod worst_cases;
 
 use crate::archive::PageRequest;
 use crate::publish::PublishRequest;

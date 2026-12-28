@@ -37,7 +37,7 @@
   capture tools need: the bridge from the engine to the window, the archive slot, the quit rule,
   the session log, the profile picker, and the shared groups of the connect sheet. It also holds
   the message list with its quick search, the inspector, the live statistics, the archive search
-  with its bulk export, and the shared parts of a send form.
+  with its bulk export, and the shared parts of a send form. `eh-gui` builds on it.
 - `common-gui-rune` 1.5.0 holds the design parts of a workspace window that `eh-gui` had: the
   tokens, the parts, the pane rule, the toasts, the error details sheet, and the Lucide icons.
   Its `DESIGN.md` has a section with the rules of a workspace window. The changelog of `eh-gui`
@@ -46,7 +46,7 @@
   engine of `mqtt`, stores every message in the same archive, and opens, saves, and creates the
   same profiles. A live list shows the messages, with a quick search, an inspector, statistics, and
   read rules. It also searches the archive, exports the matches to txt, csv, or json files, and
-  publishes messages.
+  publishes messages. Its readme has a recorded demo, which `.demos/record.sh gui` records.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
   file open for a moment. The tool tries for half a second to replace the file. This applies to
   each tool that saves through `common-file-utils`.

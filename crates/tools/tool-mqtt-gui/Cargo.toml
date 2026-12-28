@@ -31,6 +31,11 @@ name = "logging"
 path = "tests/logging.rs"
 required-features = ["test-harness"]
 
+[[test]]
+name = "secret_hygiene"
+path = "tests/secret_hygiene.rs"
+required-features = ["test-harness"]
+
 [dependencies]
 # Internal
 common-capture = { workspace = true }
@@ -58,6 +63,7 @@ common-gui-capture = { workspace = true, features = ["test-harness"] }
 common-gui-rune = { workspace = true, features = ["test-harness"] }
 mqtt-core = { workspace = true, features = ["test-support"] }
 
+rand = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

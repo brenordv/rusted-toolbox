@@ -4933,6 +4933,7 @@ dependencies = [
  "common-mock-data",
  "common-utils",
  "mqtt-core",
+ "rand 0.10.5",
  "rstest",
  "rune",
  "rune-kit",

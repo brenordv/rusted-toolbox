@@ -1,18 +1,273 @@
-use super::builders::{answered, broker_lost, broker_up, message, state, stopped};
+use super::builders::{
+    HOME_BROKER, HOME_HOST, answered, at, broker_lost, broker_up, containing, delivery_with, done,
+    home_config, listing, message, profile, publish, publish_ended, ready, received, state,
+    stats_of, stopped, test_workspace,
+};
 use super::scenes::{
-    connected, connecting, failed, failed_long, failed_with, retrying, retrying_long, session,
-    session_stopped, still_finishing,
+    connected, connecting, failed, failed_long, failed_with, first_sheet, long_error, pick,
+    retrying, retrying_long, session, session_stopped, sheet_over, still_finishing,
 };
 use super::services::ServiceCall;
 use super::{Harness, lists, shared};
-use crate::state::{ConnectionState, Input};
+use crate::read::ReadInput;
+use crate::state::{ConnectionState, Input, Section};
+use crate::views::publish::{BODY_KEY, PUBLISH_KEY, TOPIC_KEY};
 use crate::views::{
-    CONNECT_KEY, DISCONNECT_KEY, HOST_KEY, PASSWORD_KEY, PILL_KEY, REFUSED_KEY, USERNAME_KEY,
+    CONNECT_KEY, CONNECT_TOOLBAR_KEY, DISCONNECT_KEY, HOST_KEY, PASSWORD_KEY, PILL_KEY,
+    REFUSED_KEY, SAVE_PROFILE_KEY, USERNAME_KEY,
+};
+use common_capture::stats::StatsSnapshot;
+use common_capture_store::config_file::ConfigLoad;
+use common_gui_capture::views::profiles::{
+    NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY,
 };
 use common_gui_rune::tokens::WORKSPACE_SIZE;
-use mqtt_core::session::{SessionCommand, SessionEnd};
+use mqtt_core::config::MqttConfig;
+use mqtt_core::publisher::PublishEnd;
+use mqtt_core::session::{SessionCommand, SessionEnd, SessionEvent, SkipReason, ViewPermit};
 use rstest::rstest;
+use std::path::PathBuf;
 use std::sync::Arc;
+
+// Whole tasks.
+
+#[test]
+fn a_message_of_a_first_connect_is_found_opened_and_copied() {
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
+    h.press("empty-connect");
+    h.type_into(HOST_KEY, "broker.example");
+    h.press(CONNECT_KEY);
+    let (id, _commands) = h.session_ready();
+    h.session_events(id, vec![broker_up(false, 0)]);
+    h.session_events(id, vec![answered(1, 1)]);
+    let answered = (pill(&h), h.has_key(REFUSED_KEY));
+    h.rows_land(
+        id,
+        vec![
+            message("home/kitchen", 1),
+            received(publish("home/office", b"19.8"), 2),
+            message("home/kitchen", 3),
+        ],
+    );
+
+    h.mod_f();
+    h.rt.paste("office");
+    shared::settle(&mut h.rt);
+    h.answer_search();
+    let listed = ["s1", "s2", "s3"].map(|row| h.has_key(row));
+    h.press("s2");
+    h.press("copy-body");
+
+    assert_eq!(answered, ("Connected · 1 topic filter".to_owned(), true));
+    assert_eq!(listed, [false, true, false]);
+    assert_eq!(h.clipboard_text().as_deref(), Some("19.8"));
+}
+
+#[test]
+fn a_broker_that_never_answers_is_given_up_with_disconnect() {
+    let (mut h, id, mut commands) = session(WORKSPACE_SIZE);
+    h.session_events(id, vec![broker_lost(&long_error())]);
+    let retrying = pill(&h);
+    h.press("failure-details");
+    h.press(common_gui_rune::notices::DONE_KEY);
+    h.session_events(id, vec![broker_lost(&long_error())]);
+
+    h.press(DISCONNECT_KEY);
+    let stop = commands.try_recv();
+    let finishing = pill(&h);
+    h.deliver(done(id, SessionEnd::Stopped, 0));
+
+    assert_eq!([retrying, finishing], ["Retrying", "Finishing session"]);
+    assert!(matches!(stop, Ok(SessionCommand::Stop)), "{stop:?}");
+    assert_eq!(pill(&h), "Not connected");
+    assert!(h.has_key("empty-connect") && !h.has_key("retrying-status"));
+}
+
+#[test]
+fn rules_applied_while_reading_raise_the_count_of_filtered_messages() {
+    let (mut h, id, mut commands) = session(WORKSPACE_SIZE);
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 0)]);
+    h.press("text-mode-trigger");
+    h.press_named("text-mode-content", "Contains");
+    h.press_named("read-rules", "Keywords or pattern");
+    h.rt.paste("office");
+    shared::settle(&mut h.rt);
+    h.press("apply-rules");
+    let sent = commands.try_recv();
+    let before = h.name_of("stat-filtered");
+
+    let skipped = SessionEvent::Skipped {
+        topic: "home/kitchen".to_owned(),
+        reason: SkipReason::Filtered,
+        permit: ViewPermit::none(),
+    };
+    let stats = StatsSnapshot {
+        filtered_out: 1,
+        ..stats_of([("home/kitchen".to_owned(), 1)])
+    };
+    h.deliver(delivery_with(id, vec![skipped], Some(stats)));
+    h.deliver(Input::Read(ReadInput::ListFlush));
+    h.deliver(Input::Tick(at()));
+
+    assert!(
+        matches!(&sent, Ok(SessionCommand::UpdateFilters(filters))
+            if *filters == containing(&["office"])),
+        "{sent:?}"
+    );
+    assert_eq!(before.as_deref(), Some("Filtered out 0"));
+    assert_eq!(
+        h.name_of("stat-filtered").as_deref(),
+        Some("Filtered out 1")
+    );
+    assert_eq!(h.state().read.list.len(), 0);
+}
+
+#[test]
+fn a_reconnect_is_told_in_the_session_log_with_its_attempts() {
+    let (mut h, id, _) = session(WORKSPACE_SIZE);
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 0)]);
+    h.session_events(id, vec![broker_lost("connection reset")]);
+    h.session_events(id, vec![broker_lost("no route to host")]);
+    let lost = pill(&h);
+
+    h.session_events(id, vec![broker_up(true, 2), answered(1, 0)]);
+    let back = pill(&h);
+    h.press(PILL_KEY);
+
+    assert_eq!([lost, back], ["Reconnecting", "Connected · 1 topic filter"]);
+    assert!(h.has_text("Connection lost: connection reset; retrying in 1s"));
+    assert!(h.has_text("Reconnected after 2 attempts"));
+}
+
+#[test]
+fn a_publish_beside_a_session_goes_to_its_broker_and_outlives_it() {
+    let mut s = state();
+    s.form.host.replace_text("broker.example");
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
+    let (id, _commands) = h.start_session();
+    h.session_events(id, vec![broker_up(false, 0), answered(1, 0)]);
+    h.section_chord(Section::Publish);
+    h.type_into(TOPIC_KEY, "home/office");
+    h.type_into(BODY_KEY, "21.4");
+    h.press(PUBLISH_KEY);
+    let request = h.publish_asked();
+    h.section_chord(Section::Export);
+    let reading = h.has_key(DISCONNECT_KEY);
+
+    h.press(DISCONNECT_KEY);
+    h.deliver(stopped(id));
+    let held = shared::is_disabled(&h.rt, CONNECT_TOOLBAR_KEY);
+    let reason = h.description_of(CONNECT_TOOLBAR_KEY);
+    h.deliver(publish_ended(request.run, 1, PublishEnd::Completed));
+
+    assert_eq!(request.target.config.target.host, "broker.example");
+    assert!(reading && held);
+    assert_eq!(reason.as_deref(), Some("A publish is running"));
+    assert!(!shared::is_disabled(&h.rt, CONNECT_TOOLBAR_KEY));
+    assert!(h.has_text("Published 1 message to home/office"));
+}
+
+/// The data folder of the last switch among `calls`.
+fn switched_to(calls: Vec<ServiceCall>) -> Option<PathBuf> {
+    calls.into_iter().rev().find_map(|call| match call {
+        ServiceCall::SwitchDataFolder(paths) => Some(paths.base().to_path_buf()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_new_profile_joins_the_picker_and_every_pick_brings_its_own_settings() {
+    let mut h = first_sheet(WORKSPACE_SIZE);
+    h.type_into(HOST_KEY, "typed.example");
+    h.press(NEW_PROFILE_KEY);
+    h.type_into(NEW_PROFILE_NAME_KEY, "second");
+    h.press(NEW_PROFILE_SAVE_KEY);
+    let created = match h.take_calls().pop() {
+        Some(ServiceCall::CreateProfile(request)) => request,
+        other => panic!("expected a create, got {other:?}"),
+    };
+    h.deliver(Input::ProfileCreated {
+        request: created.request,
+        result: Ok(profile("second")),
+    });
+    let (mut load, mut list) = (None, None);
+    for call in h.take_calls() {
+        match call {
+            ServiceCall::LoadProfile { request, .. } => load = Some(request),
+            ServiceCall::ListProfiles { request, .. } => list = Some(request),
+            other => panic!("neither a load nor a listing: {other:?}"),
+        }
+    }
+    h.deliver(loaded(load.unwrap(), created.config.clone()));
+    h.deliver(Input::ProfilesListed {
+        request: list.unwrap(),
+        result: Ok(vec![
+            ready(HOME_BROKER, home_config()),
+            ready("second", created.config),
+        ]),
+    });
+    let second = switched_to(h.take_calls());
+
+    let request = pick(&mut h, HOME_BROKER);
+    h.deliver(loaded(request, home_config()));
+    let home = (
+        h.state().form.host.text.clone(),
+        switched_to(h.take_calls()),
+    );
+    let request = pick(&mut h, "No profile");
+    h.deliver(loaded(request, MqttConfig::defaults()));
+
+    let folder = |name: &str| Some(profile(name).dir().join(".mqtt-data"));
+    assert_eq!(second, folder("second"));
+    assert_eq!(home, (HOME_HOST.to_owned(), folder(HOME_BROKER)));
+    assert_eq!(h.state().form.host.text, "localhost");
+    assert_eq!(
+        switched_to(h.take_calls()),
+        Some(PathBuf::from(".mqtt-data"))
+    );
+    assert!(h.has_text("Not saved. Save as profile… keeps these settings."));
+    assert!(!h.has_key(SAVE_PROFILE_KEY));
+}
+
+#[test]
+fn a_profile_whose_folder_is_the_launch_folder_saves_itself_and_keeps_its_password() {
+    let mut s = state();
+    s.set_launch(
+        profile(HOME_BROKER).dir().to_path_buf(),
+        Ok(test_workspace()),
+    );
+    let mut h = sheet_over(s, WORKSPACE_SIZE, Ok(listing()));
+    let first = (
+        h.state().form.host.text.clone(),
+        h.has_key(SAVE_PROFILE_KEY),
+    );
+    let request = pick(&mut h, HOME_BROKER);
+    h.deliver(loaded(request, home_config()));
+    h.take_calls();
+
+    h.press(SAVE_PROFILE_KEY);
+    let calls = h.take_calls();
+    h.deliver(Input::ConfigSaved(Ok(())));
+
+    let [ServiceCall::SaveConfig(request)] = calls.as_slice() else {
+        panic!("expected one SaveConfig, got {calls:?}");
+    };
+    assert_eq!(first, ("localhost".to_owned(), false));
+    assert_eq!(request.config, home_config());
+    assert!(request.given.password.is_none());
+    assert!(h.has_text("Saved profile home-broker"));
+    assert!(h.has_text("Saved in local store"));
+}
+
+/// The answer to load `request`: `config`.
+fn loaded(request: u64, config: MqttConfig) -> Input {
+    Input::ProfileLoaded {
+        request,
+        result: Ok(ConfigLoad::Loaded(Box::new(config))),
+    }
+}
+
+// The steps of a connection.
 
 /// The pill's words after "Connection: ".
 fn pill(h: &Harness) -> String {

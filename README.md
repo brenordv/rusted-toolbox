@@ -17,23 +17,23 @@ We currently have the following tools:
 13. A tool called [Gitignore](crates/tools/tool-gitignore/readme.md) that generates/updates the `.gitignore` file of your project automatically;
 14. An image editor called [IMGx](crates/tools/tool-image/readme.md) that allows you to quickly do common operations like resizing, converting to another format, and to greyscale;
 15. An [MQTT cli tool](crates/tools/tool-mqtt/readme.md) that reads topics into a local archive, exports what it read, publishes messages, and saves connection profiles;
-16. A tool to generate [QRCodes](crates/tools/tool-qrcode/readme.md) that, as the name suggests, can be used to generate QRCodes to file or just print them to the terminal;
-17. A [lookup](crates/tools/tool-lookup/readme.md) tool that can either find text in multiple files or find files where the filename contains a specific text/pattern/regex;
-18. A tool that is like ping, but with extra features. It is called [pingx](crates/tools/tool-pingx/readme.md);
-19. A wrapper tool called [Whurl](crates/tools/tool-whurl/readme.md), that allows referencing one hurl file in another;
-20. A drop-in replacement for base64 called [b64](crates/tools/tool-b64/readme.md) that comes with a few extra features;
-21. A network quality monitor called [netquality](crates/tools/tool-netquality/readme.md) that checks connectivity and speed, and reports when things are not as expected;
-22. A tool called [remove-zw](crates/tools/tool-remove-zw/readme.md) that removes zero-width Unicode format characters and a leading byte-order mark (BOM) from text, with a `--dry-run` preview and a `--check` mode for pipelines;
-23. A tool that mimics the [head](crates/tools/tool-head/readme.md) command from Unix (also useful on Windows);
-24. A tool that mimics the [tail](crates/tools/tool-tail/readme.md) command from Unix, including follow mode (also useful on Windows);
-25. A regex value extractor called [rxget](crates/tools/tool-rxget/readme.md) that pulls matched values out of text files, with per-file or per-run uniqueness and optional filename prefixes;
-26. A file encryption tool called [seal](crates/tools/tool-seal/readme.md) that seals files to `age1...` public keys and opens them with identity files (the age format, key-based only).
-27. A desktop companion to seal called [seal-gui](crates/tools/tool-seal-gui/readme.md): the same key-based age encryption in a GPU-drawn window built on Rune, with text sealing to ASCII armor, drag-and-drop file batches, key generation, and a saved recipient book.
-28. A text-to-speech client called [speak](crates/tools/tool-speak/readme.md) that sends text (an argument, or stdin) to a speech server you run and plays the audio, so an agent can say an explanation aloud. `speak --gui` opens a window to try a text and change the settings. It ships with an agent skill.
-29. A desktop alert called [alert](crates/tools/tool-alert/readme.md) that shows a window above your other windows with a message, an optional title, and an optional sound, and waits until you close it, so an agent can ping you when it is done. It ships with an agent skill.
-30. A dependency vulnerability checker called [dep-check](crates/tools/tool-dep-check/readme.md) that asks OSV.dev, deps.dev, and the GitHub Advisory Database about the packages of one ecosystem (Cargo, NuGet, PyPI, npm, RubyGems), given as arguments, on stdin, or by a project's lock and project files (`--file`, `--all`), and prints one merged report as text or JSON with vulnerabilities, malicious-package advisories, and supply-chain facts. Its exit code says whether anything was found.
-31. A window for dep-check called [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md): pick an ecosystem, paste the packages, press Check, and read one row per package with its badge, findings, and supply-chain facts, from the same engine and rate-limit file as the CLI.
-32. A window for mqtt called [mqtt-gui](crates/tools/tool-mqtt-gui/readme.md): connect to a broker, subscribe to topic filters, and store every message in the archive that the CLI exports, with the same saved profiles as the CLI.
+16. A desktop window for mqtt called [mqtt-gui](crates/tools/tool-mqtt-gui/readme.md): it reads topics into the same local archive, searches and exports that archive, and publishes messages. It is GPU-drawn, built on Rune, and uses the same saved profiles as the CLI;
+17. A tool to generate [QRCodes](crates/tools/tool-qrcode/readme.md) that, as the name suggests, can be used to generate QRCodes to file or just print them to the terminal;
+18. A [lookup](crates/tools/tool-lookup/readme.md) tool that can either find text in multiple files or find files where the filename contains a specific text/pattern/regex;
+19. A tool that is like ping, but with extra features. It is called [pingx](crates/tools/tool-pingx/readme.md);
+20. A wrapper tool called [Whurl](crates/tools/tool-whurl/readme.md), that allows referencing one hurl file in another;
+21. A drop-in replacement for base64 called [b64](crates/tools/tool-b64/readme.md) that comes with a few extra features;
+22. A network quality monitor called [netquality](crates/tools/tool-netquality/readme.md) that checks connectivity and speed, and reports when things are not as expected;
+23. A tool called [remove-zw](crates/tools/tool-remove-zw/readme.md) that removes zero-width Unicode format characters and a leading byte-order mark (BOM) from text, with a `--dry-run` preview and a `--check` mode for pipelines;
+24. A tool that mimics the [head](crates/tools/tool-head/readme.md) command from Unix (also useful on Windows);
+25. A tool that mimics the [tail](crates/tools/tool-tail/readme.md) command from Unix, including follow mode (also useful on Windows);
+26. A regex value extractor called [rxget](crates/tools/tool-rxget/readme.md) that pulls matched values out of text files, with per-file or per-run uniqueness and optional filename prefixes;
+27. A file encryption tool called [seal](crates/tools/tool-seal/readme.md) that seals files to `age1...` public keys and opens them with identity files (the age format, key-based only).
+28. A desktop companion to seal called [seal-gui](crates/tools/tool-seal-gui/readme.md): the same key-based age encryption in a GPU-drawn window built on Rune, with text sealing to ASCII armor, drag-and-drop file batches, key generation, and a saved recipient book.
+29. A text-to-speech client called [speak](crates/tools/tool-speak/readme.md) that sends text (an argument, or stdin) to a speech server you run and plays the audio, so an agent can say an explanation aloud. `speak --gui` opens a window to try a text and change the settings. It ships with an agent skill.
+30. A desktop alert called [alert](crates/tools/tool-alert/readme.md) that shows a window above your other windows with a message, an optional title, and an optional sound, and waits until you close it, so an agent can ping you when it is done. It ships with an agent skill.
+31. A dependency vulnerability checker called [dep-check](crates/tools/tool-dep-check/readme.md) that asks OSV.dev, deps.dev, and the GitHub Advisory Database about the packages of one ecosystem (Cargo, NuGet, PyPI, npm, RubyGems), given as arguments, on stdin, or by a project's lock and project files (`--file`, `--all`), and prints one merged report as text or JSON with vulnerabilities, malicious-package advisories, and supply-chain facts. Its exit code says whether anything was found.
+32. A window for dep-check called [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md): pick an ecosystem, paste the packages, press Check, and read one row per package with its badge, findings, and supply-chain facts, from the same engine and rate-limit file as the CLI.
 
 ## Ok, but why?
 Well, three main reasons:
@@ -187,7 +187,8 @@ Each terminal tool's readme has a Demo section with a short recording of the too
 The desktop tools have one too, recorded in their demo modes:
 [alert](crates/tools/tool-alert/readme.md#demo),
 [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md#demo),
-[eh-gui](crates/tools/tool-eh-gui/readme.md#demo), and
+[eh-gui](crates/tools/tool-eh-gui/readme.md#demo),
+[mqtt-gui](crates/tools/tool-mqtt-gui/readme.md#demo), and
 [seal-gui](crates/tools/tool-seal-gui/readme.md#demo); speak's readme shows its window as well.
 
 ## Where tools keep their data
@@ -201,7 +202,7 @@ and macOS the tool folders are created readable by you only.
 | speak's settings | `~/.rusted-toolbox/speak/config.json` | nothing, on purpose |
 | seal-gui's settings (the recipient book) | `~/.rusted-toolbox/seal-gui/config.json` | nothing |
 | eh and eh-gui's profiles (one workspace for both) | `~/.rusted-toolbox/eh/profiles` | `EH_WORKSPACE` (an absolute folder) |
-| mqtt and mqtt-gui's profiles | `~/.rusted-toolbox/mqtt/profiles` | `MQTT_WORKSPACE` (an absolute folder) |
+| mqtt and mqtt-gui's profiles (one workspace for both) | `~/.rusted-toolbox/mqtt/profiles` | `MQTT_WORKSPACE` (an absolute folder) |
 | netquality's database | `~/.rusted-toolbox/netquality/netquality.db` | `--db-path`, or `db_path` in its config file |
 | dep-check and dep-check-gui's rate-limit blocks (when each service may be asked again; nothing else) | `~/.rusted-toolbox/dep-check/rate-limits.json` | nothing |
 

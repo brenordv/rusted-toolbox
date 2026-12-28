@@ -236,7 +236,7 @@ async fn loaded_profile(request: u64, home: ConfigHome) -> Input {
 }
 
 /// The answer to `request`: the open profile's `config.json` and password written, or why not.
-async fn saved_config(request: SaveRequest) -> Input {
+pub async fn saved_config(request: SaveRequest) -> Input {
     let joined = tokio::task::spawn_blocking(move || {
         open_secrets(&request.paths, |secrets| {
             save_config(&request.profile, &request.config, secrets, &request.given)
@@ -250,7 +250,7 @@ async fn saved_config(request: SaveRequest) -> Input {
 
 /// The answer to `request`: the new profile, its `config.json` and password written, or why it
 /// was not saved.
-async fn created_profile(request: CreateRequest) -> Input {
+pub async fn created_profile(request: CreateRequest) -> Input {
     let id = request.request;
     let result = create_profile(request)
         .await

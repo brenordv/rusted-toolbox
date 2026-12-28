@@ -222,6 +222,20 @@ fn progress_replaces_the_counts_of_its_own_run_only() {
 }
 
 #[test]
+fn the_end_of_another_export_leaves_the_running_one_as_it_is() {
+    let mut archive = searched();
+    let request = started(&mut archive);
+
+    let other = act(
+        &mut archive,
+        done(request.export + 1, Ok(failed_files(false))),
+    );
+
+    assert!(!other.changed && other.toasts.is_empty());
+    assert!(archive.bulk.is_running());
+}
+
+#[test]
 fn a_late_progress_or_end_after_done_is_ignored() {
     let mut archive = searched();
     let request = started(&mut archive);
