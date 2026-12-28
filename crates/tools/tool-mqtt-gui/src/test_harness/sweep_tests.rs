@@ -1,15 +1,15 @@
 use super::scenes::{
     PICKER, connected, connecting, deep_folder_sheet, details, failed, failed_long, finishing,
-    first_sheet, home_sheet, issues_sheet, load_failed, locked_sheet, new_profile_row,
-    not_connected, password_asked_sheet, picker_open, plain_password_sheet, popover, preparing,
-    profiles_sheet, retrying, retrying_long, save_failed, saving, session_stopped, still_finishing,
-    toasts, widest_sidebar,
+    first_sheet, home_sheet, inspecting, issues_sheet, live_list, load_failed, locked_sheet,
+    new_profile_row, not_connected, password_asked_sheet, picker_open, plain_password_sheet,
+    popover, preparing, profiles_sheet, retrying, retrying_long, save_failed, saving,
+    session_stopped, still_finishing, toasts, topics_open, widest_sidebar,
 };
 use super::{Harness, lists, shared};
 use crate::state::{AppState, SaveStatus};
 use crate::views::{
-    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, NO_PASSWORD_KEY, PILL_KEY, SAVE_PROFILE_KEY,
-    SAVE_STATUS_KEY, TLS_KEY,
+    CHOOSE_CA_KEY, CONNECT_KEY, DISCONNECT_KEY, NO_PASSWORD_KEY, PILL_KEY, READ_METADATA_KEY,
+    SAVE_PROFILE_KEY, SAVE_STATUS_KEY, TLS_KEY,
 };
 use common_gui_capture::views::profiles::{
     NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY, NEW_PROFILE_SAVE_KEY,
@@ -46,6 +46,9 @@ struct Row {
 }
 
 const BEHIND: &[&str] = &["empty-connect", "connect"];
+
+/// The newest row of the live list, whose sequence is the largest there is.
+const LAST_ROW: &str = "s9223372036854775807";
 
 const ROWS: &[Row] = &[
     Row {
@@ -89,6 +92,34 @@ const ROWS: &[Row] = &[
         reachable: &[DISCONNECT_KEY, PILL_KEY],
         disabled: &[],
         covered: &[],
+    },
+    Row {
+        name: "live list",
+        build: live_list,
+        reachable: &["stat-received", LAST_ROW, DISCONNECT_KEY, PILL_KEY],
+        disabled: &["apply-rules", "clear-rules"],
+        covered: &[],
+    },
+    Row {
+        name: "live list with the inspector",
+        build: inspecting,
+        reachable: &[
+            "inspector-close",
+            "copy-body",
+            "copy-json",
+            READ_METADATA_KEY,
+            "export-message",
+            LAST_ROW,
+        ],
+        disabled: &[],
+        covered: &[],
+    },
+    Row {
+        name: "topics popover",
+        build: topics_open,
+        reachable: &[],
+        disabled: &[],
+        covered: &[DISCONNECT_KEY, LAST_ROW],
     },
     Row {
         name: "finishing",

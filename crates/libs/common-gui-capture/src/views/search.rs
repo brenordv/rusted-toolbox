@@ -5,7 +5,7 @@ use crate::search::SearchState;
 use common_gui_rune::parts;
 use common_gui_rune::tokens::{SEARCH_WIDTH, SPACE_LG, SPACE_SM};
 use common_utils::string_utils::{error_preview, format_thousands};
-use rune::{El, Key, Tx, row, spacer};
+use rune::{El, Key, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 
 /// The quick-search field's key; an app's `mod+f` focuses it.
@@ -14,6 +14,11 @@ pub const SEARCH_KEY: &str = "quick-search";
 /// The live list in the app state `S`, named by a zero-sized type, with the inputs the bar
 /// sends.
 pub trait LiveListSlot<S: 'static, R: ListRecord>: 'static {
+    /// Whether the bar takes more lines when it needs them: the error of a pattern that does not
+    /// compile shows under the field, and the count of matching rows goes there when the pane is
+    /// too narrow for it. A bar that does not wrap is one line, cut at the pane's edge.
+    const WRAPS: bool = false;
+
     fn list(s: &S) -> &LiveList<R>;
 
     fn list_mut(s: &mut S) -> &mut LiveList<R>;
@@ -79,8 +84,14 @@ pub fn search_bar<S: 'static, R: ListRecord, F: LiveListSlot<S, R>>(
         .py(SPACE_SM)
         .child(field)
         .child(regex);
-    if let Some(error) = &list.search_error {
-        bar = bar.child(parts::caption(k, &error_preview(error).shown));
+    let error = list
+        .search_error
+        .as_ref()
+        .map(|error| error_preview(error).shown);
+    if F::WRAPS {
+        bar = bar.flex_wrap();
+    } else if let Some(error) = &error {
+        bar = bar.child(parts::caption(k, error));
     }
     bar = bar.child(spacer());
     match list.search() {
@@ -96,7 +107,14 @@ pub fn search_bar<S: 'static, R: ListRecord, F: LiveListSlot<S, R>>(
             ));
         }
     }
-    bar
+    if !F::WRAPS {
+        return bar;
+    }
+    let mut bar_and_error = col().w_full().child(bar);
+    if let Some(error) = &error {
+        bar_and_error = bar_and_error.child(parts::issue(k, error).px(SPACE_LG).pb(SPACE_SM));
+    }
+    bar_and_error
 }
 
 /// The caption saying how many of the newest rows the list still shows, or none while no row

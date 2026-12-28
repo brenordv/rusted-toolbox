@@ -23,7 +23,7 @@ pub fn display_path(path: &Path) -> String {
 
 /// The tooltip of a `value` the layout cut: the whole value, or its first
 /// [`TOOLTIP_MAX_CHARS`] characters with the last one an ellipsis, able to wrap anywhere.
-fn whole_text_tooltip(value: &str) -> String {
+pub fn whole_text_tooltip(value: &str) -> String {
     if value.chars().count() <= TOOLTIP_MAX_CHARS {
         return breakable(value);
     }

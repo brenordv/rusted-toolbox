@@ -3,7 +3,7 @@ use crate::list::ROW_CAP;
 use crate::test_records::{TestRecord, captured};
 use crate::views::test_support::{ListApp, Section};
 use common_gui_rune::test_harness::{
-    deliver, focused_key, has_key, has_text, press, press_key, runtime_at, type_into,
+    deliver, focused_key, has_key, has_text, press, press_key, rect, runtime_at, type_into,
 };
 use rune::{Cx, Runtime, col, el};
 
@@ -108,6 +108,29 @@ fn an_invalid_pattern_shows_its_error_cut_short() {
     assert!(shown.cut);
     assert!(has_text(&rt, &shown.shown));
     assert!(!has_text(&rt, &error));
+}
+
+#[test]
+fn a_bar_that_does_not_wrap_shows_the_error_beside_the_field() {
+    let mut rt = bar();
+    press(&mut rt, "search-regex");
+    let list_top = rect(&rt, LIST)[1];
+
+    type_into(&mut rt, SEARCH_KEY, "(");
+
+    let toggle = rect(&rt, "search-regex");
+    let error = rt
+        .elements()
+        .into_iter()
+        .find(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.starts_with("Invalid regular expression"))
+        })
+        .unwrap();
+    assert!(error.rect[0] >= toggle[0] + toggle[2]);
+    assert_eq!(rect(&rt, LIST)[1], list_top);
 }
 
 #[test]

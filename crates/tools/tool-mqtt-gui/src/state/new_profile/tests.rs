@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::Input;
 use crate::test_harness::builders::{
-    HOME_BROKER, home_open, launch_folder, profile, state, with_profiles,
+    HOME_BROKER, containing, home_open, launch_folder, profile, state, with_profiles,
 };
 use rstest::rstest;
 
@@ -50,6 +50,16 @@ fn save_as_profile_saves_exactly_what_was_typed() {
         s.save_status.creating().map(ProfileName::as_str),
         Some("new-broker")
     );
+}
+
+#[test]
+fn save_as_profile_writes_the_applied_rules() {
+    let mut s = row_open(with_profiles(state()), "second");
+    s.read.rules_applied = containing(&["bacon"]);
+
+    let request = created(s.apply(Input::CreateProfilePressed));
+
+    assert_eq!(request.config.read.filters, containing(&["bacon"]));
 }
 
 #[test]

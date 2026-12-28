@@ -4,15 +4,18 @@
 
 pub mod broker;
 pub mod profiles;
+mod seed;
 
+use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::services::{
     ConnectRequest, CreateRequest, ProdServices, SaveRequest, Services, listed_profiles,
 };
 use crate::state::{AppState, Effect, EngineDone, EngineSession, Input};
 use crate::tasks::StoreSlot;
 use crate::views::details;
-use broker::{DemoBroker, Outage};
+use broker::{DemoBroker, Outage, Pace};
 use chrono::Utc;
+use common_capture::filters::CaptureFilters;
 use common_capture::stats::StatsTracker;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::DataPaths;
@@ -42,14 +45,23 @@ pub enum Scenario {
     ErrorDetails,
     /// The sheet open over a workspace of two profiles that load and one that can't.
     Profiles,
+    /// [`Scenario::Live`] over a broker that sends 2,000 messages a second for 5 seconds.
+    Burst,
+    /// Connected over a full list, with the message of a 300-character topic in the inspector.
+    SeededRead,
+    /// Connected over 600 topics, with one topic filter the broker refused.
+    SeededTopics,
 }
 
 impl Scenario {
-    const NAMES: [(&'static str, Scenario); 4] = [
+    const NAMES: [(&'static str, Scenario); 7] = [
         ("live", Self::Live),
         ("flaky", Self::Flaky),
         ("error-details", Self::ErrorDetails),
         ("profiles", Self::Profiles),
+        ("burst", Self::Burst),
+        ("seeded-read", Self::SeededRead),
+        ("seeded-topics", Self::SeededTopics),
     ];
 
     /// The scenario named `name`.
@@ -86,15 +98,38 @@ impl Scenario {
     pub fn seeds_profiles(self) -> bool {
         match self {
             Self::Profiles => true,
-            Self::Live | Self::Flaky | Self::ErrorDetails => false,
+            Self::Live
+            | Self::Flaky
+            | Self::ErrorDetails
+            | Self::Burst
+            | Self::SeededRead
+            | Self::SeededTopics => false,
         }
     }
 
-    /// What the broker of a session does.
+    /// Whether the broker of a session drops its connection.
     fn outage(self) -> Outage {
         match self {
             Self::Flaky => Outage::Once,
-            Self::Live | Self::ErrorDetails | Self::Profiles => Outage::Never,
+            Self::Live
+            | Self::ErrorDetails
+            | Self::Profiles
+            | Self::Burst
+            | Self::SeededRead
+            | Self::SeededTopics => Outage::Never,
+        }
+    }
+
+    /// How fast the broker of a session sends.
+    fn pace(self) -> Pace {
+        match self {
+            Self::Burst => Pace::Burst,
+            Self::Live
+            | Self::Flaky
+            | Self::ErrorDetails
+            | Self::Profiles
+            | Self::SeededRead
+            | Self::SeededTopics => Pace::Steady,
         }
     }
 }
@@ -115,9 +150,11 @@ pub fn initial_state(
     let mut state = AppState::new(Some(services), FileLogging::Off);
     state.set_launch(root.to_path_buf(), Ok(profiles::workspace(root)));
     match scenario {
-        Scenario::Live | Scenario::Flaky => {}
+        Scenario::Live | Scenario::Flaky | Scenario::Burst => {}
         Scenario::ErrorDetails => fail_to_connect(&mut state, rt),
         Scenario::Profiles => open_listed(&mut state, rt),
+        Scenario::SeededRead => seed::read(&mut state, rt),
+        Scenario::SeededTopics => seed::topics(&mut state, rt),
     }
     state
 }
@@ -173,7 +210,7 @@ pub struct DemoServices {
 }
 
 impl DemoServices {
-    /// Builds the services and starts the once-a-second UI tick.
+    /// Builds the services and starts the once-a-second UI tick and the list's flush.
     pub fn new(
         handle: AppHandle<AppState>,
         rt: Handle,
@@ -191,16 +228,32 @@ impl DemoServices {
 
 impl Services for DemoServices {
     fn prepare_session(&self, attempt: u64, request: ConnectRequest) {
-        let outage = self.scenario.outage();
+        let broker = DemoBroker::new(self.scenario.outage()).at_pace(self.scenario.pace());
         self.app.prepare_over(
             attempt,
             confined_connect(&self.root, request),
-            move |config, sink| Session::build_with(config, sink, DemoBroker::new(outage)),
+            move |config, sink| Session::build_with(config, sink, broker),
         );
     }
 
     fn stop_session(&self, session: &EngineSession) {
         self.app.stop_session(session);
+    }
+
+    fn update_filters(&self, session: &EngineSession, filters: CaptureFilters) {
+        self.app.update_filters(session, filters);
+    }
+
+    fn rebuild_search(&self, request: RebuildRequest) {
+        self.app.rebuild_search(request);
+    }
+
+    /// Reads the demo's own archive; the file is the one the user picked in the save dialog.
+    fn export_one(&self, request: ExportOneRequest) {
+        self.app.export_one(ExportOneRequest {
+            paths: confined(&self.root, request.paths),
+            ..request
+        });
     }
 
     fn save_config(&self, request: SaveRequest) {

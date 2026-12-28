@@ -12,7 +12,8 @@
   disabled.
 - New modules: `panes`, `metrics`, `toast`, `icons`, and `notices`. `notices` holds the toast stack
   and the error details sheet, and `NoticeHost` connects them to an app state.
-- The Lucide icons and their license are in `assets/icons`.
+- The Lucide icons and their license are in `assets/icons`. `icons::PIN` marks a pinned or a
+  retained item.
 - `DESIGN.md` has the new section 14, "The workspace window". Section 13 keeps only the
   differences of `eh-gui`.
 - New module `text` with `breakable`, moved from seal-gui with its test. It lets a long path or

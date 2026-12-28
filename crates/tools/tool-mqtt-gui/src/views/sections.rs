@@ -1,45 +1,34 @@
-//! The Read content area and the sidebar. The area shows the empty state its connection state
-//! calls for; the still-finishing notice takes its place whatever the connection state.
+//! The Read content area and the sidebar. While a session is connected the area is the live list;
+//! otherwise it shows the empty state its connection state calls for. The still-finishing notice
+//! takes its place whatever the connection state.
 
-use super::details;
+use super::{details, read};
 use crate::app::dispatch;
 use crate::state::{
-    AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, Subscription,
-    still_finishing_text,
+    AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, still_finishing_text,
 };
-use common_gui_rune::icons;
 use common_gui_rune::notices::details_button;
-use common_gui_rune::parts::{self, StatusLines, Tone};
-use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
+use common_gui_rune::{icons, parts};
 use common_utils::string_utils::error_preview;
 use rune::{El, LiveRegion, Tx, col};
 use rune_kit::{Button, ButtonVariant, Kit};
 
-/// The caption that says the broker refused topic filters.
-pub const REFUSED_KEY: &str = "refused-filters";
-
 /// The content area of the open section.
-pub fn content(s: &AppState, k: &Kit) -> El {
+pub fn content(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     match s.section {
         Section::Read => col()
             .key("read")
             .w_full()
             .h_full()
             .min_h(0.0)
-            .child(read(s, k)),
+            .child(read_area(s, k, dark, layer)),
     }
 }
 
 /// The sidebar of the open section.
-pub fn sidebar(s: &AppState, k: &Kit) -> El {
+pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     match s.section {
-        Section::Read => col()
-            .key("read-rules")
-            .w_full()
-            .gap(SPACE_SM)
-            .px(SPACE_LG)
-            .child(parts::section_header(k, "Read rules"))
-            .child(parts::caption(k, "Rules apply when you connect.")),
+        Section::Read => read::rules::sidebar(s, k, layer),
     }
 }
 
@@ -70,7 +59,7 @@ fn still_finishing(k: &Kit, waited: &[Job]) -> El {
     )
 }
 
-fn read(s: &AppState, k: &Kit) -> El {
+fn read_area(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(waited) = s.waited() {
         return still_finishing(k, waited);
     }
@@ -97,7 +86,9 @@ fn read(s: &AppState, k: &Kit) -> El {
             retry_error: Some(error),
             ..
         } => retrying(k, error),
-        ConnectionState::Connected { subscription, .. } => waiting(k, *subscription),
+        ConnectionState::Connected { subscription, .. } => {
+            read::content(s, k, dark, *subscription, layer)
+        }
         ConnectionState::Stopping { .. } => parts::empty_state(
             k,
             "finishing",
@@ -131,43 +122,6 @@ fn retrying(k: &Kit, error: &str) -> El {
     .role("status")
     .label(body)
     .live_region(LiveRegion::Polite)
-}
-
-/// The empty state of a connected session that shows no message.
-fn waiting(k: &Kit, subscription: Subscription) -> El {
-    let (body, refused) = match subscription {
-        Subscription::Pending { requested } => {
-            (format!("Subscribing to {}.", topic_filters(requested)), 0)
-        }
-        Subscription::Answered { granted, refused } => (
-            format!(
-                "Subscribed to {}. New messages appear here as they arrive.",
-                topic_filters(granted)
-            ),
-            refused,
-        ),
-    };
-    let note = (refused > 0).then(|| {
-        parts::status_line(
-            k,
-            REFUSED_KEY,
-            Tone::Warning,
-            StatusLines::Wrap,
-            &format!(
-                "The broker refused {}; see the session log.",
-                topic_filters(refused)
-            ),
-        )
-    });
-    parts::empty_state_with_note(
-        k,
-        "waiting",
-        &icons::ANTENNA,
-        "Waiting for messages",
-        &body,
-        note,
-        None,
-    )
 }
 
 /// The empty state of a failed connection: the failure cut short, with its details when cut,

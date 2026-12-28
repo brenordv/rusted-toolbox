@@ -5,19 +5,22 @@
 //! the state machine logs no answer.
 
 use crate::app::{apply_motion, run_effects};
+use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::state::{
     AppState, EngineDone, EngineSession, Input, SessionPort, UiDelivery, loaded_config,
 };
 use crate::tasks::{MqttArchive, StoreSlot};
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use common_capture::filters::CaptureFilters;
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{self, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
-    ShellApp, apply_from_runtime, blocking_result, closed_within, gate, report_ready, spawn_ticker,
+    ReadApp, ShellApp, apply_from_runtime, blocking_result, closed_within, gate, report_ready,
+    spawn_export_one, spawn_list_flush, spawn_rebuild, spawn_ticker,
 };
 use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
@@ -80,6 +83,13 @@ pub trait Services: Send {
     fn prepare_session(&self, attempt: u64, request: ConnectRequest);
     /// Asks `session` to stop. It only queues a command, so it never blocks.
     fn stop_session(&self, session: &EngineSession);
+    /// Gives `session` new read rules, from the next message on. It only queues a command, so it
+    /// never blocks.
+    fn update_filters(&self, session: &EngineSession, filters: CaptureFilters);
+    /// Matches the quick search against the rows; reports [`ReadInput::SearchRebuilt`].
+    fn rebuild_search(&self, request: RebuildRequest);
+    /// Writes one message to the picked file; reports the inspector's `ExportDone`.
+    fn export_one(&self, request: ExportOneRequest);
     /// Saves the open profile's `config.json` and password; reports [`Input::ConfigSaved`].
     fn save_config(&self, request: SaveRequest);
     /// Points the archive slot at `paths` and releases the previous folder's archive.
@@ -126,13 +136,14 @@ pub struct ProdServices {
 }
 
 impl ProdServices {
-    /// Builds the services and starts the once-a-second UI tick.
+    /// Builds the services and starts the once-a-second UI tick and the list's flush.
     pub fn new(handle: AppHandle<AppState>, rt: Handle, slot: Arc<StoreSlot>) -> Self {
         spawn_ticker(
             &rt,
             handle.clone(),
             Box::new(|_, _| ControlFlow::Continue(())),
         );
+        spawn_list_flush(&rt, handle.clone());
         Self { handle, rt, slot }
     }
 
@@ -309,6 +320,26 @@ impl Services for ProdServices {
         session.stop();
     }
 
+    fn update_filters(&self, session: &EngineSession, filters: CaptureFilters) {
+        session.update_filters(filters);
+    }
+
+    fn rebuild_search(&self, request: RebuildRequest) {
+        spawn_rebuild(&self.rt, self.handle.clone(), request, |rebuilt| {
+            Input::Read(ReadInput::SearchRebuilt(rebuilt))
+        });
+    }
+
+    fn export_one(&self, request: ExportOneRequest) {
+        spawn_export_one(
+            &self.rt,
+            self.handle.clone(),
+            Arc::clone(&self.slot),
+            request,
+            Input::inspector,
+        );
+    }
+
     fn save_config(&self, request: SaveRequest) {
         self.post(saved_config(request));
     }
@@ -391,6 +422,12 @@ impl ShellApp for AppState {
 
     fn tick_input(now: DateTime<Utc>) -> Input {
         Input::Tick(now)
+    }
+}
+
+impl ReadApp for AppState {
+    fn list_flush_input() -> Input {
+        Input::Read(ReadInput::ListFlush)
     }
 }
 

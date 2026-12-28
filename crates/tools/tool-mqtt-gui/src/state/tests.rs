@@ -1,9 +1,10 @@
 use super::*;
 use crate::test_harness::builders::{
-    HOME_BROKER, at, broker_up, connect, delivery, home_open, prepare, profile, state, stopped,
+    HOME_BROKER, at, broker_up, connect, containing, delivery, home_open, prepare, profile, state,
+    stopped,
 };
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
-use common_gui_rune::tokens::WORKSPACE_MIN;
+use common_gui_rune::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, WORKSPACE_MIN};
 use rstest::rstest;
 use std::path::Path;
 
@@ -174,6 +175,19 @@ fn save_profile_writes_the_open_profile_and_its_answer_marks_it_saved() {
     assert_eq!(request.paths, s.data_paths());
     assert!(saving);
     assert!(matches!(s.save_status, SaveStatus::Saved));
+}
+
+#[test]
+fn save_profile_writes_the_applied_rules() {
+    let mut s = home_open();
+    s.read.rules_applied = containing(&["bacon"]);
+
+    let out = s.apply(Input::SavePressed);
+
+    let [Effect::SaveConfig(request)] = out.effects.as_slice() else {
+        panic!("expected SaveConfig, got {:?}", out.effects);
+    };
+    assert_eq!(request.config.read.filters, containing(&["bacon"]));
 }
 
 #[test]
@@ -455,6 +469,20 @@ fn the_sidebar_yields_in_the_smallest_window_and_a_drag_starts_from_what_shows()
     let held = s.held_pane().width();
 
     assert!((SIDEBAR_MIN..=SIDEBAR_MAX).contains(&shown));
+    assert_eq!(held, shown);
+}
+
+#[test]
+fn the_inspector_yields_in_the_smallest_window_and_a_drag_starts_from_what_shows() {
+    let mut s = state();
+    s.read.inspector.pane.set_open(true);
+    s.read.inspector.pane.set_width(INSPECTOR_MAX);
+    s.window_width = Some(WORKSPACE_MIN.0);
+
+    let shown = s.pane_fit(WORKSPACE_MIN.0).inspector.unwrap();
+    let held = s.held_inspector().width();
+
+    assert!((INSPECTOR_MIN..INSPECTOR_MAX).contains(&shown));
     assert_eq!(held, shown);
 }
 

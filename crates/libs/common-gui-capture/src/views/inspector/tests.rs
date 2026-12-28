@@ -29,18 +29,33 @@ static LIVE: InspectorSpec<TestRecord> = InspectorSpec {
     metadata: |k, selected| {
         parts::metadata_card(k, vec![parts::detail_row(k, "Key", &selected.key_str)])
     },
+    file_stem: ListRecord::row_key,
     metadata_switch_key: "live-metadata",
 };
 
-fn view<const WIDTH: u32>(app: &ListApp, _: &mut Cx<ListApp>) -> El {
-    let pane = inspector_pane(app, app.kit(true), Section::Live, &LIVE);
+/// [`LIVE`] with file names of its own.
+static NAMED: InspectorSpec<TestRecord> = InspectorSpec {
+    file_stem: |record| format!("message-{}", record.sequence),
+    ..LIVE
+};
+
+fn drawn(app: &ListApp, width: f32, spec: &'static InspectorSpec<TestRecord>) -> El {
+    let pane = inspector_pane(app, app.kit(true), Section::Live, spec);
     rune_kit::root(
         col()
             .w_full()
             .h_full()
-            .child(col().w(WIDTH as f32).h_full().child(pane)),
+            .child(col().w(width).h_full().child(pane)),
         Vec::new(),
     )
+}
+
+fn view<const WIDTH: u32>(app: &ListApp, _: &mut Cx<ListApp>) -> El {
+    drawn(app, WIDTH as f32, &LIVE)
+}
+
+fn named(app: &ListApp, _: &mut Cx<ListApp>) -> El {
+    drawn(app, INSPECTOR_MAX, &NAMED)
 }
 
 const NARROWEST: fn(&ListApp, &mut Cx<ListApp>) -> El = view::<{ INSPECTOR_MIN as u32 }>;
@@ -166,6 +181,18 @@ fn export_offers_the_row_key_as_the_file_name_and_waits_for_the_write() {
     assert_eq!(offered.as_deref(), Some("pa-s7.txt"));
     assert!(rt.state.live.inspector.export.is_running());
     assert!(is_disabled(&rt, "export-message"));
+}
+
+#[test]
+fn the_save_dialog_offers_the_name_the_spec_gives_the_record() {
+    let mut rt = showing(captured("a", 7, "body"), named);
+
+    press(&mut rt, "export-message");
+
+    let offered = rt
+        .file_dialog()
+        .and_then(|(_, options)| options.file_name.clone());
+    assert_eq!(offered.as_deref(), Some("message-7.txt"));
 }
 
 #[test]

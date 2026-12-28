@@ -40,6 +40,8 @@ pub struct InspectorSpec<R: ListRecord> {
     pub badge: fn(&R) -> Option<&'static str>,
     /// The metadata card.
     pub metadata: fn(&Kit, &Selected<R>) -> El,
+    /// The name the save dialog offers for the record's file, without its extension.
+    pub file_stem: fn(&R) -> String,
     /// The Metadata switch's key.
     pub metadata_switch_key: &'static str,
 }
@@ -97,7 +99,7 @@ pub fn inspector_pane<S: InspectorHost<R>, R: ListRecord>(
     let pane = pane
         .child((spec.metadata)(k, selected))
         .child(actions::<S, R>(state, k, selected, section))
-        .child(export::<S, R>(state, k, section, spec.metadata_switch_key))
+        .child(export::<S, R>(state, k, section, spec))
         .child(body(k, message.body()));
     col()
         .key("inspector-scroll")
@@ -186,7 +188,7 @@ fn export<S: InspectorHost<R>, R: ListRecord>(
     state: &InspectorState<R>,
     k: &Kit,
     section: S::Section,
-    metadata_switch_key: &'static str,
+    spec: &'static InspectorSpec<R>,
 ) -> El {
     let index = FORMATS.iter().position(|format| *format == state.format);
     let exported = state.selected.as_ref().is_some_and(|selected| {
@@ -221,7 +223,7 @@ fn export<S: InspectorHost<R>, R: ListRecord>(
                 )
                 .child(parts::labeled_switch(
                     k,
-                    metadata_switch_key,
+                    spec.metadata_switch_key,
                     "Metadata",
                     LabelSide::Leading,
                     state.metadata,
@@ -236,7 +238,7 @@ fn export<S: InspectorHost<R>, R: ListRecord>(
                 .variant(ButtonVariant::Outline)
                 .disabled(!state.export.is_idle())
                 .on_press_tx(move |s: &mut S, tx: &mut Tx| {
-                    open_export_dialog(s, tx, section);
+                    open_export_dialog(s, tx, section, spec.file_stem);
                 })
                 .build(k)
                 .key("export-message"),
@@ -247,30 +249,30 @@ fn export<S: InspectorHost<R>, R: ListRecord>(
     group
 }
 
-/// Starts an export of the selection and opens the save dialog for it; does nothing while an
-/// export is already picking or writing.
+/// Starts an export of the selection and opens the save dialog for it, offering the name
+/// `file_stem` gives; does nothing while an export is already picking or writing.
 fn open_export_dialog<S: InspectorHost<R>, R: ListRecord>(
     s: &mut S,
     tx: &mut Tx,
     section: S::Section,
+    file_stem: fn(&R) -> String,
 ) {
     if !s.inspector(section).export.is_idle() {
         return;
     }
     s.inspector_input(section, InspectorInput::ExportPressed);
     let state = s.inspector(section);
-    let (owner, key, key_str) = match &state.export {
-        ExportPhase::Picking {
-            owner,
-            key,
-            key_str,
-            ..
-        } => (*owner, key.clone(), key_str),
+    let (owner, key) = match &state.export {
+        ExportPhase::Picking { owner, key, .. } => (*owner, key.clone()),
         ExportPhase::Idle | ExportPhase::Running { .. } => return,
     };
+    let file_name = state
+        .selected
+        .as_ref()
+        .map(|selected| export_file_name(&file_stem(&selected.message), state.format));
     let options = FileDialogOptions {
         title: "Export the message".to_owned(),
-        file_name: Some(export_file_name(key_str, state.format)),
+        file_name,
         ..FileDialogOptions::default()
     };
     tx.save_file(options, move |s: &mut S, answer, _| {

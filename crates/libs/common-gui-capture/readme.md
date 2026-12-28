@@ -26,7 +26,7 @@ The window parts that any tool can use (tokens, parts, toasts, and the error det
 | `views::profiles` | `profile_group` and `PickerWords` |
 | `views::pill` | `session_log_section` and `log_file_row` of the connection popover |
 | `views::list` | `message_list`, its columns, and the pill for new messages |
-| `views::search` | `search_bar` and `evicted_caption`, above a live list |
+| `views::search` | `search_bar` and `evicted_caption`, above a live list. The bar is one line, or takes more lines in a narrow pane with `LiveListSlot::WRAPS` |
 | `views::inspector` | `inspector_pane` and `TitleParts` |
 | `views::rules` | `rules_fields`, the fields of a rules form |
 
@@ -50,7 +50,7 @@ A tool supplies its types through traits, and its sentences through words struct
 | `ReadApp` | the input that moves new rows onto the list |
 | `ListHost`, `ListSpec` | its lists and their inputs, and the columns, the keys, and the row labels of each list |
 | `LiveListSlot` | its live list, and the inputs of the quick search |
-| `InspectorHost`, `InspectorSpec` | its inspectors, and the title, the time line, the badge, and the metadata card of a message |
+| `InspectorHost`, `InspectorSpec` | its inspectors, and the title, the time line, the badge, the metadata card, and the export file name of a message |
 | `RulesSlot`, `RulesSpec` | one rules form in its state, and whether the form has a time rule |
 
 `ProfilesHost` and `session_log_section` need a state that implements `NoticeHost` from
@@ -162,7 +162,8 @@ says whether the list follows its last row.
   width, and a minimum.
 - `time_column`, `size_column`, and `preview_column` make the columns that each tool has.
 - `Cut::Middle` keeps both ends of a value in view, and the value is then the tooltip. The tooltip
-  shows 500 characters at most (`TOOLTIP_MAX_CHARS`).
+  shows 500 characters at most (`TOOLTIP_MAX_CHARS`). `views::whole_text_tooltip` makes the same
+  tooltip for a text that is not in a list.
 
 ## The inspector
 

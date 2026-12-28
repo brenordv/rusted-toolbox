@@ -463,9 +463,10 @@ pub fn record_json<R: ListRecord>(record: &R) -> Result<String, String> {
         .map_err(|error| format!("Could not write the message as JSON: {error}"))
 }
 
-/// The suggested file name for exporting the message keyed `key_str` as `format`.
-pub fn export_file_name(key_str: &str, format: ExportFormat) -> String {
-    format!("{key_str}.{}", format.extension())
+/// The suggested file name for exporting a message as `format`: `stem` with the format's
+/// extension.
+pub fn export_file_name(stem: &str, format: ExportFormat) -> String {
+    format!("{stem}.{}", format.extension())
 }
 
 /// The options for writing one message to `destination`. The archive's export log is not

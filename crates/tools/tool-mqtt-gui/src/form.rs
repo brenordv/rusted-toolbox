@@ -105,8 +105,8 @@ pub struct ConnectForm {
     pub data_folder: String,
     pub disk_write: DiskWriteMode,
     pub received_msg_path: TextEdit,
-    /// Settings the sheet does not show (filters, export settings), kept from a loaded config so
-    /// saving does not drop them.
+    /// Settings the sheet does not show (export settings), kept from a loaded config so saving
+    /// does not drop them. The read rules the Read section holds replace its filters.
     base: MqttConfig,
 }
 

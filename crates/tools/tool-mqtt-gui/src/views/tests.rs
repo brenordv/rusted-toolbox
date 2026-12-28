@@ -1,5 +1,7 @@
 use super::connect::ca_file_answered;
+use super::message_list::topic_line;
 use super::*;
+use crate::design::TOPIC_END;
 use crate::state::{ConnectionState, FailureStage, Input};
 use crate::test_harness::builders::{broker_lost, connect, delivery, prepare, state};
 use rstest::rstest;
@@ -27,6 +29,19 @@ fn a_sentence_gets_an_end_only_when_it_has_none(#[case] text: &str, #[case] expe
 #[case::many(2, "2 topic filters")]
 fn topic_filters_are_counted_in_words(#[case] count: usize, #[case] expected: &str) {
     assert_eq!(sections::topic_filters(count), expected);
+}
+
+#[test]
+fn a_topic_of_two_ends_is_whole_and_a_longer_one_keeps_only_its_ends() {
+    let two_ends = format!("a{}b", "é".repeat(2 * TOPIC_END - 2));
+    let longer = format!("a{}\nb", "é".repeat(2 * TOPIC_END - 2));
+
+    let shown = topic_line(&longer);
+
+    assert_eq!(topic_line(&two_ends), two_ends);
+    assert_eq!(shown.chars().count(), 2 * TOPIC_END + 1);
+    assert_eq!(shown.chars().nth(TOPIC_END), Some('…'));
+    assert!(shown.starts_with("aé") && shown.ends_with("é b"));
 }
 
 // The CA file picker's three answers.
