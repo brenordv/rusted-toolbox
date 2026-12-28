@@ -69,6 +69,7 @@ fn bulk_request(folder: PathBuf, paths: DataPaths) -> BulkRequest {
     BulkRequest {
         export: 1,
         query: common_capture_store::search::SearchQuery::default(),
+        also: None,
         options: ExportOptions {
             format: common_capture_store::export::ExportFormat::Txt,
             include_metadata: true,
@@ -187,7 +188,7 @@ fn the_seeded_export_scenario_starts_searching_the_archive() {
     assert_eq!(state.section, Section::Export);
     assert!(matches!(
         state.archive.results,
-        crate::archive::results::Results::Loading { .. }
+        crate::archive::Results::Loading { .. }
     ));
     assert!(Scenario::SeededExport.ticks() && Scenario::SeededExport.seeds_archive());
 }

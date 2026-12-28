@@ -6,9 +6,11 @@ pub mod template;
 use super::details;
 use crate::app::dispatch;
 use crate::send::SendInput;
-use crate::send::compose::{BODY_CAP, SendField};
+use crate::send::compose::{COMPOSE_WORDS, SendField};
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, Section, error_preview};
+use common_gui_capture::compose::{BODY_CAP, BodyComposer};
+use common_gui_capture::views::compose::{ComposerSlot, template_sample, template_switch};
 use common_gui_rune::keys::{area_chord, is_chord, type_newline};
 use common_gui_rune::metrics::short_duration;
 use common_gui_rune::notices::details_button;
@@ -22,6 +24,7 @@ use common_utils::string_utils::{display_line, format_bytes_to_string, format_th
 use eh_core::producer::SendEnd;
 use rune::{El, KeyEvent, LiveRegion, Transition, Tx, col, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, RollingText, Spinner};
+use template::TEMPLATE_KEYS;
 
 /// The body editor's key.
 pub const BODY_KEY: &str = "send-body";
@@ -29,6 +32,19 @@ pub const BODY_KEY: &str = "send-body";
 pub const SEND_BUTTON_KEY: &str = "send-button";
 /// The status block's key prefix; the phase word follows it.
 pub const STATUS_KEY: &str = "send-status";
+
+/// The Send section's composer.
+struct SendComposer;
+
+impl ComposerSlot<AppState> for SendComposer {
+    fn composer(s: &AppState) -> &BodyComposer {
+        &s.send.composer.common
+    }
+
+    fn composer_mut(s: &mut AppState) -> &mut BodyComposer {
+        &mut s.send.composer.common
+    }
+}
 
 /// The element focus moves to for `field`.
 pub fn field_key(field: SendField) -> &'static str {
@@ -96,7 +112,7 @@ fn body_keys(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
     if send_keys(s, key, tx) {
         return true;
     }
-    let composer = &mut s.send.composer;
+    let composer = &mut s.send.composer.common;
     let typed = type_newline(&mut composer.body, key);
     if typed {
         composer.refresh_template();
@@ -107,7 +123,7 @@ fn body_keys(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn content(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     let send = &s.send;
     let issues = send.shown_issues();
-    let bytes = send.composer.body.text.len();
+    let bytes = send.composer.common.body.text.len();
     let size = text(format_bytes_to_string(bytes as u64))
         .font(TYPE_CAPTION)
         .color(if bytes > BODY_CAP {
@@ -125,17 +141,22 @@ pub fn content(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .mt(SPACE_LG)
         .mb(SPACE_SM)
         .child(text("Event body").font(TYPE_LABEL).color(k.c.text_base))
-        .child(template::switch_controls(s, k, layer))
+        .child(template_switch::<AppState, SendComposer>(
+            s,
+            k,
+            layer,
+            &TEMPLATE_KEYS,
+        ))
         .child(spacer())
         .child(size);
     let editor = parts::body_editor(
         k,
         (BODY_KEY, "Event body"),
-        &send.composer.body,
+        &send.composer.common.body,
         issues.body.is_some(),
-        |s: &mut AppState| &mut s.send.composer.body,
+        |s: &mut AppState| &mut s.send.composer.common.body,
         body_keys,
-        |s: &mut AppState, _: &mut Tx| s.send.composer.refresh_template(),
+        |s: &mut AppState, _: &mut Tx| s.send.composer.common.refresh_template(),
     );
     let mut body = col()
         .key("send-body-area")
@@ -149,7 +170,8 @@ pub fn content(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     if let Some(issue) = &issues.body {
         body = body.child(parts::issue(k, &display_line(issue.chars())));
     }
-    if let Some(sample) = template::sample(s, k) {
+    let sample = template_sample::<AppState, SendComposer>(s, k, &TEMPLATE_KEYS, &COMPOSE_WORDS);
+    if let Some(sample) = sample {
         body = body.child(parts::reveal(sample));
     }
     col()

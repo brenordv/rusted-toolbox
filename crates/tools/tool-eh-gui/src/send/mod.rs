@@ -3,13 +3,12 @@
 
 pub mod compose;
 pub mod run;
-pub mod template;
 
-use crate::archive::bulk::CancelReason;
 use crate::form::ConnectForm;
 use crate::services::ConnectRequest;
 use chrono::{DateTime, Utc};
 use common_capture_store::paths::DataPaths;
+use common_gui_capture::archive::CancelReason;
 use common_gui_rune::notices::ToastKind;
 use common_mock_data::template::Template;
 use compose::{Composed, Composer, SendField, SendIssues};
@@ -200,7 +199,8 @@ impl SendState {
     }
 
     fn press(&mut self, cx: PressContext<'_>) -> SendOutcome {
-        let closed_placeholders = std::mem::replace(&mut self.composer.placeholders_open, false);
+        let closed_placeholders =
+            std::mem::replace(&mut self.composer.common.placeholders_open, false);
         if cx.sheet_open || cx.window_closed || self.run.is_running() {
             debug!(
                 sheet_open = cx.sheet_open,
@@ -232,7 +232,7 @@ impl SendState {
         self.next_run += 1;
         let run = self.next_run;
         let cancel = Arc::new(AtomicBool::new(false));
-        let sequence = Arc::clone(self.composer.sequence());
+        let sequence = Arc::clone(self.composer.common.sequence());
         let sequence_from = sequence_from(template.as_deref(), &sequence);
         info!(
             run,
@@ -370,7 +370,7 @@ impl SendState {
                 return SendOutcome::default();
             }
         };
-        self.composer.resample_sequence();
+        self.composer.common.resample_sequence();
         let failed = ended_failed(&summary, close_error.as_deref());
         info!(
             run,

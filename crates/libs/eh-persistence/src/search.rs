@@ -13,7 +13,22 @@ impl MessageStore {
     /// Fails when the archive cannot be read or a stored message does not
     /// decode.
     pub fn search(&self, query: &SearchQuery) -> anyhow::Result<SearchPage<CapturedMessage>> {
-        self.archive().search(query, &|_| true)
+        self.search_where(query, &|_| true)
+    }
+
+    /// [`search`](Self::search) for the messages that also pass `also`, which
+    /// runs before the limit, so a page holds up to `limit` messages that pass
+    /// both.
+    ///
+    /// # Errors
+    /// Fails when the archive cannot be read or a stored message does not
+    /// decode.
+    pub fn search_where(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&CapturedMessage) -> bool,
+    ) -> anyhow::Result<SearchPage<CapturedMessage>> {
+        self.archive().search(query, also)
     }
 }
 
@@ -230,6 +245,36 @@ mod tests {
 
         assert_eq!(page.items.len(), 2);
         assert_eq!(page.next, None);
+    }
+
+    #[tokio::test]
+    async fn a_page_of_a_conditioned_search_is_full_of_messages_that_pass() {
+        let messages: Vec<CapturedMessage> = (1..=6)
+            .map(|sequence| {
+                enqueued_at(
+                    "0",
+                    sequence,
+                    instant(12, 0, 0) + Duration::seconds(sequence),
+                )
+            })
+            .collect();
+        let (_root, store) = archive_with(&messages).await;
+        let mut query = SearchQuery {
+            limit: NonZeroUsize::new(2),
+            ..SearchQuery::default()
+        };
+        let even = |message: &CapturedMessage| message.key.sequence_number % 2 == 0;
+
+        let first = store.search_where(&query, &even).unwrap();
+        query.after = first.next.clone();
+        let second = store.search_where(&query, &even).unwrap();
+
+        assert_eq!(
+            sequences(&first),
+            vec![("0".to_owned(), 2), ("0".to_owned(), 4)]
+        );
+        assert_eq!(sequences(&second), vec![("0".to_owned(), 6)]);
+        assert_eq!(second.next, None);
     }
 
     #[tokio::test]

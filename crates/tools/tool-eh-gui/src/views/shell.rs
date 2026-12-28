@@ -83,7 +83,7 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
         pane
     };
 
-    let sidebar = sections::sidebar(s, k, layer);
+    let sidebar = sections::sidebar(s, cx, k, layer);
     let split = SplitView::new(main)
         .sidebar(
             &shown(&s.sidebar, fit.map(|fit| fit.sidebar)),

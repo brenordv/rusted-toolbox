@@ -7,9 +7,8 @@ use super::services::ServiceCall;
 use super::toast_tests::toasted;
 use super::worst_cases::{WORST, long_connect_failure, long_text};
 use super::{Harness, a11y_node, a11y_nodes, lists};
-use crate::archive::ArchiveInput;
-use crate::archive::results::Results;
 use crate::archive::test_support::{messages, page};
+use crate::archive::{ArchiveInput, Results};
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::test_support::captured;
 use crate::send::SendInput;
@@ -170,7 +169,7 @@ pub(super) fn send_idle(size: (f32, f32)) -> Harness {
 
 fn send_issues(size: (f32, f32)) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.count.replace_text("0");
+    s.send.composer.common.count.replace_text("0");
     let mut h = Harness::new(s, size);
     h.press(SEND_BUTTON_KEY);
     h
@@ -231,8 +230,8 @@ fn send_failed(size: (f32, f32)) -> Harness {
 
 fn template(size: (f32, f32), body: &str) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.body.replace_text(body);
-    s.send.composer.set_template(true);
+    s.send.composer.common.body.replace_text(body);
+    s.send.composer.common.set_template(true);
     Harness::new(s, size)
 }
 

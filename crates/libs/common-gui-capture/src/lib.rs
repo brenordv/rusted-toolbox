@@ -1,11 +1,14 @@
 //! The GUI shell capture tools share: what carries a capture session's output to the window, the
 //! one archive handle, the helpers that post background answers, the quit rule, the session log,
-//! the profile models and views, and the message list with its quick search, its inspector, its
-//! rules form, and the live statistics. Nothing here knows a broker, a message type, or a tool:
-//! each tool gives its own types through the traits and its own sentences through the words and
-//! spec structs.
+//! the profile models and views, the message list with its quick search, its inspector, its
+//! rules form, and the live statistics, the archive search with its bulk export, and the body,
+//! count, pacing, and template parts of a send form. Nothing here knows a broker, a message type,
+//! or a tool: each tool gives its own types through the traits and its own sentences through the
+//! words and spec structs.
 
+pub mod archive;
 pub mod bridge;
+pub mod compose;
 pub mod inspector;
 pub mod list;
 pub mod live;

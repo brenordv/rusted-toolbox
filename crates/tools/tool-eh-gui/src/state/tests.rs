@@ -1,11 +1,11 @@
 use super::*;
-use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{messages as archive_messages, page as archive_page};
 use crate::form::SecretSource;
 use crate::read::RULES_SPEC;
 use chrono::TimeDelta;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::archive::BulkExport;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
@@ -1537,7 +1537,7 @@ fn the_data_folder_lock_names_what_holds_the_folder() {
     let free = f.state.data_folder_lock();
     f.bulk_running();
     let exporting = f.state.data_folder_lock();
-    f.state.archive.bulk = crate::archive::bulk::BulkExport::Idle;
+    f.state.archive.bulk = common_gui_capture::archive::BulkExport::Idle;
     f.connected();
     let connected = f.state.data_folder_lock();
 
@@ -1724,7 +1724,7 @@ fn a_closed_window_cancels_a_bulk_export_and_quits_after_it_ends() {
 
     let closed = f.apply(Input::WindowClosed(base_time()));
     let cancelled = match &f.state.archive.bulk {
-        crate::archive::bulk::BulkExport::Running { cancel, .. } => {
+        common_gui_capture::archive::BulkExport::Running { cancel, .. } => {
             cancel.load(std::sync::atomic::Ordering::Acquire)
         }
         other => panic!("expected Running, got {other:?}"),

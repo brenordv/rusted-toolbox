@@ -1,7 +1,9 @@
 //! The window parts capture tools draw the same way, each generic over the app's state through a
 //! trait and over what differs between tools through a words struct or a `static` spec.
 
+pub mod compose;
 pub mod connect;
+pub mod export;
 pub mod inspector;
 pub mod list;
 pub mod pill;

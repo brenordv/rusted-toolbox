@@ -5,8 +5,7 @@ pub mod sending;
 
 use crate::app::{apply_motion, run_effects};
 use crate::appearance::SystemAppearance;
-use crate::archive::bulk::{BulkRequest, progress_due};
-use crate::archive::{ArchiveInput, PageRequest};
+use crate::archive::{ArchiveInput, BulkRequest, PageRequest};
 use crate::bridge::{EngineDone, EngineSession, SessionPort, UiDelivery, session_channels};
 use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::send::SendRequest;
@@ -16,13 +15,14 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::{DataPaths, plain_relative};
-use common_capture_store::search::{SearchPage, SearchQuery};
+use common_capture_store::search::SearchPage;
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{FilterHook, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
-    ReadApp, ShellApp, TickHook, apply_from_runtime, blocking_result, closed_within, gate,
-    report_ready, spawn_export_one, spawn_list_flush, spawn_rebuild, spawn_ticker,
+    ArchiveApp, ReadApp, ShellApp, TickHook, apply_from_runtime, blocking_result, closed_within,
+    gate, report_ready, spawn_bulk_export, spawn_export_one, spawn_list_flush, spawn_rebuild,
+    spawn_search_archive, spawn_ticker,
 };
 use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
@@ -41,10 +41,10 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
-use tracing::{debug, error, info, info_span, trace};
+use tracing::{debug, error, info};
 
 /// A request to start a session: the config, the typed secrets, and the data folder it is for.
 #[derive(Debug)]
@@ -404,107 +404,6 @@ impl Services for ProdServices {
 /// a close that does not finish in this time loses nothing.
 const ARCHIVE_CLOSE_BOUND: Duration = Duration::from_secs(5);
 
-/// Reads `request`'s page from the archive of its data folder and posts it.
-pub(crate) fn spawn_search_archive(
-    rt: &Handle,
-    handle: AppHandle<AppState>,
-    slot: Arc<StoreSlot>,
-    request: PageRequest,
-) {
-    rt.spawn(async move {
-        let started = Instant::now();
-        let PageRequest {
-            generation,
-            query,
-            paths,
-        } = request;
-        let result = search_page(&slot, &paths, query)
-            .await
-            .map_err(|error| format!("{error:#}"));
-        apply_from_runtime(
-            &handle,
-            Input::Archive(ArchiveInput::PageLoaded {
-                generation,
-                elapsed_ms: started.elapsed().as_millis(),
-                result,
-            }),
-        );
-    });
-}
-
-async fn search_page(
-    slot: &StoreSlot,
-    paths: &DataPaths,
-    query: SearchQuery,
-) -> anyhow::Result<SearchPage<CapturedMessage>> {
-    let store = slot.acquire(paths).await?.0;
-    let joined = tokio::task::spawn_blocking(move || store.search(&query)).await;
-    blocking_result(joined, "Searching the archive stopped unexpectedly")
-}
-
-/// Exports every match of `request`'s query, posting throttled progress and then the end.
-pub(crate) fn spawn_bulk_export(
-    rt: &Handle,
-    handle: AppHandle<AppState>,
-    slot: Arc<StoreSlot>,
-    request: BulkRequest,
-) {
-    rt.spawn(async move {
-        let started = Instant::now();
-        let export = request.export;
-        let progress = handle.clone();
-        let post = move |counts: ExportOutcome| {
-            apply_from_runtime(
-                &progress,
-                Input::Archive(ArchiveInput::BulkProgress { export, counts }),
-            );
-        };
-        let result = bulk_export(&slot, request, post)
-            .await
-            .map_err(|error| format!("{error:#}"));
-        apply_from_runtime(
-            &handle,
-            Input::Archive(ArchiveInput::BulkDone {
-                export,
-                elapsed_ms: started.elapsed().as_millis(),
-                result,
-            }),
-        );
-    });
-}
-
-/// Exports every match of `request`'s query from the archive of its data folder, handing
-/// `post` the counts at most once per [`PROGRESS_EVERY`](crate::archive::bulk::PROGRESS_EVERY).
-pub(crate) async fn bulk_export(
-    slot: &StoreSlot,
-    request: BulkRequest,
-    post: impl Fn(ExportOutcome) + Send + 'static,
-) -> anyhow::Result<ExportOutcome> {
-    let BulkRequest {
-        export,
-        query,
-        options,
-        cancel,
-        paths,
-    } = request;
-    let store = slot.acquire(&paths).await?.0;
-    let joined = tokio::task::spawn_blocking(move || {
-        let _span = info_span!("bulk_export", export).entered();
-        let mut last = None;
-        let report = |outcome: &ExportOutcome| {
-            let now = Instant::now();
-            if progress_due(last, now) {
-                last = Some(now);
-                trace!(export, exported = outcome.exported, "bulk export progress");
-                post(outcome.clone());
-            }
-        };
-        store.export(&query, &options, report, &cancel)
-    })
-    .await;
-    blocking_result(joined, "The export stopped unexpectedly")
-}
-
 impl ShellApp for AppState {
     type Input = Input;
 
@@ -529,6 +428,32 @@ impl ShellApp for AppState {
 impl ReadApp for AppState {
     fn list_flush_input() -> Input {
         Input::Read(ReadInput::ListFlush)
+    }
+}
+
+impl ArchiveApp<CapturedMessage> for AppState {
+    fn page_loaded(
+        generation: u64,
+        elapsed_ms: u128,
+        result: Result<SearchPage<CapturedMessage>, String>,
+    ) -> Input {
+        Input::Archive(ArchiveInput::PageLoaded {
+            generation,
+            elapsed_ms,
+            result,
+        })
+    }
+
+    fn bulk_progress(export: u64, counts: ExportOutcome) -> Input {
+        Input::Archive(ArchiveInput::BulkProgress { export, counts })
+    }
+
+    fn bulk_done(export: u64, elapsed_ms: u128, result: Result<ExportOutcome, String>) -> Input {
+        Input::Archive(ArchiveInput::BulkDone {
+            export,
+            elapsed_ms,
+            result,
+        })
     }
 }
 

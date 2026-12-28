@@ -5,8 +5,9 @@ use crate::tasks::new_slot;
 use common_azure::auth::AuthMethod;
 use common_capture_store::config_file::StoredSecret;
 use common_capture_store::export::ExportOptions;
+use common_capture_store::search::SearchQuery;
 use common_cli::app_logger::FileLogging;
-use common_gui_capture::runtime::export_one;
+use common_gui_capture::runtime::{bulk_export, export_one, search_page};
 use common_utils::string_utils::SecretString;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_core::models::MessageKey;
@@ -202,6 +203,7 @@ fn bulk_request(paths: DataPaths, folder: std::path::PathBuf) -> BulkRequest {
     BulkRequest {
         export: 1,
         query: SearchQuery::default(),
+        also: None,
         options: ExportOptions {
             format: common_capture_store::export::ExportFormat::Txt,
             include_metadata: false,
@@ -215,14 +217,21 @@ fn bulk_request(paths: DataPaths, folder: std::path::PathBuf) -> BulkRequest {
     }
 }
 
+fn page_request(paths: DataPaths) -> PageRequest {
+    PageRequest {
+        generation: 1,
+        query: SearchQuery::default(),
+        also: None,
+        paths,
+    }
+}
+
 #[tokio::test]
 async fn a_page_search_reads_the_current_folders_archive() {
     let root = tempfile::tempdir().unwrap();
     let (slot, paths) = seeded_slot(root.path(), 1).await;
 
-    let page = search_page(&slot, &paths, SearchQuery::default())
-        .await
-        .unwrap();
+    let page = search_page(&slot, page_request(paths)).await.unwrap();
 
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].body, "order 0");
@@ -271,9 +280,7 @@ async fn searching_a_previous_data_folder_is_refused() {
     let old = DataPaths::new(root.path().join("old"));
     let slot = new_slot(DataPaths::new(root.path().join("new")));
 
-    let error = search_page(&slot, &old, SearchQuery::default())
-        .await
-        .unwrap_err();
+    let error = search_page(&slot, page_request(old)).await.unwrap_err();
 
     assert!(
         format!("{error:#}").contains("data folder changed"),

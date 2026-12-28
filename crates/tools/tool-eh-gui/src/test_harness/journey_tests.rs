@@ -5,16 +5,16 @@ use super::journeys::{
 use super::services::ServiceCall;
 use super::{Harness, has_text};
 use crate::archive::ArchiveInput;
-use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::InspectorInput;
 use crate::send::SendInput;
-use crate::send::compose::PacingChoice;
 use crate::state::{Input, ListSection};
 use crate::views::{BODY_KEY, COUNT_KEY, INTERVAL_KEY, SEND_BUTTON_KEY, SWITCH_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::archive::BulkExport;
+use common_gui_capture::compose::PacingChoice;
 use common_gui_capture::inspector::export_file_name;
 use common_gui_capture::list::RowSource;
 use common_gui_capture::views::search::SEARCH_KEY;
@@ -215,7 +215,7 @@ fn a_batched_send_walks_connecting_sending_and_sent() {
 /// Send button.
 fn paced_send() -> (Harness, u64, Arc<AtomicBool>) {
     let (mut s, _) = send_state();
-    s.send.composer.pacing = PacingChoice::Paced;
+    s.send.composer.common.pacing = PacingChoice::Paced;
     let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.type_into(INTERVAL_KEY, "1000");
     h.type_into(COUNT_KEY, "10");
@@ -298,21 +298,21 @@ fn an_invalid_template_blocks_the_send_and_moves_focus_into_the_body() {
 
     assert!(named_before_press);
     assert!(h.take_calls().is_empty());
-    assert!(h.state().send.composer.body.focused);
+    assert!(h.state().send.composer.common.body.focused);
     assert!(has_text(&h.rt, "Fix 1 field to send"));
 }
 
 #[test]
 fn field_issues_block_the_send_and_the_interval_issue_is_reachable_at_the_smallest_size() {
     let (mut s, _) = send_state();
-    s.send.composer.pacing = PacingChoice::Paced;
+    s.send.composer.common.pacing = PacingChoice::Paced;
     let mut h = Harness::new(s, WORKSPACE_MIN);
     h.type_into(COUNT_KEY, "0");
     h.type_into(INTERVAL_KEY, "0");
 
     h.press(SEND_BUTTON_KEY);
     let calls = h.take_calls();
-    let count_focused = h.state().send.composer.count.focused;
+    let count_focused = h.state().send.composer.common.count.focused;
     for _ in 0..20 {
         h.rt.wheel(120.0, 400.0, -2_000.0);
         h.rt.frame(super::FRAME);

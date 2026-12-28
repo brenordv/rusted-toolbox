@@ -2,10 +2,12 @@
 
 use crate::list::ListRecord;
 use anyhow::Context;
-use common_capture_store::export::ExportOptions;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{SearchPage, SearchQuery};
 use std::future::Future;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, PoisonError};
 use tracing::{debug, info, warn};
 
@@ -31,7 +33,7 @@ pub trait SlotStore: Clone + Send + Sync + 'static {
     fn close(self) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-/// What a message list asks of the archive the slot holds.
+/// What a message list and an archive search ask of the archive the slot holds.
 pub trait ArchiveAccess<R: ListRecord>: SlotStore {
     /// Writes the archived record under `key` to `destination`. Blocking: the runtime helpers
     /// run it on a blocking thread.
@@ -45,6 +47,33 @@ pub trait ArchiveAccess<R: ListRecord>: SlotStore {
         options: &ExportOptions,
         destination: &Path,
     ) -> anyhow::Result<()>;
+
+    /// The next page of the archived records that pass `query`'s filters and `also`, in time
+    /// order. Blocking, as [`export_one`](Self::export_one).
+    ///
+    /// # Errors
+    /// Fails when the archive cannot be read; the error's own text is user-facing.
+    fn search(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&R) -> bool,
+    ) -> anyhow::Result<SearchPage<R>>;
+
+    /// Exports every archived record that passes `query`'s filters and `also`. A file that fails
+    /// is counted and the run goes on; `progress` is called with the counts after each record,
+    /// and `cancel` is checked between records. Blocking, as [`export_one`](Self::export_one).
+    ///
+    /// # Errors
+    /// Fails when the archive cannot be read or its export log cannot be updated; the error's
+    /// own text is user-facing.
+    fn export(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&R) -> bool,
+        options: &ExportOptions,
+        progress: &mut dyn FnMut(&ExportOutcome),
+        cancel: &AtomicBool,
+    ) -> anyhow::Result<ExportOutcome>;
 }
 
 /// The app's one archive handle. The archive refuses a second open of its file in one process,

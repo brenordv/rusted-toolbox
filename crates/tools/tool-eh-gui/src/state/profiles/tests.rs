@@ -1,6 +1,5 @@
 use super::*;
-use crate::archive::bulk::BulkExport;
-use crate::archive::results::Results;
+use crate::archive::Results;
 use crate::form::{AuthChoice, SecretSource};
 use crate::read::LogKind;
 use crate::send::Destination;
@@ -14,6 +13,7 @@ use chrono::Utc;
 use common_capture::filters::TextFilter;
 use common_capture::pacing::Pacing;
 use common_capture_store::export::{DiskWriteMode, ExportFormat, ExportOutcome};
+use common_gui_capture::archive::BulkExport;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::inspector::ExportPhase;
 use eh_core::models::MessageKey;

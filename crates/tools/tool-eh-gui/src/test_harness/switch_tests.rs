@@ -51,7 +51,7 @@ fn focus(h: &mut Harness, key: &str) {
 #[case::condense(export_options, CONDENSE_KEY, |s: &AppState| s.archive.options.condense)]
 #[case::local_time(export_options, LOCAL_TIME_KEY, |s: &AppState| s.archive.options.local_time)]
 #[case::skip_exported(export_options, SKIP_EXPORTED_KEY, |s: &AppState| s.archive.options.skip_exported)]
-#[case::template(send_idle, SWITCH_KEY, |s: &AppState| s.send.composer.template().is_on())]
+#[case::template(send_idle, SWITCH_KEY, |s: &AppState| s.send.composer.common.template().is_on())]
 fn the_label_the_gap_the_switch_and_space_each_toggle_a_labeled_switch_once(
     #[case] build: fn((f32, f32)) -> Harness,
     #[case] key: &str,

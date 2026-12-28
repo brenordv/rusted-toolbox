@@ -1,11 +1,13 @@
 //! The app's one archive handle ([`common_gui_capture::store_slot`]), over eh's archive.
 
-use common_capture_store::export::ExportOptions;
+use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{SearchPage, SearchQuery};
 use common_gui_capture::store_slot::{self, ArchiveAccess, SlotStore};
 use eh_core::models::{CapturedMessage, MessageKey};
 use eh_persistence::store::MessageStore;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// The archive the slot holds: a [`MessageStore`], whose clones share one open file.
 #[derive(Clone)]
@@ -37,6 +39,25 @@ impl ArchiveAccess<CapturedMessage> for EhArchive {
         destination: &Path,
     ) -> anyhow::Result<()> {
         self.0.export_one(key, options, destination)
+    }
+
+    fn search(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&CapturedMessage) -> bool,
+    ) -> anyhow::Result<SearchPage<CapturedMessage>> {
+        self.0.search_where(query, also)
+    }
+
+    fn export(
+        &self,
+        query: &SearchQuery,
+        also: &dyn Fn(&CapturedMessage) -> bool,
+        options: &ExportOptions,
+        progress: &mut dyn FnMut(&ExportOutcome),
+        cancel: &AtomicBool,
+    ) -> anyhow::Result<ExportOutcome> {
+        self.0.export_where(query, also, options, progress, cancel)
     }
 }
 

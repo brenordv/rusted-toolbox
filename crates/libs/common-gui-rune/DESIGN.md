@@ -412,6 +412,8 @@ What only a capture tool needs is in `common-gui-capture`:
 - the session bridge, the archive slot, the quit rule, and the session log
 - the profile picker and the connect sheet's groups
 - the message list with its quick search, the inspector, the rules form, and the live statistics
+- the archive search with its bulk export
+- the count, pacing, and template parts of a send form
 
 ### Parts that still live in one app
 

@@ -2,8 +2,8 @@
 //! [`common_gui_capture::quit::QuitWatch`] do to the rest of the state.
 
 use super::{AppState, Effect, Outcome, Section};
-use crate::archive::bulk::CancelReason;
 use chrono::{DateTime, Utc};
+use common_gui_capture::archive::CancelReason;
 use common_gui_capture::quit::{self, QuitJob, QuitReopen};
 
 /// Work a closed window waits for before the app quits.

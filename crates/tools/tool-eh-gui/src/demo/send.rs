@@ -2,12 +2,12 @@
 //! as they do against a real one.
 
 use super::hub::{DEMO_HUB, DEMO_NAMESPACE};
-use crate::archive::bulk::progress_due;
 use crate::send::run::Names;
-use crate::send::template::take_sequence;
 use crate::send::{SendInput, SendRequest};
 use chrono::Utc;
 use common_capture::cancel::flag_set;
+use common_gui_capture::archive::progress_due;
+use common_gui_capture::compose::take_sequence;
 use eh_core::producer::{SendEnd, SendSummary};
 use std::sync::atomic::Ordering;
 use std::time::Duration;

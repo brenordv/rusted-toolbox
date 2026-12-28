@@ -11,17 +11,14 @@ pub use profiles::seed_profiles;
 pub use seed::seed_archive;
 
 use crate::app::dispatch;
-use crate::archive::bulk::BulkRequest;
-use crate::archive::{ArchiveInput, PageRequest};
+use crate::archive::{ArchiveInput, BulkRequest, PageRequest};
 use crate::bridge::{EngineSession, SessionPort, session_channels};
 use crate::form::ConnectForm;
 use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
-use crate::send::compose::PacingChoice;
 use crate::send::{SendInput, SendRequest};
 use crate::services::{
     AppPort, ConnectRequest, CreateRequest, SaveRequest, Services, created_profile, filter_hook,
-    listed_profiles, loaded_profile, open_secrets, spawn_bulk_export, spawn_search_archive,
-    spawn_tick,
+    listed_profiles, loaded_profile, open_secrets, spawn_tick,
 };
 use crate::state::{AppState, Input, Section, SheetPurpose};
 use crate::tasks::StoreSlot;
@@ -31,8 +28,10 @@ use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::bridge::{SessionSink, spawn_session};
+use common_gui_capture::compose::PacingChoice;
 use common_gui_capture::runtime::{
-    apply_from_runtime, gate, report_ready, spawn_export_one, spawn_list_flush, spawn_rebuild,
+    apply_from_runtime, gate, report_ready, spawn_bulk_export, spawn_export_one, spawn_list_flush,
+    spawn_rebuild, spawn_search_archive,
 };
 use common_gui_rune::notices::{ToastInput, ToastKind};
 use eh_persistence::config::save_config;
@@ -384,12 +383,12 @@ pub fn initial_state(
         }
         Scenario::SendPaced => {
             compose_demo_send(&mut state, "10");
-            state.send.composer.pacing = PacingChoice::Paced;
+            state.send.composer.common.pacing = PacingChoice::Paced;
             dispatch(&mut state, Input::Send(SendInput::SendPressed));
         }
         Scenario::SendTemplate => {
             compose_demo_send(&mut state, "100");
-            let composer = &mut state.send.composer;
+            let composer = &mut state.send.composer.common;
             composer.body.replace_text(ORDER_TEMPLATE);
             composer.set_template(true);
         }
@@ -461,10 +460,11 @@ fn compose_demo_send(state: &mut AppState, count: &str) {
     state.section = Section::Send;
     let composer = &mut state.send.composer;
     composer
+        .common
         .body
         .replace_text("{\n  \"orderId\": 1,\n  \"sku\": \"A-17\",\n  \"quantity\": 2\n}");
     composer.content_type.replace_text("application/json");
-    composer.count.replace_text(count);
+    composer.common.count.replace_text(count);
 }
 
 /// Services that keep everything under the demo's temporary root and never touch the network:

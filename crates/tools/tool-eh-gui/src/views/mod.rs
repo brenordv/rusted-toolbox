@@ -10,8 +10,10 @@ mod sections;
 mod send;
 pub(crate) mod shell;
 
+pub use common_gui_capture::views::export::{
+    BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY,
+};
 pub use connect::{CONNECTION_STRING_EXAMPLE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES, hints};
-pub use export::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY};
 pub use inspector::{EXPORT_METADATA_KEY, READ_METADATA_KEY};
 pub use read::PARTITIONS_SCROLL_KEY;
 pub use send::sidebar::{CORRELATION_ID_KEY, COUNT_KEY, INTERVAL_KEY, PROPERTIES_KEY};

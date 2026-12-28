@@ -1,6 +1,6 @@
 //! The Template switch: whether the body is a template, what it compiled to, and one sample.
 
-use super::compose::BODY_CAP;
+use super::BODY_CAP;
 use chrono::Utc;
 use common_mock_data::template::Template;
 use common_utils::string_utils::{cut_at_char_boundary, sentence};
@@ -8,8 +8,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The most bytes of a sample the Send section shows.
-pub const SAMPLE_SHOWN_BYTES: usize = 16 * 1024;
+/// The most bytes of a sample a form shows.
+const SAMPLE_SHOWN_BYTES: usize = 16 * 1024;
 
 /// What the Template switch and the body come to.
 #[derive(Default)]
@@ -52,7 +52,7 @@ impl fmt::Debug for TemplateState {
 impl TemplateState {
     /// The state for `body` with the switch `on`: compiled, and rendered once when it compiles,
     /// with `next` as the number its `{{sequence}}` shows.
-    pub fn for_body(on: bool, body: &str, next: u64) -> Self {
+    pub(super) fn for_body(on: bool, body: &str, next: u64) -> Self {
         if !on {
             return Self::Off;
         }
@@ -79,7 +79,7 @@ impl TemplateState {
 
     /// Renders a new sample with `next` as the number its `{{sequence}}` shows; true when
     /// there was a compiled template to render.
-    pub fn regenerate(&mut self, next: u64) -> bool {
+    pub(super) fn regenerate(&mut self, next: u64) -> bool {
         match self {
             Self::Ready {
                 template,
@@ -118,7 +118,7 @@ fn sample_of(template: &Template, next: u64) -> Result<String, String> {
         .map_err(|error| format!("{error:#}"))
 }
 
-/// The number an event built from `template` shows: for a template that uses `{{sequence}}`,
+/// The number a unit built from `template` shows: for a template that uses `{{sequence}}`,
 /// `counter`'s value, which then moves on by one; otherwise 0, with `counter` left alone.
 pub fn take_sequence(template: Option<&Template>, counter: &AtomicU64) -> u64 {
     match template {
@@ -129,9 +129,9 @@ pub fn take_sequence(template: Option<&Template>, counter: &AtomicU64) -> u64 {
     }
 }
 
-/// The part of `sample` the Send section shows: at most [`SAMPLE_SHOWN_BYTES`], cut at a
-/// character boundary, and whether it was cut.
-pub fn shown_sample(sample: &str) -> (&str, bool) {
+/// The part of `sample` a form shows: at most [`SAMPLE_SHOWN_BYTES`], cut at a character
+/// boundary, and whether it was cut.
+pub(crate) fn shown_sample(sample: &str) -> (&str, bool) {
     let shown = cut_at_char_boundary(sample, SAMPLE_SHOWN_BYTES);
     (shown, shown.len() < sample.len())
 }
