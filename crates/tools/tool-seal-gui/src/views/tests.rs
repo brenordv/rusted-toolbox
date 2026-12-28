@@ -10,6 +10,7 @@ use common_gui_rune::test_harness::{
     runtime_with_keys, settle, type_into, use_memory_clipboard,
 };
 use common_gui_rune::tokens::TYPE_MONO;
+use rstest::rstest;
 use rune::{FileDialogKind, Key, KeyEvent, Runtime};
 use seal_crypto::Direction;
 use serde_json::Value;
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 const ARMOR: &str = "-----BEGIN AGE ENCRYPTED FILE-----\nYWdl\n-----END AGE ENCRYPTED FILE-----";
+const MAXIMIZED: (f32, f32) = (1920.0, 1080.0);
 
 fn window_at(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
     runtime_with_keys(state, view, window_key, size)
@@ -61,6 +63,12 @@ fn body_scrolls(rt: &mut Runtime<AppState>) -> bool {
     rt.wheel(x + width / 2.0, y + 4.0, -240.0);
     settle(rt);
     rect(rt, INPUT_KEY)[1] < before
+}
+
+/// The left and the right edge of the element keyed `key`.
+fn edges(rt: &Runtime<AppState>, key: &str) -> [f32; 2] {
+    let [x, _, width, _] = rect(rt, key);
+    [x, x + width]
 }
 
 fn mono_lines(lines: f32) -> f32 {
@@ -448,6 +456,40 @@ fn a_held_tab_chord_switches_nothing() {
     settle(&mut rt);
 
     assert!(has_key(&rt, TEXT_TAB_KEY));
+}
+
+#[rstest]
+#[case::at_the_smallest_window(WINDOW_MIN, SPACE_LG)]
+#[case::at_the_opening_window(WINDOW_SIZE, SPACE_LG)]
+#[case::in_a_maximized_window(MAXIMIZED, (MAXIMIZED.0 - FORM_MAX_WIDTH) / 2.0)]
+fn the_form_of_every_tab_and_its_action_row_share_their_edges(
+    #[case] size: (f32, f32),
+    #[case] margin: f32,
+) {
+    let (mut rt, _) = window(&["Alice"], size);
+    let form = [margin, size.0 - margin];
+
+    let text = (edges(&rt, OUTPUT_KEY), edges(&rt, TEXT_SUBMIT_KEY)[1]);
+    command(&mut rt, Key::Command('2'));
+    let files = (edges(&rt, FILE_LIST_KEY), edges(&rt, FILES_SUBMIT_KEY)[1]);
+    command(&mut rt, Key::Command('3'));
+    let keys = (edges(&rt, BOOK_KEY), edges(&rt, KEYS_ACTIONS_KEY));
+
+    assert_eq!(text, (form, form[1]));
+    assert_eq!(files, (form, form[1]));
+    assert_eq!(keys, (form, [form[0] - SPACE_LG, form[1] + SPACE_LG]));
+}
+
+#[test]
+fn a_status_line_starts_at_the_edge_of_the_form() {
+    let (mut rt, _) = window(&["Alice"], MAXIMIZED);
+
+    press(&mut rt, TEXT_SUBMIT_KEY);
+
+    assert_eq!(
+        edges(&rt, TEXT_STATUS_KEY)[0],
+        (MAXIMIZED.0 - FORM_MAX_WIDTH) / 2.0
+    );
 }
 
 #[test]

@@ -9,6 +9,7 @@ const STATUS_KEY: &str = "actions-status";
 const SWITCH_KEY: &str = "choice";
 const LABELS: [&str; 3] = ["One", "Two", "Three"];
 const NARROW: (f32, f32) = (420.0, 200.0);
+const FORM_WIDTH: f32 = 600.0;
 
 struct Form {
     ds: Ds,
@@ -30,9 +31,8 @@ fn form(status: Option<&str>) -> Form {
     }
 }
 
-fn view(form: &Form, _: &mut Cx<Form>) -> El {
-    let k = form.ds.kit(true);
-    let status = form.status.as_deref().map(|words| {
+fn status(form: &Form, k: &Kit) -> Option<El> {
+    form.status.as_deref().map(|words| {
         if form.growing_status {
             row()
                 .key(STATUS_KEY)
@@ -43,8 +43,11 @@ fn view(form: &Form, _: &mut Cx<Form>) -> El {
         } else {
             status_line(k, STATUS_KEY, Tone::Muted, StatusLines::Wrap, words)
         }
-    });
-    let buttons = ["Play", "Generate"]
+    })
+}
+
+fn buttons(k: &Kit) -> Vec<El> {
+    ["Play", "Generate"]
         .into_iter()
         .map(|label| {
             Button::new(label)
@@ -52,7 +55,16 @@ fn view(form: &Form, _: &mut Cx<Form>) -> El {
                 .build(k)
                 .key(label)
         })
-        .collect();
+        .collect()
+}
+
+fn form_row_view(form: &Form, _: &mut Cx<Form>) -> El {
+    let k = form.ds.kit(true);
+    form_action_row(k, ROW_KEY, FORM_WIDTH, status(form, k), buttons(k))
+}
+
+fn view(form: &Form, _: &mut Cx<Form>) -> El {
+    let k = form.ds.kit(true);
     col()
         .w_full()
         .h_full()
@@ -69,7 +81,7 @@ fn view(form: &Form, _: &mut Cx<Form>) -> El {
             },
         ))
         .child(spacer())
-        .child(action_row(k, ROW_KEY, status, buttons))
+        .child(action_row(k, ROW_KEY, status(form, k), buttons(k)))
 }
 
 fn runtime(form: Form) -> Runtime<Form> {
@@ -146,6 +158,28 @@ fn with_no_status_nothing_is_mounted_and_the_row_keeps_its_height() {
     assert!(has_key(&with, STATUS_KEY));
     assert_eq!(rect(&without, ROW_KEY)[3], rect(&with, ROW_KEY)[3]);
     assert!(rect(&without, ROW_KEY)[3] >= CONTROL_HEIGHT + 2.0 * SPACE_MD);
+}
+
+#[rstest::rstest]
+#[case::a_window_wider_than_the_form(1000.0, 200.0)]
+#[case::a_window_narrower_than_the_form(420.0, SPACE_LG)]
+fn the_status_and_the_buttons_of_a_form_action_row_reach_the_edges_of_the_form(
+    #[case] window_width: f32,
+    #[case] margin: f32,
+) {
+    let rt = runtime_at(form(Some("Ready")), form_row_view, (window_width, 200.0));
+
+    let [status_x, _, _, _] = rect(&rt, STATUS_KEY);
+    let [generate_x, _, generate_w, _] = rect(&rt, "Generate");
+    let line = rt
+        .elements()
+        .into_iter()
+        .map(|element| element.rect)
+        .find(|[_, _, _, height]| *height == HAIRLINE);
+
+    assert_eq!(status_x, margin);
+    assert_eq!(generate_x + generate_w, window_width - margin);
+    assert_eq!(line, Some([0.0, 0.0, window_width, HAIRLINE]));
 }
 
 #[test]

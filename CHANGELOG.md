@@ -64,6 +64,8 @@
   cannot create their window. They exited with code 0 and logged nothing.
 - `eh-gui` exits with code 1 when Rune cannot create its window. It exited with code 0.
 - `seal-gui` finishes a running job after you close its window. The close used to stop the job.
+- The form of `seal-gui` fills the window at its opening size. It used to leave a wide margin on each
+  side.
 - `seal-gui` takes files that you drop on its list on Linux with Wayland.
 - In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old

@@ -13,8 +13,8 @@ use crate::state::files::{FileRow, FilesInput, OutputChoice, RowStatus};
 use crate::state::recipients::Picker;
 use crate::state::{AppState, Blocked, DialogPurpose, Input, Tab};
 use common_gui_rune::parts::{
-    BadgeTone, KeepsFocus, ListHeight, ListRows, action_row, badge, choice_switch, detail_row,
-    field_label, issue, list_box, reveal, section_header, warning,
+    BadgeTone, KeepsFocus, ListHeight, ListRows, badge, choice_switch, detail_row, field_label,
+    form_action_row, issue, list_box, reveal, section_header, warning,
 };
 use common_gui_rune::text::breakable;
 use common_gui_rune::tokens::{
@@ -442,9 +442,10 @@ fn actions(s: &AppState, k: &Kit) -> El {
         .key(FILES_SUBMIT_KEY)
         .keep_focus_while(s.running_on(Tab::Files))
         .default_button();
-    action_row(
+    form_action_row(
         k,
         FILES_ACTIONS_KEY,
+        FORM_MAX_WIDTH,
         tab_status(s, k, Tab::Files, FILES_STATUS_KEY),
         vec![submit],
     )

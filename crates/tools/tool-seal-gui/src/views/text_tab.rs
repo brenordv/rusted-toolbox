@@ -12,7 +12,7 @@ use crate::state::text::TextInput;
 use crate::state::{AppState, Blocked, Input, Tab};
 use common_gui_rune::keys::type_newline;
 use common_gui_rune::parts::{
-    EditorHeight, EditorSpec, KeepsFocus, action_row, choice_switch, field_label, reveal,
+    EditorHeight, EditorSpec, KeepsFocus, choice_switch, field_label, form_action_row, reveal,
     text_editor,
 };
 use common_gui_rune::tokens::{CONTROL_HEIGHT, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TYPE_MONO};
@@ -225,9 +225,10 @@ fn actions(s: &AppState, k: &Kit) -> El {
         .key(TEXT_SUBMIT_KEY)
         .keep_focus_while(s.running_on(Tab::Text))
         .default_button();
-    action_row(
+    form_action_row(
         k,
         TEXT_ACTIONS_KEY,
+        FORM_MAX_WIDTH,
         tab_status(s, k, Tab::Text, TEXT_STATUS_KEY),
         vec![submit],
     )

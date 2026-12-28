@@ -33,6 +33,7 @@ Modules:
     any type role, and `lines_editor` is one for short lines. `reveal` is the transition that shows
     a field.
   - Buttons: `action_row` is the fixed row under an area, with a hairline, a status, and buttons.
+    `form_action_row` is the same row, aligned to a centred form column.
     `choice_switch` is a segmented choice that can be disabled. `KeepsFocus` keeps the focus on a
     button that its own press makes unavailable.
   - Lists: `list_box` is a list in a form, with its empty text. `ListRows` gives it built or virtual
