@@ -1,9 +1,10 @@
 //! The encryption engine behind the `seal` CLI and GUI. Wraps the `age`
-//! crate (X25519 key agreement, ChaCha20-Poly1305 in 64 KiB authenticated
-//! chunks, the published age format) behind a small API: identity generation
-//! and files, recipient parsing, and streaming encrypt/decrypt. Key-based
-//! only; passphrase-encrypted age files are detected and refused. No CLI
-//! parsing, no UI, no printing.
+//! crate (hybrid post-quantum keys from ML-KEM-768 and X25519,
+//! ChaCha20-Poly1305 in 64 KiB authenticated chunks, the published age
+//! format) behind a small API: identity generation and files, recipient
+//! parsing, and streaming encrypt/decrypt. Key-based only;
+//! passphrase-encrypted age files are detected and refused. No CLI parsing,
+//! no UI, no printing.
 //!
 //! # Security posture
 //!

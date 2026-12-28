@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- The errors for a key that does not parse name the kind of key to use, and say that the older X25519
+  kind is refused. The error for a recipient also shows the expected `age1pq1...` form.
+- The readme and the comments describe the post-quantum keys. They still described X25519 keys.
+
 ## 2.0.0
 - Built on `age` 0.13.0, with age's hybrid post-quantum keys (`age::pq`, ML-KEM-768 plus
   X25519) in place of plain X25519. `keys::generate_identity` makes an `AGE-SECRET-KEY-PQ-1...`

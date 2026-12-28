@@ -12,7 +12,8 @@ license.workspace = true
 # under [dev-dependencies] with the feature on; release builds leave it out.
 test-harness = ["dep:serde_json", "rune/json"]
 # Dev-only `window::run_demo`, for a tool's demo binary. Release builds leave it out.
-demo = ["rune/devtools"]
+# `keys-overlay` draws the typed keys and the taps that a recording shows.
+demo = ["rune/devtools", "rune/keys-overlay"]
 
 [[test]]
 name = "watched_exit"

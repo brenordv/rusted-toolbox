@@ -56,7 +56,8 @@
 - `test_harness`: `a11y_json` reads the accessibility tree, and fails when Rune gives none.
   `wheel_past_the_end` turns the wheel past the end of a viewport. `past_the_window` leaves out the
   digit strips of a rolling number.
-- The `test-harness` feature turns on `rune/json`, and the `demo` feature turns on `rune/devtools`.
+- The `test-harness` feature turns on `rune/json`. The `demo` feature turns on `rune/devtools` and
+  `rune/keys-overlay`, which shows the keys and the taps in a recording.
 - New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,

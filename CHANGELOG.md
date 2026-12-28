@@ -67,18 +67,28 @@
 - The form of `seal-gui` fills the window at its opening size. It used to leave a wide margin on each
   side.
 - `seal-gui` takes files that you drop on its list on Linux with Wayland.
+- The Files tab of `seal-gui` shows the title "Output" once. It used to show it twice.
+- The readmes of `seal`, `seal-gui`, and `seal-crypto` describe the post-quantum keys of `seal` 2.0.0,
+  and so does the help of `seal`. They still described the X25519 keys of the earlier versions.
+- `seal` and `seal-gui` say why they refuse an older X25519 key. The error used to call it invalid and
+  asked for an `age1...` value, which an older key already is.
 - In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
   file open for a moment. The tool tries for half a second to replace the file. This applies to
   each tool that saves through `common-file-utils`.
 - `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
   of `eh send` and of `mqtt publish` shows the new line.
+- The demos of `mqtt`, `seal`, `mqtt-gui`, and `seal-gui` show the current versions of these tools.
+  The `demo` feature of `common-gui-rune` also turns on `rune/keys-overlay`, because
+  `.demos/record.sh gui` needs it.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full
   `cargo update` moves the locked transitive crates too. `serde_json` stays at 1.0.154 with an
   exact pin, because `hurl` 8.1.0 does not compile against a newer release.
   `deny.toml` ignores the three `serde_json` advisories until the pin lifts.
+- `deny.toml` no longer ignores RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620
+  (`curve25519-dalek`). `Cargo.lock` holds only fixed versions of both crates.
 - Toolchain pin moved from Rust 1.99 to 1.100.1. `azure_messaging_eventhubs` moves from 0.16.0
   to 0.17.1, which needs Rust 1.100.
 

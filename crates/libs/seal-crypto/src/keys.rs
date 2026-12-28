@@ -19,13 +19,14 @@ use crate::errors::{
     invalid_recipient_in_file, invalid_recipient_literal, recipient_file_unreadable,
 };
 
-/// Generates a fresh X25519 identity. Thin passthrough over the age crate so
-/// consumers never import `age` directly.
+/// Generates a fresh hybrid post-quantum identity (ML-KEM-768 plus X25519).
+/// Thin passthrough over the age crate so consumers never import `age`
+/// directly.
 pub fn generate_identity() -> Identity {
     Identity::generate()
 }
 
-/// The identity's public key in its `age1...` string form.
+/// The identity's public key in its `age1pq1...` string form.
 pub fn public_key_of(identity: &Identity) -> String {
     identity.to_public().to_string()
 }
@@ -142,7 +143,7 @@ pub fn load_identities(paths: &[PathBuf]) -> anyhow::Result<Vec<Identity>> {
     Ok(identities)
 }
 
-/// Parses recipients from `age1...` literals and/or files with one recipient
+/// Parses recipients from `age1pq1...` literals and/or files with one recipient
 /// per line (blank lines and `#` comments ignored), literals first. A
 /// literal that fails to parse is reported by argument position, a file line
 /// by path and 1-based line number. An empty combined result is an error
@@ -357,6 +358,26 @@ mod tests {
     }
 
     #[test]
+    fn an_x25519_identity_is_refused_by_its_kind_without_its_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("id.txt");
+        fs::write(&path, "AGE-SECRET-KEY-1OLDERKIND\n").unwrap();
+
+        let err = load_identities_err(std::slice::from_ref(&path));
+        let chain = rendered(&err);
+
+        assert!(
+            chain.contains("line 1: not a post-quantum age identity"),
+            "{chain}"
+        );
+        assert!(
+            chain.contains("older X25519 identities are refused"),
+            "{chain}"
+        );
+        assert!(!chain.contains("OLDERKIND"), "chain must not echo the line");
+    }
+
+    #[test]
     fn unreadable_identity_file_reports_the_path() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("absent.txt");
@@ -396,6 +417,27 @@ mod tests {
             "chain: {}",
             rendered(&err)
         );
+    }
+
+    #[test]
+    fn an_x25519_recipient_is_refused_with_the_kind_of_key_to_use_instead() {
+        // The public key of age's own X25519 tests.
+        let key = "age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recipients.txt");
+        fs::write(&file, format!("{key}\n")).unwrap();
+
+        let from_argument = parse_recipients(&[key.to_owned()], &[]).unwrap_err();
+        let from_file = parse_recipients(&[], &[file]).unwrap_err();
+
+        for chain in [rendered(&from_argument), rendered(&from_file)] {
+            assert!(
+                chain.contains("not a post-quantum age public key"),
+                "{chain}"
+            );
+            assert!(chain.contains("expected an age1pq1... value"), "{chain}");
+            assert!(chain.contains("older age1... keys are refused"), "{chain}");
+        }
     }
 
     #[test]

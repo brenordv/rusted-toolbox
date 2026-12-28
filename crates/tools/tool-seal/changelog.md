@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- An X25519 key from seal 1.1.0 or earlier gets an error that says why it is refused. The error for a
+  recipient also shows the expected `age1pq1...` form.
+- The help of `encrypt` and `watch` shows `age1pq1...` keys, and so does the error for a missing
+  recipient.
+
 ## 2.0.0
 - Built on `seal-crypto` 2.0.0: `keygen` writes a post-quantum identity
   (`AGE-SECRET-KEY-PQ-1...`, public key `age1pq1...`), and `encrypt`, `decrypt`, and `watch`

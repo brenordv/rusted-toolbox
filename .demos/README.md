@@ -59,8 +59,8 @@ The rules:
   `lookup`), so build those too: `record.sh` checks only the tape's own tool, and a missing
   `cat` or `head` falls through to coreutils without failing. The other commands are `ls -go`
   in touch's tape, since touch prints nothing and no tool of ours shows file times (`-go`
-  leaves out the owner and group names), and tmux in whisper's, which runs the two sides of a
-  chat in two panes.
+  leaves out the owner and group names), a bare `echo` in seal's, which ends the line after
+  `head -c`, and tmux in whisper's, which runs the two sides of a chat in two panes.
 - Hidden setup (between `Hide` and `Show`) uses shell built-ins such as `export`, `cd`, and
   `printf`, plus `sleep`, `clear`, `mkdir`, `chmod`, `timeout`, `tmux`, and our own tools,
   never `cat`, `head`, `tail`, or `touch`: the prologue puts our binaries first on PATH, so
@@ -247,8 +247,8 @@ bash .demos/record.sh gui tool-speak tool-alert
 ```
 
 `record.sh gui` builds each demo binary itself (`cargo build -p <package> --features demo
---bin <package>-demo --locked`, a debug build, which always has Rune's recording flags), then
-runs it once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
+--bin <package>-demo --locked`, a debug build, whose `demo` feature turns on Rune's recording
+flags), then runs it once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
 `WINDIR`, the scenario variable when the script names one, and `HOME`, `USERPROFILE`, `TMP`,
 `TEMP`, and `TMPDIR` all pointing at an empty home in the run folder. The demo's data folder
 lands there, which matters because eh-gui shows that folder's full path on screen, and no demo

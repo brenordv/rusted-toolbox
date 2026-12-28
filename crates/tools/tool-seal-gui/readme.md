@@ -22,7 +22,7 @@ Three tabs, switched from the header row or with `mod+1`, `mod+2`, and `mod+3`:
 - **Keys**: generate a key pair (the identity file is written where you choose
   in the save dialog; only the public key comes back, with "Copy" and "Add to
   recipient book"). Picking a file that already exists asks once more, in the
-  window, before replacing it. The recipient book holds named `age1...` keys
+  window, before replacing it. The recipient book holds named `age1pq1...` keys
   the other two tabs offer as checkboxes; "Delete" asks once more ("Confirm
   delete") before an entry goes, and labels must be unique. The About group
   shows where the log file is.
@@ -31,7 +31,13 @@ Each tab has one status line at the bottom: what runs, what another tab runs,
 or what your last action found. It stays until your next input on that tab.
 Everything cryptographic runs through the same `seal-crypto` engine as the
 CLI, on one background thread, so the window stays live during large files.
-Files sealed here open with any age-compatible tool and the other way round.
+
+seal-gui accepts only post-quantum keys. Files sealed here open with any age
+tool that supports these keys, for example `age` 1.3.0 or later. seal-gui also
+opens files that such a tool sealed to your post-quantum key. It refuses the
+X25519 keys (`age1...` and `AGE-SECRET-KEY-1...`) that seal-gui 2.0.1 and
+earlier made. To open a file sealed to such a key, use seal-gui 2.0.1 or the
+`age` CLI.
 
 ## Demo
 

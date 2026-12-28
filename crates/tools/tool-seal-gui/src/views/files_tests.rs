@@ -334,6 +334,21 @@ fn g6_rows_remove_buttons_the_list_and_the_summary_are_named_for_assistive_techn
 }
 
 #[test]
+fn the_output_choice_shows_one_title_and_is_named_for_assistive_technology() {
+    let (rt, _) = files_window(&[], WINDOW_SIZE);
+
+    let titles = rt
+        .elements()
+        .iter()
+        .filter(|element| element.text.as_deref() == Some("Output"))
+        .count();
+    let choice = node(&rt, OUTPUT_CHOICE_KEY);
+
+    assert_eq!(choice["name"], "Output");
+    assert_eq!(titles, 1);
+}
+
+#[test]
 fn g7_a_right_to_left_override_in_a_file_name_shows_as_a_space() {
     let (mut rt, _) = files_window(&[], WINDOW_SIZE);
 

@@ -33,7 +33,7 @@ enum Commands {
     /// Encrypt a file or stdin to one or more recipients
     #[command(after_help = "Examples:\n  \
         seal encrypt -R team.txt report.pdf\n  \
-        seal encrypt -r age1example... -o notes.age notes.txt\n  \
+        seal encrypt -r age1pq1example... -o notes.age notes.txt\n  \
         tar cz docs | seal encrypt -R team.txt -o docs.tar.gz.age")]
     Encrypt(EncryptArgs),
 
@@ -45,7 +45,7 @@ enum Commands {
 
     /// Watch a folder and seal every file that appears or changes in it
     #[command(after_help = "Examples:\n  \
-        seal watch -r age1example... --watch-dir inbox --safe-dir sealed\n  \
+        seal watch -r age1pq1example... --watch-dir inbox --safe-dir sealed\n  \
         seal watch -R team.txt --watch-dir drop --safe-dir vault")]
     Watch(WatchArgs),
 }
@@ -64,8 +64,8 @@ struct KeygenArgs {
 
 #[derive(Args, Debug)]
 struct EncryptArgs {
-    /// Recipient public key (age1...); may be given multiple times
-    #[arg(short = 'r', long = "recipient", value_name = "AGE1...")]
+    /// Recipient public key (age1pq1...); may be given multiple times
+    #[arg(short = 'r', long = "recipient", value_name = "AGE1PQ1...")]
     pub recipients: Vec<String>,
 
     /// File with one recipient per line (# comments and blank lines ignored); may be given multiple times
@@ -91,8 +91,8 @@ struct EncryptArgs {
 
 #[derive(Args, Debug)]
 struct WatchArgs {
-    /// Recipient public key (age1...); may be given multiple times
-    #[arg(short = 'r', long = "recipient", value_name = "AGE1...")]
+    /// Recipient public key (age1pq1...); may be given multiple times
+    #[arg(short = 'r', long = "recipient", value_name = "AGE1PQ1...")]
     pub recipients: Vec<String>,
 
     /// File with one recipient per line (# comments and blank lines ignored); may be given multiple times
