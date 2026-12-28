@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rusted Toolbox</title>
+<meta name="description" content="A Swiss Army knife of command-line tools for Windows, Linux, and macOS, written in Rust and kept up to date.">
+<meta name="theme-color" content="#0f0d0b">
+<link rel="canonical" href="https://brenordv.github.io/rusted-toolbox/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Rusted Toolbox">
+<meta property="og:description" content="A Swiss Army knife of command-line tools for Windows, Linux, and macOS, written in Rust and kept up to date.">
+<meta property="og:url" content="https://brenordv.github.io/rusted-toolbox/">
+<meta property="og:image" content="https://brenordv.github.io/rusted-toolbox/hero/share.jpg">
+<meta property="og:image:alt" content="A rusted green toolbox with its lid open. Orange light comes out of it, and four tools float above it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./" aria-current="page"><img src="favicon.svg" width="26" height="26" alt=""><span>Rusted Toolbox</span></a>
+    <nav aria-label="Main">
+      <a href="tools.html">Tools</a>
+      <a href="solve.html">Solve</a>
+      <a href="https://github.com/brenordv/rusted-toolbox">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="hero">
+    <div class="stage">
+      <div class="hero-copy">
+        <h1>Rusted. On purpose.</h1>
+        <p>A Swiss Army knife of command-line tools, written in Rust. Or an Omni-tool, if you like Mass Effect.</p>
+        <a class="button" href="tools.html">See the tools</a>
+      </div>
+      <picture class="box">
+        <source media="(max-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce)" srcset="hero/t39.webp" width="780" height="1040">
+        <source media="(max-aspect-ratio: 1/1) and (scripting: none)" srcset="hero/t39.webp" width="780" height="1040">
+        <source media="(prefers-reduced-motion: reduce)" srcset="hero/w59.webp">
+        <source media="(scripting: none)" srcset="hero/w59.webp">
+        <source media="(max-aspect-ratio: 1/1)" srcset="hero/t00.webp" width="780" height="1040">
+        <img src="hero/w00.webp" width="1600" height="900" fetchpriority="high" alt="An old green steel toolbox with rust on its edges. The plate on the front says Rusted Toolbox.">
+      </picture>
+      <p class="hero-end">The tools you keep looking for, all in one box.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="wall-title">
+    <div class="wrap wall-head">
+      <h2 id="wall-title">See them at work.</h2>
+      <p class="lede">Real windows and real commands, some with demo data. Pick one to know more about it.</p>
+    </div>
+    <div class="wall-run">
+      <div class="wall-pin">
+        <ul class="wall-grid">
+          <li><a class="plate" href="tools.html#eh-gui" data-auto data-video="media/eh-gui-read.mp4" aria-label="eh-gui: watch the events of Azure Event Hubs in a window"><img src="media/eh-gui-read.webp" width="960" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">eh-gui</span></li>
+          <li><a class="plate" href="tools.html#dep-check" data-auto data-video="media/dep-check.mp4" aria-label="dep-check: find known vulnerabilities in your dependencies"><img src="media/dep-check.webp" width="1000" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">dep-check</span></li>
+          <li><a class="plate" href="tools.html#https" data-auto data-video="media/https-browser.mp4" aria-label="https: serve a folder over HTTP"><img src="media/https-browser.webp" width="960" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">https</span></li>
+          <li><a class="plate" href="tools.html#lookup" data-auto data-video="media/lookup.mp4" aria-label="lookup: find text in files"><img src="media/lookup.webp" width="1000" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">lookup</span></li>
+          <li><a class="plate" href="tools.html#seal-gui" data-auto data-video="media/seal-gui-files-encrypt.mp4" aria-label="seal-gui: encrypt files in a window"><img src="media/seal-gui-files-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a><span class="name" aria-hidden="true">seal-gui</span></li>
+          <li><a class="plate" href="tools.html#whisper" data-auto data-video="media/whisper.mp4" aria-label="whisper: chat with one person, encrypted end to end"><img src="media/whisper.webp" width="1000" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">whisper</span></li>
+          <li><a class="plate" href="tools.html#qrcode" data-auto data-video="media/qrcode.mp4" aria-label="qrcode: make a QR code in the terminal"><img src="media/qrcode.webp" width="1000" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">qrcode</span></li>
+          <li><a class="plate" href="tools.html#mqtt-gui" data-auto data-video="media/mqtt-gui.mp4" aria-label="mqtt-gui: watch MQTT messages in a window"><img src="media/mqtt-gui.webp" width="960" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">mqtt-gui</span></li>
+          <li><a class="plate" href="tools.html#pingx" data-auto data-video="media/pingx.mp4" aria-label="pingx: ping with timestamps and statistics"><img src="media/pingx.webp" width="1000" height="600" loading="lazy" alt=""></a><span class="name" aria-hidden="true">pingx</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="light block after-wall" aria-labelledby="trust-title">
+    <div class="wrap">
+      <h2 id="trust-title">Don't take my word for it.</h2>
+      <p class="lede">I try to keep every tool updated, bug free, and vulnerability free. This is what backs that up, and where you can check it.</p>
+      <ul class="ledger">
+        <li>
+          <h3>Constant updates</h3>
+          <div>
+            <p>Dependencies, fixes, and the Rust version itself keep moving. The changelog says what moved, version by version.</p>
+            <div class="proof"><a class="more" href="https://github.com/brenordv/rusted-toolbox/blob/master/CHANGELOG.md">Read the changelog</a></div>
+          </div>
+        </li>
+        <li>
+          <h3>Immutable releases</h3>
+          <div>
+            <p>Since v3, GitHub locks a release when I publish it. Nobody can replace its files or move its tag, and that includes me. Check the latest one yourself:</p>
+            <pre class="cmd" data-copy><code>gh release verify --repo brenordv/rusted-toolbox</code></pre>
+          </div>
+        </li>
+        <li>
+          <h3>Signed commits</h3>
+          <div>
+            <p>Almost every commit since v13 is signed, and GitHub marks those as Verified.</p>
+            <div class="proof"><a class="more" href="https://github.com/brenordv/rusted-toolbox/commits/master/">See the commits</a></div>
+          </div>
+        </li>
+        <li>
+          <h3>A weekly audit</h3>
+          <div>
+            <p>Every week, and every time a dependency changes, an audit checks the crates.io dependencies against the RustSec advisories. It also allows only the licenses and the sources on a list. The exceptions are public, each with its reason.</p>
+            <div class="proof"><a class="more" href="https://github.com/brenordv/rusted-toolbox/actions/workflows/deps-audit.yml">See the audits</a><a class="more" href="https://github.com/brenordv/rusted-toolbox/blob/master/deny.toml">See the exceptions</a></div>
+          </div>
+        </li>
+        <li>
+          <h3>Tests on three systems</h3>
+          <div>
+            <p>The tests have to pass on Windows, Linux, and macOS before a release goes out.</p>
+            <div class="proof"><a class="more" href="https://github.com/brenordv/rusted-toolbox/blob/master/.github/workflows/release.yml">See the release workflow</a></div>
+          </div>
+        </li>
+        <li>
+          <h3>No data collection</h3>
+          <div>
+            <p>No analytics, no telemetry, and no update check. One page lists where each tool connects and where it keeps its files.</p>
+            <div class="proof"><a class="more" href="https://github.com/brenordv/rusted-toolbox/blob/master/privacy-and-observability.md">Read about your privacy</a></div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="pain-title">
+    <div class="wrap">
+      <h2 id="pain-title">Tell me what is your pain.</h2>
+      <p class="lede">I'll show you how to solve it.</p>
+      <ul class="pains">
+        <li><a href="solve.html#logs">Manage logs, CSVs, and other big files<img src="media/get-lines.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#secrets">Share a secret with the right person<img src="media/seal-gui-text-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#sharing">Move files without a cable<img src="media/qrcode.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#apis">Test an API with data that looks real<img src="media/mock.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#streams">See what flows through Event Hubs and MQTT<img src="media/mqtt-gui.webp" width="960" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#network">Prove that the network is the problem<img src="media/pingx.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#repo">Keep bad packages and hidden characters out of a repo<img src="media/dep-check-gui.webp" width="760" height="720" loading="lazy" alt=""></a></li>
+        <li><a href="solve.html#agents">Give your AI agent a voice and a bell<img src="media/speak-gui.webp" width="720" height="560" loading="lazy" alt=""></a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="light block" aria-labelledby="pipe-title">
+    <div class="wrap">
+      <h2 id="pipe-title">Good with pipelines. Good with agents.</h2>
+      <div class="split">
+        <div>
+          <h3>Exit code 1 stops the build</h3>
+          <p>When a check fails, the tool says so with its exit code, and the pipeline stops there. Data goes to stdout and messages go to stderr, so you can chain them too.</p>
+          <pre class="cmd" data-copy><code># 1 when a file has an invisible character
+remove-zw --check --recursive src
+
+# 1 when a package has a known vulnerability
+dep-check --all</code></pre>
+          <div class="proof"><a class="more" href="tools.html">See which tools fit in a pipeline</a></div>
+        </div>
+        <div>
+          <h3>"Ping me when you're done"</h3>
+          <p>An agent that can run a command can use most of these tools. Two of them come with an agent skill: speak says the message aloud, and alert waits on top of your windows until you close it.</p>
+          <a class="plate" href="tools.html#alert" data-auto data-video="media/alert.mp4" aria-label="alert: show a message above your other windows"><img src="media/alert.webp" width="440" height="220" loading="lazy" alt=""></a>
+          <div class="proof"><a class="more" href="solve.html#agents">See what an agent can do with them</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="get-title">
+    <div class="wrap">
+      <div class="get">
+        <h2 id="get-title">Take the whole box.</h2>
+        <p class="lede">For Windows, Linux, and macOS on Apple silicon. Get the file with "all" in its name, or the file of the one tool that you need.</p>
+        <p class="note">On Linux and macOS, the "all" file leaves out cat, head, tail, and touch, because your system has them.</p>
+        <a class="button" href="https://github.com/brenordv/rusted-toolbox/releases/latest">Download the latest release</a>
+      </div>
+      <div class="builds">
+        <div>
+          <h3>Or build it yourself</h3>
+          <p class="lede">The script installs Rust when you do not have it, builds the tools, and makes them available in your terminal. Run it again to update them.</p>
+        </div>
+        <dl>
+          <div>
+            <dt>Windows, in PowerShell</dt>
+            <dd>
+              <pre class="cmd" data-copy><code>irm https://raw.githubusercontent.com/brenordv/rusted-toolbox/refs/heads/master/convenience-build-windows.ps1 | iex</code></pre>
+              <p class="note">It needs git and the Microsoft C++ build tools. When one is missing, it tells you how to get it.</p>
+            </dd>
+          </div>
+          <div>
+            <dt>Ubuntu</dt>
+            <dd><pre class="cmd" data-copy><code>curl -sSL https://raw.githubusercontent.com/brenordv/rusted-toolbox/refs/heads/master/convenience-build-ubuntu.sh | bash</code></pre></dd>
+          </div>
+          <div>
+            <dt>macOS</dt>
+            <dd><pre class="cmd" data-copy><code>curl -sSL https://raw.githubusercontent.com/brenordv/rusted-toolbox/refs/heads/master/convenience-build-macos.sh | bash</code></pre></dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/brenordv/rusted-toolbox">GitHub</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/privacy-and-observability.md">Privacy</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/CONTRIBUTING.md">Contributing</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/LICENSE.md">License</a></li>
+    </ul>
+    <p>This site sets no cookies and loads nothing from other hosts. GitHub hosts it, and logs the IP addresses of visitors for security.</p>
+  </div>
+</footer>
+</body>
+</html>
