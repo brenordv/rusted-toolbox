@@ -582,8 +582,8 @@ fn scrolled_to_the_first_row(h: &mut Harness) -> Vec<Duration> {
 /// The burst as the window gets it at 60 frames a second: each frame's messages, a flush of the
 /// list every 15 frames, and a tick every 60. Then the full list, scrolled end to end. A step is
 /// timed with the frame that follows it, in a window of the default size and in the smallest one
-/// with the inspector open. Run in a release build: `cargo test -p mqtt-gui --release --lib
-/// --features demo,test-harness -- --ignored --nocapture burst`.
+/// with the inspector open. Run in a release build, one test at a time: `cargo test -p mqtt-gui
+/// --release --lib --features demo,test-harness -- --ignored --nocapture --test-threads 1 burst`.
 #[rstest]
 #[case::list_only(WORKSPACE_SIZE, false)]
 #[case::with_the_inspector(WORKSPACE_MIN, true)]

@@ -10,6 +10,7 @@ use common_utils::string_utils::SecretString;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 const SECRETS: TableDefinition<&str, &str> = TableDefinition::new("secrets");
 
@@ -136,9 +137,34 @@ impl SecretsStore {
     }
 }
 
+/// Every opening through [`open_secrets`] holds this gate, so two of them in one process never
+/// collide on the file's lock. The guarded value is `()`, so a panic inside one opening does not
+/// lock the next ones out.
+static SECRETS_GATE: Mutex<()> = Mutex::new(());
+
+/// Opens `tool`'s secrets file of `paths` and hands it to `use_store`, holding the gate until the
+/// file is closed again. Blocking: call it from a blocking task, and never from inside
+/// `use_store`.
+///
+/// # Errors
+/// Fails when the secrets file cannot be opened, or with `use_store`'s error.
+pub fn open_secrets<T>(
+    paths: &DataPaths,
+    tool: &ToolNames,
+    use_store: impl FnOnce(&SecretsStore) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let gate = SECRETS_GATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let store = SecretsStore::open(paths, tool)?;
+    let result = use_store(&store);
+    drop(store);
+    drop(gate);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const TOOL: ToolNames = ToolNames {
         cli: "tool",
@@ -249,6 +275,50 @@ mod tests {
             error.to_string().contains("secrets file") && error.to_string().contains("in use"),
             "{error:#}"
         );
+    }
+
+    #[test]
+    fn overlapping_gated_opens_both_succeed() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = DataPaths::new(root.path().join("data"));
+        let other = paths.clone();
+
+        let results = std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                open_secrets(&paths, &TOOL, |_| {
+                    std::thread::sleep(Duration::from_millis(100));
+                    Ok(())
+                })
+            });
+            let second = scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(20));
+                open_secrets(&other, &TOOL, |_| Ok(()))
+            });
+            (first.join().unwrap(), second.join().unwrap())
+        });
+
+        assert!(results.0.is_ok() && results.1.is_ok(), "{results:?}");
+    }
+
+    #[test]
+    fn a_panic_inside_a_gated_open_does_not_lock_the_next_one_out() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = DataPaths::new(root.path().join("data"));
+        let panicked = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    open_secrets(&paths, &TOOL, |_| -> anyhow::Result<()> {
+                        panic!("inside")
+                    })
+                })
+                .join()
+                .is_err()
+        });
+
+        let next = open_secrets(&paths, &TOOL, |_| Ok(()));
+
+        assert!(panicked);
+        assert!(next.is_ok(), "{next:?}");
     }
 
     #[cfg(unix)]

@@ -297,7 +297,7 @@ pub struct AppState {
     /// What happened to the connection since the last Connect.
     pub session_log: SessionLog<LogKind>,
     /// The broker's answer the session log's subscription lines tell, since the last Connect.
-    logged_answer: Option<session::FilterAnswer>,
+    logged_answer: Option<session::LoggedAnswer>,
     next_attempt: u64,
     /// The latest time an input brought, for what `apply` must date itself.
     clock: DateTime<Utc>,

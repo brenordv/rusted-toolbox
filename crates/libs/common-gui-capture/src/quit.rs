@@ -108,8 +108,12 @@ impl<J: QuitJob> QuitWatch<J> {
     }
 
     /// Whether the app must quit now without waiting for `running`; accepted only while the
-    /// window is reopened for jobs that ran past the bound.
+    /// window is reopened for jobs that ran past the bound, and only once.
     pub fn force_quit(&mut self, running: &[J]) -> bool {
+        if self.quit_requested {
+            debug!("Force quit ignored: the app is already quitting");
+            return false;
+        }
         if self.waited.is_none() {
             debug!("Force quit ignored: nothing is still finishing");
             return false;

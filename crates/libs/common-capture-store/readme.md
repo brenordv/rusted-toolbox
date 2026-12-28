@@ -14,7 +14,7 @@ of profiles. The archive is a
 | `archive` | `Archive`, `ArchiveSpec`, `ArchiveTxn`, `Applied`, `ArchiveView`, and `MetaRead` |
 | `search` | `SearchQuery`, `SearchCursor`, `SearchPage`, and `RecordPredicate` |
 | `export` | the export types, `ExportLayout`, `write_record_file`, and `DiskWriter` |
-| `secret_store` | `SecretsStore` |
+| `secret_store` | `SecretsStore` and `open_secrets` |
 | `config_file` | `ToolConfigFile`, `read_config`, `prepare_save`, `StoredSecret`, and the storage settings |
 | `workspace` | `WorkspaceSpec`, `Workspace`, the profile types, and `ConfigHome` |
 | `test_support` | archives that fail on demand, `raw` table access, and `secret_names` (feature `test-support`) |
@@ -62,6 +62,8 @@ name to a value. `SecretsStore::open` takes the `ToolNames`, so each tool has it
 - The file is not encrypted. It keeps secret values out of `config.json` and out of git.
 - On Unix only the owner can read the file.
 - The file is locked while it is open. Open it for one read or one write, then drop it.
+- In a program with more than one thread, use `open_secrets`. It gives the store to a function, and
+  a second call waits until the first one closes the file. It blocks the thread.
 - `remove` deletes a value, but it does not scrub the freed bytes from the file.
 - `retain` deletes each value whose name is not in the given set. It changes only the file of
   this tool.

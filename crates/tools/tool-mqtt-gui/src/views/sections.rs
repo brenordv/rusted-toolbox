@@ -39,7 +39,7 @@ pub fn content(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut
         .min_h(0.0)
         .children(reason_row(s, k))
         .child(area);
-    areas::entered(area, s.section)
+    areas::entered(area)
 }
 
 /// Why the toolbar's Connect is disabled, in a row over the section while a publish runs. The
@@ -88,6 +88,18 @@ fn still_finishing(k: &Kit, waited: &[Job]) -> El {
                 .key("force-quit"),
         ),
     )
+}
+
+/// Whether the Read area is the live list, with its quick search.
+pub(super) fn live_list_shows(s: &AppState) -> bool {
+    let connected = match &s.connection {
+        ConnectionState::Connected { .. } => true,
+        ConnectionState::Disconnected
+        | ConnectionState::Connecting { .. }
+        | ConnectionState::Stopping { .. }
+        | ConnectionState::Failed(_) => false,
+    };
+    connected && s.waited().is_none()
 }
 
 fn read_area(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
@@ -144,7 +156,7 @@ fn retrying(k: &Kit, error: &str) -> El {
     let preview = error_preview(error);
     let body = format!(
         "{} Still trying; Disconnect to stop.",
-        sentence(&preview.shown)
+        ended_sentence(&preview.shown)
     );
     parts::empty_state_with_note(
         k,
@@ -173,7 +185,7 @@ fn failed(k: &Kit, failure: &Failure, publishing: bool) -> El {
             format!(
                 "{} Received messages are safe in the archive; mqtt export or the Export section \
                  can write what is missing.",
-                sentence(&preview.shown)
+                ended_sentence(&preview.shown)
             ),
         ),
     };
@@ -204,7 +216,7 @@ pub(super) fn topic_filters(count: usize) -> String {
 }
 
 /// `text` ending as a sentence, so another one can follow it.
-pub fn sentence(text: &str) -> String {
+pub(super) fn ended_sentence(text: &str) -> String {
     if text.ends_with(['.', '!', '?', '…']) {
         text.to_owned()
     } else {

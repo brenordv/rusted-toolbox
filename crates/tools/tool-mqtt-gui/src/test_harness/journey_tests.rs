@@ -4,8 +4,8 @@ use super::builders::{
     stats_of, stopped, test_workspace,
 };
 use super::scenes::{
-    connected, connecting, failed, failed_long, failed_with, first_sheet, long_error, pick,
-    retrying, retrying_long, session, session_stopped, sheet_over, still_finishing,
+    PICKER, connected, connecting, failed, failed_long, failed_with, first_sheet, long_error, pick,
+    picker_options, retrying, retrying_long, session, session_stopped, sheet_over, still_finishing,
 };
 use super::services::ServiceCall;
 use super::{Harness, lists, shared};
@@ -207,6 +207,9 @@ fn a_new_profile_joins_the_picker_and_every_pick_brings_its_own_settings() {
         ]),
     });
     let second = switched_to(h.take_calls());
+    h.press(PICKER);
+    let listed = picker_options(&h);
+    h.press(PICKER);
 
     let request = pick(&mut h, HOME_BROKER);
     h.deliver(loaded(request, home_config()));
@@ -218,6 +221,7 @@ fn a_new_profile_joins_the_picker_and_every_pick_brings_its_own_settings() {
     h.deliver(loaded(request, MqttConfig::defaults()));
 
     let folder = |name: &str| Some(profile(name).dir().join(".mqtt-data"));
+    assert_eq!(listed, ["No profile", HOME_BROKER, "second"]);
     assert_eq!(second, folder("second"));
     assert_eq!(home, (HOME_HOST.to_owned(), folder(HOME_BROKER)));
     assert_eq!(h.state().form.host.text, "localhost");

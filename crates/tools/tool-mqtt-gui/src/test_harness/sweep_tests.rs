@@ -324,10 +324,6 @@ fn takes_a_press(spec: &str, rt: &Runtime<AppState>) -> bool {
         })
 }
 
-fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
-    x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
-}
-
 fn accessibility_problems(row: &Row, h: &Harness) -> Vec<String> {
     let tree = h.a11y();
     let mut problems = Vec::new();
@@ -361,14 +357,13 @@ fn accessibility_problems(row: &Row, h: &Harness) -> Vec<String> {
 }
 
 fn layout_problems(row: &Row, h: &mut Harness, size: (f32, f32)) -> Vec<String> {
-    let window = [0.0, 0.0, size.0, size.1];
     let mut problems = Vec::new();
     let shown = row.reachable.iter().map(|spec| (spec, true));
     for (spec, pressable) in shown.chain(row.disabled.iter().map(|spec| (spec, false))) {
         h.rt.accessibility_action(last_key(spec), Action::ScrollIntoView, None);
         shared::settle(&mut h.rt);
         match element(&h.rt, spec) {
-            Some(target) if !inside(target.rect, window) => {
+            Some(target) if !shared::inside_window(target.rect, size) => {
                 problems.push(format!(
                     "{spec} is not inside the window: {:?}",
                     target.rect
@@ -402,7 +397,8 @@ fn layout_problems(row: &Row, h: &mut Harness, size: (f32, f32)) -> Vec<String> 
     for (key, least_width, least_height) in LEAST {
         if let Some(part) = element(&h.rt, key) {
             let [_, _, w, h] = part.rect;
-            if !inside(part.rect, window) || w < least_width - 0.5 || h < least_height - 0.5 {
+            let whole = shared::inside_window(part.rect, size);
+            if !whole || w < least_width - 0.5 || h < least_height - 0.5 {
                 problems.push(format!("{key} is at {:?}", part.rect));
             }
         }
@@ -413,11 +409,12 @@ fn layout_problems(row: &Row, h: &mut Harness, size: (f32, f32)) -> Vec<String> 
 
 /// The parts that stay whole inside the window in each state that shows them, with the least
 /// width and height of each.
-const LEAST: [(&str, f32, f32); 4] = [
+const LEAST: [(&str, f32, f32); 5] = [
     ("read-list", CONTENT_MIN, LIST_ROW_HEIGHT),
     ("archive-list", CONTENT_MIN, LIST_ROW_HEIGHT),
     ("publish-action-row", CONTENT_MIN, CONTROL_HEIGHT),
-    ("inspector-scroll", INSPECTOR_MIN, LIST_ROW_HEIGHT),
+    ("read-inspector-scroll", INSPECTOR_MIN, LIST_ROW_HEIGHT),
+    ("export-inspector-scroll", INSPECTOR_MIN, LIST_ROW_HEIGHT),
 ];
 
 /// The sheet's footer from left to right.
@@ -448,7 +445,7 @@ fn footer_problems(rt: &Runtime<AppState>) -> Vec<String> {
         problems.push("the save status does not show".to_owned());
     }
     for (key, rect) in &shown {
-        if !inside(*rect, panel.rect) {
+        if !shared::inside(*rect, panel.rect) {
             problems.push(format!("{key} is not inside the sheet"));
         }
     }
@@ -507,19 +504,16 @@ fn every_state_keeps_its_actions_on_screen_and_uncovered(
 }
 
 #[test]
-fn the_window_itself_does_not_scroll_at_its_smallest() {
+fn nothing_passes_the_edges_of_the_smallest_window() {
+    let mut problems = Vec::new();
     for row in rows() {
         let h = (row.build)(WORKSPACE_MIN);
-
-        let shell = shared::rect(&h.rt, "shell");
-
-        assert_eq!(
-            [shell[2], shell[3]],
-            [WORKSPACE_MIN.0, WORKSPACE_MIN.1],
-            "{}",
-            row.name
-        );
+        for part in shared::past_the_window(&h.rt, WORKSPACE_MIN) {
+            problems.push(format!("{}: {part}", row.name));
+        }
     }
+
+    assert!(problems.is_empty(), "{problems:#?}");
 }
 
 #[test]

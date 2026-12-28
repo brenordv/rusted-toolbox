@@ -51,10 +51,12 @@ fn a_bad_count_is_its_issue(#[case] count: &str) {
     let issues = composer.issues();
 
     assert_eq!(
-        issues.count.as_deref(),
-        Some("Enter a number from 1 to 1,000,000")
+        issues,
+        BodyIssues {
+            count: Some("Enter a number from 1 to 1,000,000".to_owned()),
+            ..BodyIssues::default()
+        }
     );
-    assert_eq!(issues.len(), 1);
 }
 
 #[rstest]
@@ -69,10 +71,12 @@ fn a_bad_interval_is_its_issue_while_paced(#[case] interval: &str) {
     let issues = composer.issues();
 
     assert_eq!(
-        issues.interval.as_deref(),
-        Some("Enter an interval from 1 to 3,600,000 ms (one hour)")
+        issues,
+        BodyIssues {
+            interval: Some("Enter an interval from 1 to 3,600,000 ms (one hour)".to_owned()),
+            ..BodyIssues::default()
+        }
     );
-    assert_eq!(issues.len(), 1);
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn a_body_over_the_cap_is_its_issue() {
     let issues = composer.issues();
 
     assert!(issues.body.is_some());
-    assert_eq!(issues.first(), Some(BodyField::Body));
+    assert_eq!((issues.count, issues.interval), (None, None));
 }
 
 #[test]
@@ -135,8 +139,13 @@ fn a_template_body_over_the_cap_has_the_forms_own_cap_issue_and_no_compile_issue
 
     let issues = composer.issues();
 
-    assert_eq!(issues.body.as_deref(), Some(expected));
-    assert_eq!(issues.len(), 1);
+    assert_eq!(
+        issues,
+        BodyIssues {
+            body: Some(expected.to_owned()),
+            ..BodyIssues::default()
+        }
+    );
 }
 
 #[rstest]
@@ -255,7 +264,7 @@ fn validate_takes_the_intervals_the_pacing_rule_takes(#[case] ms: u64, #[case] t
 }
 
 #[test]
-fn every_wrong_part_is_reported_and_focus_goes_to_the_first() {
+fn every_wrong_part_is_reported() {
     let mut composer = paced("abc");
     composer.count.replace_text("0");
     composer.body.replace_text("{{nope}}");
@@ -263,8 +272,7 @@ fn every_wrong_part_is_reported_and_focus_goes_to_the_first() {
 
     let issues = composer.validate().unwrap_err();
 
-    assert_eq!(issues.len(), 3);
-    assert_eq!(issues.first(), Some(BodyField::Count));
+    assert!(issues.count.is_some() && issues.interval.is_some() && issues.body.is_some());
 }
 
 #[rstest]

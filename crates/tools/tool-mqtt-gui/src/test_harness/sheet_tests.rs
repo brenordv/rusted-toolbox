@@ -1,5 +1,7 @@
 use super::builders::{listing, state, with_profiles};
-use super::scenes::{first_sheet, home_sheet, issues_sheet, plain_password_sheet, sheet_over};
+use super::scenes::{
+    first_sheet, home_publish_sheet, home_sheet, issues_sheet, plain_password_sheet, sheet_over,
+};
 use super::services::ServiceCall;
 use super::{Harness, shared};
 use crate::form::FieldIssues;
@@ -12,7 +14,7 @@ use common_capture_store::export::DiskWriteMode;
 use common_gui_capture::views::connect::{CHANGE_FOLDER_KEY, RECEIVED_PATH_KEY};
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use rstest::rstest;
-use rune::FileDialogKind;
+use rune::{FileDialogKind, Key};
 use std::path::Path;
 
 const NOTICE: &str =
@@ -234,6 +236,35 @@ fn save_profile_moves_focus_to_the_first_of_two_issues() {
     assert!(shared::focus_is_inside(&h.rt, PASSWORD_KEY));
     assert!(shows_whole(&h, "Type the password again"));
     assert!(h.take_calls().is_empty());
+}
+
+#[test]
+fn a_save_of_the_publish_sheet_shows_why_the_hidden_topic_filters_refuse_it() {
+    let mut h = home_publish_sheet(WORKSPACE_MIN, "home/#/kitchen");
+
+    h.press(SAVE_PROFILE_KEY);
+
+    assert!(shows_whole(
+        &h,
+        "The topic filters need fixing before a save."
+    ));
+    assert!(h.focused().is_some(), "the focus went nowhere");
+}
+
+#[test]
+fn a_field_of_the_sheet_that_tab_reaches_shows_with_its_issue() {
+    let mut h = issues_sheet(WORKSPACE_MIN);
+    let topics = h.state().form.issues().topics.unwrap();
+
+    for _ in 0..30 {
+        h.key(Key::Tab);
+        if shared::focus_is_inside(&h.rt, TOPICS_KEY) {
+            break;
+        }
+    }
+
+    assert!(shared::focus_is_inside(&h.rt, TOPICS_KEY));
+    assert!(shows_whole(&h, &topics), "{topics} is not in view");
 }
 
 #[test]

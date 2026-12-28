@@ -6,7 +6,7 @@ mod profile;
 use super::shell::DISCONNECT_KEY;
 use crate::app::dispatch;
 use crate::design::{PORT_FIELD_WIDTH, TOPIC_FILTER_LINES};
-use crate::form::{FieldIssues, QOS_LABELS, QOS_LEVELS};
+use crate::form::{FieldIssues, QOS_CHOICES, QOS_LABELS};
 use crate::state::{AppState, Input, SaveStatus, SaveTo, SheetPurpose};
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::workspace::ConfigHome;
@@ -20,7 +20,9 @@ use common_gui_rune::notices::ToastKind;
 use common_gui_rune::parts::{
     self, EditorHeight, EditorSpec, LabelSide, LineFieldSpec, SheetFrame, StatusLines, Tone,
 };
-use common_gui_rune::tokens::{SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_MONO};
+use common_gui_rune::tokens::{
+    ISSUE_ROOM, SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_MONO,
+};
 use common_utils::string_utils::error_preview;
 use rune::{El, FileDialogOptions, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar};
@@ -144,6 +146,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
     let title = match purpose {
         SheetPurpose::Connect => {
             body = body.child(read_group(s, k, &issues));
+            parts::show_focused_editor::<AppState>(TOPICS_KEY, &s.form.topics, &mut overlays);
             "Connect to an MQTT broker"
         }
         SheetPurpose::PublishTarget => {
@@ -167,6 +170,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(ISSUE_ROOM)
         .child(body)
         .scroll_bar(k);
     parts::sheet(
@@ -417,9 +421,9 @@ fn read_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
             issue,
         ));
     }
-    let level = QOS_LEVELS
+    let level = QOS_CHOICES
         .iter()
-        .position(|level| *level == form.qos)
+        .position(|qos| qos.level() == form.qos)
         .unwrap_or_default();
     let qos = col()
         .gap(SPACE_XS)
@@ -433,8 +437,8 @@ fn read_group(s: &AppState, k: &Kit, issues: &FieldIssues) -> El {
             level,
             true,
             |s: &mut AppState, index: usize, _: &mut Tx| {
-                if let Some(level) = QOS_LEVELS.get(index) {
-                    s.form.qos = *level;
+                if let Some(qos) = QOS_CHOICES.get(index) {
+                    s.form.qos = qos.level();
                 }
             },
         ));

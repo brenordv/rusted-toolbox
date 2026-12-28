@@ -24,7 +24,13 @@
   `TOOLTIP_MAX_CHARS` for the tooltip of a cut value.
 - `parts`: `column_label`, `list_text`, `list_icon`, and `list_frame`, the pieces of a list cell
   that the caller sizes itself.
+- `parts::form_pane` with `FormPaneKeys`: a side pane's form that scrolls over its buttons, which
+  stay in view. `tokens::ISSUE_ROOM` is the space that a form keeps under a field for its issue.
+- `parts::show_focused_editor`: scrolls the pane around a multi-line editor when Tab moves the focus
+  to the editor.
 - `test_harness::tooltip_over`: `tooltip_of` for an element that has no key.
+- `test_harness`: `past_the_window` names the elements that no scroll can bring into the window.
+  `inside` and `inside_window` compare a box with another box and with the window.
 - New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,

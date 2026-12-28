@@ -1,6 +1,8 @@
 use super::sweep_tests::{export_selected, orders_form, read_selected, send_idle};
 use super::worst_cases::long_text;
-use super::{FRAME, Harness, a11y_node, element, focused_key, lists, rect, text_visible};
+use super::{
+    FRAME, Harness, a11y_node, element, focused_key, inside_window, lists, rect, text_visible,
+};
 use crate::bridge::UiDelivery;
 use crate::state::{AppState, Input};
 use crate::views::{
@@ -155,11 +157,6 @@ fn sideways_outside(h: &Harness, within: &str) -> Vec<String> {
         .filter(|inner| inner.rect[0] < x - 0.5 || inner.rect[0] + inner.rect[2] > x + w + 0.5)
         .map(|inner| format!("{} at {:?}", inner.path, inner.rect))
         .collect()
-}
-
-fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
-    let [x, y, w, h] = rect;
-    x >= -0.5 && y >= -0.5 && x + w <= size.0 + 0.5 && y + h <= size.1 + 0.5
 }
 
 /// Whether the centre of the element keyed `key` lies inside the element keyed `within`.

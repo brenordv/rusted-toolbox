@@ -185,6 +185,32 @@ fn a_press_with_issues_shows_them_and_asks_for_the_first_field() {
 }
 
 #[test]
+fn a_run_that_starts_hides_the_issues_until_the_next_refused_press() {
+    let mut send = ready();
+    send.composer.common.count.replace_text("0");
+    apply(&mut send, SendInput::SendPressed);
+    let refused = send.shown_issues().len();
+    send.composer.common.count.replace_text("3");
+    let run = pressed(&mut send);
+
+    send.composer.common.count.replace_text("");
+    let running = send.shown_issues().len();
+    apply(
+        &mut send,
+        SendInput::Finished {
+            run,
+            summary: summary(3, SendEnd::Completed),
+            close_error: None,
+        },
+    );
+    let ended = send.shown_issues().len();
+    apply(&mut send, SendInput::SendPressed);
+
+    assert_eq!((refused, running, ended), (1, 0, 0));
+    assert_eq!(send.shown_issues().len(), 1);
+}
+
+#[test]
 fn issues_stay_hidden_until_the_first_press() {
     let mut send = ready();
     send.composer.common.count.replace_text("0");

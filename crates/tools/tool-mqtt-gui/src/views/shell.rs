@@ -28,6 +28,8 @@ pub const PILL_SCROLL_KEY: &str = "pill-popover-scroll";
 pub const CONNECT_TOOLBAR_KEY: &str = "connect";
 /// The toolbar's Disconnect.
 pub const DISCONNECT_KEY: &str = "disconnect";
+/// The toolbar's controls that can take the focus, the section switch aside.
+pub(super) const TOOLBAR_KEYS: [&str; 3] = [PILL_KEY, CONNECT_TOOLBAR_KEY, DISCONNECT_KEY];
 
 pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     let trailing = row()

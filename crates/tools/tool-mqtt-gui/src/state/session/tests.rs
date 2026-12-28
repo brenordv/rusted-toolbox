@@ -7,6 +7,7 @@ use crate::test_harness::builders::{
 use chrono::TimeDelta;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
+use common_gui_capture::session_log::SESSION_LOG_CAP;
 use common_gui_rune::notices::ToastKind;
 use rstest::rstest;
 use tokio::runtime::Runtime;
@@ -584,12 +585,16 @@ fn a_folded_queue_of_control_events_ends_on_the_live_state_it_reports(
 })]
 fn events_this_window_does_not_show_change_nothing(#[case] event: SessionEvent) {
     let mut live = Live::connected();
-    let before = lines(&live.s).len();
+    let shown = |s: &AppState| {
+        let link = format!("{:?}", link(s));
+        (lines(s).len(), link, s.read.list.len())
+    };
+    let before = shown(&live.s);
 
     let out = live.events(vec![event]);
 
     assert!(!out.changed && out.effects.is_empty());
-    assert_eq!(lines(&live.s).len(), before);
+    assert_eq!(shown(&live.s), before);
 }
 
 #[test]
@@ -669,6 +674,77 @@ fn the_same_answer_after_a_reconnect_logs_nothing_and_another_one_does() {
         lines(&live.s).last(),
         Some(&"Subscribed to granted/0 (QoS 0)")
     );
+}
+
+/// The lines of the session log that tell the broker's answer to the topic filters.
+fn answer_lines(s: &AppState) -> Vec<String> {
+    s.session_log
+        .lines()
+        .map(|line| line.text.clone())
+        .filter(|text| text.starts_with("Subscribed to") || text.starts_with("The broker refused"))
+        .collect()
+}
+
+#[test]
+fn the_answer_stays_in_the_log_through_a_hundred_reconnects() {
+    let mut live = Live::connected();
+    live.events(vec![answered(3, 2)]);
+    let told = answer_lines(&live.s);
+
+    for reconnect in 1..=100 {
+        live.events(vec![broker_lost("reset"), broker_up(true, 1)]);
+        live.events(vec![answered(3, 2)]);
+        let kept = answer_lines(&live.s);
+        assert!(kept.ends_with(&told), "reconnect {reconnect}: {kept:?}");
+    }
+
+    assert_eq!(told.len(), 5);
+    assert_eq!(live.s.session_log.unseen(), 2 + 100);
+    let refused = live
+        .s
+        .session_log
+        .lines()
+        .rfind(|line| line.text.starts_with("The broker refused"));
+    assert_eq!(refused.unwrap().kind, LogKind::Error);
+}
+
+/// Loses the connection, each time for another reason, until the log's line `id` is gone.
+fn push_out(live: &mut Live, id: u64) {
+    let mut losses = 0;
+    while live.s.session_log.lines().next().unwrap().id <= id {
+        losses += 1;
+        live.events(vec![broker_lost(&format!("loss {losses}"))]);
+    }
+}
+
+/// Reconnects with the answer `filters` granted; whether the log tells the answer again.
+fn told_again(live: &mut Live, filters: usize) -> bool {
+    live.events(vec![broker_up(true, 1), answered(filters, 0)]);
+    lines(&live.s).last() != Some(&"Reconnected after 1 attempt")
+}
+
+#[rstest]
+#[case::half_of_the_log(SESSION_LOG_CAP / 2, true)]
+#[case::more_than_half_of_the_log(SESSION_LOG_CAP / 2 + 1, false)]
+#[case::more_than_the_log(SESSION_LOG_CAP + 50, false)]
+fn an_answer_comes_back_once_the_log_lost_its_first_line_or_the_last_one_of_a_long_answer(
+    #[case] filters: usize,
+    #[case] back_after_the_first_line: bool,
+) {
+    let mut live = Live::connected();
+    let before = live.s.session_log.lines().next_back().unwrap().id;
+    live.events(vec![answered(filters, 0)]);
+    let (first, last) = (before + 1, before + filters as u64);
+
+    let at_once = told_again(&mut live, filters);
+    push_out(&mut live, first);
+    let after_the_first_line = told_again(&mut live, filters);
+    push_out(&mut live, last);
+    let after_the_last_line = told_again(&mut live, filters);
+
+    assert!(!at_once);
+    assert_eq!(after_the_first_line, back_after_the_first_line);
+    assert_eq!(after_the_last_line, !back_after_the_first_line);
 }
 
 #[test]

@@ -55,7 +55,7 @@ A tool supplies its types through traits, and its sentences through words struct
 | `ArchiveApp` | the inputs that carry a page of a search, the counts of a bulk export, and the end of a bulk export |
 | `ListHost`, `ListSpec` | its lists and their inputs, and the columns, the keys, and the row labels of each list |
 | `LiveListSlot` | its live list, and the inputs of the quick search |
-| `InspectorHost`, `InspectorSpec` | its inspectors, and the title, the time line, the badge, the metadata card, and the export file name of a message |
+| `InspectorHost`, `InspectorSpec` | its inspectors, the scroll key of each one, and the title, the time line, the badge, the metadata card, and the export file name of a message |
 | `RulesSlot`, `RulesSpec` | one rules form in its state, and whether the form has a time rule |
 | `ArchiveHost`, `ArchiveWords` | its archive search, its data folder, and two sentences about what a search finds |
 | `ComposerSlot`, `ComposeWords` | one composer in its state, the word for the unit that it sends, and the sentence for a body that is too large |
@@ -104,7 +104,7 @@ The app calls `QuitWatch` from its transitions and gives it the jobs that run no
 | Quitting | the app ends |
 
 `quit_due` returns `true` once, when the window is closed and no job runs. `force_quit` succeeds
-only in the Reopened state.
+once, and only in the Reopened state. Cancel the running jobs only when it succeeds.
 
 ## Profiles
 
@@ -181,8 +181,15 @@ says whether the list follows its last row.
 `inspector_pane` shows the selected message. `TitleParts` splits its title: `lead` is cut in the
 middle when the pane is too narrow, and `tail` is never cut.
 
+The pane shows the first 256 KB of the body. It indents a body that is valid JSON, and it shows
+control and bidirectional characters as spaces. The copy buttons and the export use the body itself.
+
+Give each inspector its own `InspectorSpec::scroll_key`. An inspector that leaves the window comes
+back at its top. To keep its position, call `restore` on `InspectorState::scroll` with that key.
+
 An export runs in two steps. `ExportPressed` starts the first step, and the pane opens the save
-dialog. The answer gives an `ExportOneRequest`, and `spawn_export_one` writes the file. An answer
+dialog. The press also fixes the format and the metadata choice of the export (`ExportPicks`). The
+answer of the dialog gives an `ExportOneRequest`, and `spawn_export_one` writes the file. An answer
 that arrives after the session ended writes nothing, and a toast says so.
 
 ## The archive search
@@ -205,13 +212,14 @@ each `ArchiveInput` to `apply`, and run the effects that it returns:
 - An answer to an older search changes nothing.
 - Call `folder_changed` when the data folder changes. It removes the results.
 
-`export_sidebar` shows the form over the Search and Clear buttons. When the form does not fit, it
-scrolls under a line, and the buttons stay in view. When the user types in a field or goes to it
-with Tab, the form also shows an issue of four lines or less under the field. A tool can add one
-field to the form (`extra`). Set `extra_ok` to `false` while that field has an issue. Refuse
-`SearchPressed` in the same state. To keep the position of the form while the section is out of the
-window, return a `ScrollMemory` from `ArchiveHost::search_scroll`. The key of the form is
-`FORM_SCROLL_KEY`.
+`export_sidebar` shows the form over the Search and Clear buttons, in a `form_pane` of
+`common-gui-rune`. A tool can add one field to the form (`extra`). Set `extra_ok` to `false` while
+that field has an issue. Refuse `SearchPressed` in the same state. To keep the position of the form
+while the section is out of the window, return a `ScrollMemory` from `ArchiveHost::search_scroll`.
+The key of the form is `FORM_SCROLL_KEY`.
+
+While a bulk export runs and after it ends, the bar has one live region. A screen reader reads a
+fixed phrase for each phase, and never the counts.
 
 ## The composer
 

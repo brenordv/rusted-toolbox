@@ -6,9 +6,9 @@ use crate::read::{ReadInput, rules_editable};
 use crate::state::{AppState, ConnectionState, Input};
 use common_gui_capture::rules::{RulesForm, rule_count};
 use common_gui_capture::views::rules::{RulesSlot, rules_fields};
-use common_gui_rune::parts;
-use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
-use rune::{El, col, row};
+use common_gui_rune::parts::{self, FormPaneKeys, form_pane};
+use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
+use rune::{Cx, El, col, row};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Kit};
 
 /// The capture rules' draft.
@@ -24,7 +24,12 @@ impl RulesSlot<AppState> for ReadRules {
     }
 }
 
-pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
+const FORM_KEYS: FormPaneKeys = FormPaneKeys {
+    form: "capture-rules",
+    scroll: "capture-rules-scroll",
+};
+
+pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
     let parsed = s.read.rules.parsed();
     let issues = parsed.as_ref().err().cloned().unwrap_or_default();
     let editable = rules_editable(&s.connection);
@@ -44,39 +49,34 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .mt(SPACE_LG),
         );
-    let form = col()
-        .key("capture-rules")
-        .gap(SPACE_MD)
-        .px(SPACE_LG)
-        .child(header)
-        .child(parts::caption(
-            k,
-            "Rules apply to messages captured from now on. Rows already in the list stay.",
-        ));
-    let mut form = rules_fields::<_, ReadRules>(s, k, layer, &issues, form).child(
-        row()
-            .gap(SPACE_SM)
-            .child(
-                Button::new("Apply rules")
-                    .variant(ButtonVariant::Submit)
-                    .disabled(!applicable)
-                    .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ApplyRules)))
-                    .build(k)
-                    .key("apply-rules"),
-            )
-            .child(
-                Button::new("Clear")
-                    .variant(ButtonVariant::Ghost)
-                    .disabled(!clearable)
-                    .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ClearRules)))
-                    .build(k)
-                    .key("clear-rules"),
-            ),
-    );
+    let form = col().child(header).child(parts::caption(
+        k,
+        "Rules apply to messages captured from now on. Rows already in the list stay.",
+    ));
+    let form = rules_fields::<_, ReadRules>(s, k, layer, &issues, form);
+    let buttons = row()
+        .gap(SPACE_SM)
+        .child(
+            Button::new("Apply rules")
+                .variant(ButtonVariant::Submit)
+                .disabled(!applicable)
+                .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ApplyRules)))
+                .build(k)
+                .key("apply-rules"),
+        )
+        .child(
+            Button::new("Clear")
+                .variant(ButtonVariant::Ghost)
+                .disabled(!clearable)
+                .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ClearRules)))
+                .build(k)
+                .key("clear-rules"),
+        );
+    let mut actions = vec![buttons];
     if let Some(note) = connection_note(&s.connection) {
-        form = form.child(parts::caption(k, note));
+        actions.push(parts::caption(k, note));
     }
-    form
+    form_pane(cx, k, FORM_KEYS, form, actions, None)
 }
 
 /// Where applied rules go, when that is not the running session.

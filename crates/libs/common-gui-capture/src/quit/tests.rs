@@ -154,6 +154,26 @@ fn an_accepted_force_quit_leaves_nothing_for_the_quit_rule() {
 }
 
 #[test]
+fn a_force_quit_after_the_quit_was_asked_for_is_refused_and_noted() {
+    let mut quit = reopened();
+    quit.force_quit(&BOTH);
+    let logs = LogCapture::start();
+
+    let again = quit.force_quit(&BOTH);
+
+    assert!(!again, "the app would quit twice");
+    assert_eq!(
+        logs.at("DEBUG", "Force quit ignored: the app is already quitting")
+            .len(),
+        1
+    );
+    assert!(
+        logs.at("WARN", "force quit: stopped waiting for running work")
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_waited_job_that_ends_leaves_the_others_and_the_last_ends_the_notice() {
     let mut quit = reopened();
 

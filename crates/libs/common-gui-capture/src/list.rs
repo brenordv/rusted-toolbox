@@ -9,6 +9,7 @@ pub use rows::{
     RowSummary,
 };
 
+use crate::body::ShownBody;
 use crate::search::{
     Landing, Matcher, RebuildRequest, Rebuilt, SearchState, UI_MATCH_BYTES, snapshot,
 };
@@ -24,6 +25,8 @@ pub struct Selected<R: ListRecord> {
     pub key: R::Key,
     pub key_str: String,
     pub message: Arc<R>,
+    /// Built once per selection, so a redraw never parses the body again.
+    shown: ShownBody,
 }
 
 impl<R: ListRecord> Selected<R> {
@@ -33,7 +36,13 @@ impl<R: ListRecord> Selected<R> {
             key: row.message.key(),
             key_str: row.key_str.clone(),
             message: Arc::clone(&row.message),
+            shown: ShownBody::of(row.message.body()),
         }
+    }
+
+    /// The message's body as the inspector shows it.
+    pub(crate) fn shown(&self) -> &ShownBody {
+        &self.shown
     }
 }
 
@@ -401,7 +410,7 @@ impl<R: ListRecord> LiveList<R> {
     }
 
     /// Turns the search off; a rebuild in flight then lands nowhere.
-    pub fn clear_search(&mut self) {
+    fn clear_search(&mut self) {
         let was_active = match self.search {
             SearchState::Off => false,
             SearchState::Active { .. } => true,

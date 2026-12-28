@@ -6,7 +6,9 @@ use common_azure::auth::AuthMethod;
 use common_capture_store::config_file::StoredSecret;
 use common_capture_store::export::ExportOptions;
 use common_capture_store::search::SearchQuery;
+use common_capture_store::secret_store::SecretsStore;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::inspector::{ExportPicks, export_options};
 use common_gui_capture::runtime::{bulk_export, export_one, search_page};
 use common_utils::string_utils::SecretString;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
@@ -119,11 +121,7 @@ async fn a_client_secret_neither_typed_nor_stored_fails_naming_the_client() {
 }
 
 fn one_message_options(destination: &std::path::Path) -> ExportOptions {
-    common_gui_capture::inspector::export_options(
-        common_capture_store::export::ExportFormat::Txt,
-        true,
-        destination,
-    )
+    export_options(ExportPicks::default(), destination)
 }
 
 fn unknown_key() -> MessageKey {
@@ -412,58 +410,6 @@ async fn a_crafted_connection_string_reaches_no_error_surface() {
     );
 }
 
-#[test]
-fn two_raw_opens_of_one_secrets_file_collide() {
-    let root = tempfile::tempdir().unwrap();
-    let paths = DataPaths::new(root.path().join("data"));
-    let first = SecretsStore::open(&paths, &EH_TOOL).unwrap();
-
-    let second = SecretsStore::open(&paths, &EH_TOOL);
-
-    assert!(second.is_err());
-    drop(first);
-}
-
-#[test]
-fn overlapping_gated_opens_both_succeed() {
-    let root = tempfile::tempdir().unwrap();
-    let paths = DataPaths::new(root.path().join("data"));
-    let other = paths.clone();
-
-    let results = std::thread::scope(|scope| {
-        let first = scope.spawn(|| {
-            open_secrets(&paths, |_| {
-                std::thread::sleep(Duration::from_millis(100));
-                Ok(())
-            })
-        });
-        let second = scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(20));
-            open_secrets(&other, |_| Ok(()))
-        });
-        (first.join().unwrap(), second.join().unwrap())
-    });
-
-    assert!(results.0.is_ok() && results.1.is_ok(), "{results:?}");
-}
-
-#[test]
-fn a_panic_inside_a_gated_open_does_not_lock_the_next_one_out() {
-    let root = tempfile::tempdir().unwrap();
-    let paths = DataPaths::new(root.path().join("data"));
-    let panicked = std::thread::scope(|scope| {
-        scope
-            .spawn(|| open_secrets(&paths, |_| -> anyhow::Result<()> { panic!("inside") }))
-            .join()
-            .is_err()
-    });
-
-    let next = open_secrets(&paths, |_| Ok(()));
-
-    assert!(panicked);
-    assert!(next.is_ok(), "{next:?}");
-}
-
 /// Writes `text` as `config.json` in `dir`, creating `dir`.
 fn write_config(dir: &Path, text: &str) {
     std::fs::create_dir_all(dir).unwrap();
@@ -662,7 +608,7 @@ const CLIENT_SECRET: &str = "client-secret-4471";
 /// A source data folder under `root` whose secrets file holds `name` = `value`.
 fn source_with(root: &tempfile::TempDir, name: &str, value: &str) -> DataPaths {
     let source = DataPaths::new(root.path().join("source"));
-    open_secrets(&source, |secrets| {
+    open_secrets(&source, &EH_TOOL, |secrets| {
         secrets.put(name, &SecretString::from(value.to_owned()))
     })
     .unwrap();
@@ -690,7 +636,7 @@ fn copying_request(
 /// What the new profile's secrets file holds under `name`.
 fn new_profile_secret(workspace: &Workspace, name: &str) -> Option<String> {
     let paths = DataPaths::new(workspace.root().join("orders-new").join(".eh-data"));
-    open_secrets(&paths, |secrets| secrets.get(name))
+    open_secrets(&paths, &EH_TOOL, |secrets| secrets.get(name))
         .unwrap()
         .map(|value| value.expose().to_owned())
 }
@@ -715,7 +661,7 @@ async fn a_create_from_a_stored_secret_copies_it_and_the_source_keeps_it(
         new_profile_secret(&workspace, &name).as_deref(),
         Some(value)
     );
-    let kept = open_secrets(&source, |secrets| secrets.get(&name)).unwrap();
+    let kept = open_secrets(&source, &EH_TOOL, |secrets| secrets.get(&name)).unwrap();
     assert_eq!(kept.as_ref().map(SecretString::expose), Some(value));
 }
 
@@ -839,7 +785,7 @@ async fn a_launch_folder_in_the_workspace_saved_once_opens_as_a_profile_that_con
         Effect::SaveConfig(save) => Some(save),
         _ => None,
     });
-    open_secrets(&resolved_in(&launch, &save.paths), |secrets| {
+    open_secrets(&resolved_in(&launch, &save.paths), &EH_TOOL, |secrets| {
         save_config(&save.dir, &save.config, secrets, &save.given)
     })
     .unwrap();

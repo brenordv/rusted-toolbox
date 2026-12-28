@@ -21,7 +21,7 @@ use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::SearchPage;
-use common_capture_store::secret_store::SecretsStore;
+use common_capture_store::secret_store::{SecretsStore, open_secrets};
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{self, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
@@ -46,7 +46,7 @@ use publishing::{PublishWork, publish_to_broker, spawn_publish};
 use rune::{AppHandle, Tx};
 use std::future::Future;
 use std::ops::ControlFlow;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -126,25 +126,6 @@ pub trait Services: Send {
 
 const NO_STORED_PASSWORD: &str =
     "No password is stored for this broker and user name; type it in the connection sheet";
-
-/// Every opening of a data folder's secrets file goes through this gate, so two openings in
-/// this process never collide on the file's lock. The guarded value is `()`, so a panic inside
-/// one opening does not lock the next ones out.
-static SECRETS_GATE: Mutex<()> = Mutex::new(());
-
-/// Opens the secrets file of `paths` and hands it to `use_store`, holding the gate until the
-/// file is closed again. Blocking: call it from a blocking task.
-fn open_secrets<T>(
-    paths: &DataPaths,
-    use_store: impl FnOnce(&SecretsStore) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let gate = SECRETS_GATE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = SecretsStore::open(paths, &MQTT_TOOL)?;
-    let result = use_store(&store);
-    drop(store);
-    drop(gate);
-    result
-}
 
 /// The production services.
 pub struct ProdServices {
@@ -238,7 +219,7 @@ async fn loaded_profile(request: u64, home: ConfigHome) -> Input {
 /// The answer to `request`: the open profile's `config.json` and password written, or why not.
 pub async fn saved_config(request: SaveRequest) -> Input {
     let joined = tokio::task::spawn_blocking(move || {
-        open_secrets(&request.paths, |secrets| {
+        open_secrets(&request.paths, &MQTT_TOOL, |secrets| {
             save_config(&request.profile, &request.config, secrets, &request.given)
         })
     })
@@ -296,7 +277,7 @@ pub(crate) async fn create_profile(request: CreateRequest) -> anyhow::Result<Pro
     let paths = ConfigHome::Profile(profile.clone()).data_paths(&folder);
     let saved = profile.clone();
     let joined = tokio::task::spawn_blocking(move || {
-        open_secrets(&paths, |secrets| {
+        open_secrets(&paths, &MQTT_TOOL, |secrets| {
             save_config(&saved, &config, secrets, &given)
         })
     })
@@ -335,7 +316,7 @@ fn with_stored_password<T>(
     }
     let username = config.target.auth.username.as_deref().unwrap_or_default();
     let name = password_secret_name(&config.target, username);
-    open_secrets(paths, |secrets| {
+    open_secrets(paths, &MQTT_TOOL, |secrets| {
         let password = secrets.get(&name)?.context(NO_STORED_PASSWORD)?;
         use_password(secrets, password)
     })

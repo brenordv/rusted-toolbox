@@ -273,7 +273,7 @@ pub(super) fn message_list_with_room<S: ListHost<R>, R: ListRecord>(
 
 /// The pill over a list's end saying how many rows arrived out of view; a press scrolls the
 /// viewport keyed `scroll_key` to its newest row.
-pub fn new_messages_pill<S: 'static>(k: &Kit, tail: &TailState, scroll_key: &'static str) -> El {
+fn new_messages_pill<S: 'static>(k: &Kit, tail: &TailState, scroll_key: &'static str) -> El {
     let label = format!("↓ {} new", format_thousands(tail.shown_unseen));
     row()
         .pin(Some(0.0), None, Some(0.0), Some(SPACE_LG))
@@ -400,7 +400,7 @@ fn list_key<S: ListHost<R>, R: ListRecord>(
 }
 
 /// Copies `section`'s selected message's whole body; false when nothing is selected.
-pub fn copy_selected_body<S: ListHost<R>, R: ListRecord>(
+pub(super) fn copy_selected_body<S: ListHost<R>, R: ListRecord>(
     s: &mut S,
     tx: &mut Tx,
     section: S::Section,

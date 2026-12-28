@@ -5,8 +5,8 @@ use super::{AppState, ListSection};
 use common_gui_capture::archive::Results;
 use common_gui_rune::scroll::ScrollMemory;
 
-/// The scroll offsets of the sections' viewports. The Read sidebar has none: it does not
-/// scroll.
+/// The scroll offsets of the lists and the sidebars. The Read sidebar has none: it does not
+/// scroll. An inspector keeps its offset in its own state.
 #[derive(Debug, Default)]
 pub(crate) struct AreaScroll {
     read_list: ScrollMemory,

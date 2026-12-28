@@ -51,6 +51,7 @@ impl BulkExport {
 pub enum CancelReason {
     Button,
     WindowClosed,
+    ForceQuit,
 }
 
 impl CancelReason {
@@ -59,6 +60,7 @@ impl CancelReason {
         match self {
             Self::Button => "button",
             Self::WindowClosed => "window_closed",
+            Self::ForceQuit => "force_quit",
         }
     }
 }

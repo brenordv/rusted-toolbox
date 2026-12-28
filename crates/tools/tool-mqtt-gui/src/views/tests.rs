@@ -1,5 +1,6 @@
 use super::connect::ca_file_answered;
 use super::message_list::topic_line;
+use super::sections::ended_sentence;
 use super::*;
 use crate::design::TOPIC_END;
 use crate::state::{ConnectionState, FailureStage, Input};
@@ -20,7 +21,7 @@ fn runtime() -> tokio::runtime::Runtime {
 #[case::cut("connection ref…", "connection ref…")]
 #[case::question("Is it up?", "Is it up?")]
 fn a_sentence_gets_an_end_only_when_it_has_none(#[case] text: &str, #[case] expected: &str) {
-    assert_eq!(sentence(text), expected);
+    assert_eq!(ended_sentence(text), expected);
 }
 
 #[rstest]

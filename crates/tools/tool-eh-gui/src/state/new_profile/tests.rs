@@ -951,7 +951,6 @@ fn hold(s: &mut AppState, holder: Holder, rt: &tokio::runtime::Runtime) {
                     partition_id: "0".to_owned(),
                     sequence_number: 1,
                 },
-                key_str: "p0-s1".to_owned(),
             };
         }
         Holder::Sending => {

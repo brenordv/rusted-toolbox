@@ -28,7 +28,7 @@ fn hostile(sequence: i64) -> SessionEvent {
 
 /// The value under `label` in the open inspector.
 fn detail(h: &Harness, label: &str) -> Option<String> {
-    let inside = format!("{}/", shared::element(&h.rt, "inspector-scroll").path);
+    let inside = format!("{}/", shared::element(&h.rt, "read-inspector-scroll").path);
     let texts: Vec<String> =
         h.rt.elements()
             .into_iter()

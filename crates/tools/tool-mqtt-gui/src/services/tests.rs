@@ -44,7 +44,7 @@ fn connect_request(config: MqttConfig, given: SensitiveValues, root: &TempDir) -
 /// Stores `password` for the broker and user name of `config` in the secrets file of `paths`.
 fn store_password(paths: &DataPaths, config: &MqttConfig, password: &str) {
     let username = config.target.auth.username.clone().unwrap();
-    open_secrets(paths, |secrets| {
+    open_secrets(paths, &MQTT_TOOL, |secrets| {
         secrets.put(
             &password_secret_name(&config.target, &username),
             &secret(password),
@@ -56,7 +56,7 @@ fn store_password(paths: &DataPaths, config: &MqttConfig, password: &str) {
 /// The password stored for the broker and user name of `config` in the secrets file of `paths`.
 fn stored_password(paths: &DataPaths, config: &MqttConfig) -> Option<String> {
     let username = config.target.auth.username.clone().unwrap();
-    open_secrets(paths, |secrets| {
+    open_secrets(paths, &MQTT_TOOL, |secrets| {
         secrets.get(&password_secret_name(&config.target, &username))
     })
     .unwrap()
@@ -589,7 +589,7 @@ async fn a_source_without_the_password_makes_no_profile() {
     let workspace = Workspace::at(root.path().join("workspace"));
     let no_file = DataPaths::new(root.path().join("no-file"));
     let no_name = DataPaths::new(root.path().join("no-name"));
-    open_secrets(&no_name, |_| Ok(())).unwrap();
+    open_secrets(&no_name, &MQTT_TOOL, |_| Ok(())).unwrap();
 
     for source in [no_file.clone(), no_name] {
         let request = create_request(&workspace, SensitiveValues::default(), Some(source));
@@ -600,25 +600,6 @@ async fn a_source_without_the_password_makes_no_profile() {
     }
     assert!(!no_file.secrets_db(&MQTT_TOOL).exists());
     assert!(!workspace.root().join("second").exists());
-}
-
-// The secrets file.
-
-#[test]
-fn a_panic_inside_a_gated_open_does_not_lock_the_next_one_out() {
-    let root = tempfile::tempdir().unwrap();
-    let paths = DataPaths::new(root.path().join("data"));
-    let panicked = std::thread::scope(|scope| {
-        scope
-            .spawn(|| open_secrets(&paths, |_| -> anyhow::Result<()> { panic!("inside") }))
-            .join()
-            .is_err()
-    });
-
-    let next = open_secrets(&paths, |_| Ok(()));
-
-    assert!(panicked);
-    assert!(next.is_ok(), "{next:?}");
 }
 
 /// The one effect of `effects` that `pick` takes.

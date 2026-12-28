@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::SearchPage;
-use common_capture_store::secret_store::SecretsStore;
+use common_capture_store::secret_store::open_secrets;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{FilterHook, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
@@ -39,8 +39,8 @@ use eh_persistence::export::WritingSink;
 use rune::{AppHandle, Tx};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -114,28 +114,6 @@ pub trait Services {
     /// open, [`crate::send::SendInput::Progress`] while it sends, and at least one
     /// [`crate::send::SendInput::Finished`].
     fn start_send(&self, request: SendRequest);
-}
-
-/// Every opening of a data folder's secrets file goes through this gate, so two openings in
-/// this process never collide on the file's lock. The guarded value is `()`, so a panic inside
-/// one opening does not lock the next ones out.
-static SECRETS_GATE: Mutex<()> = Mutex::new(());
-
-/// Opens the secrets file of `paths` and hands it to `use_store`, holding the gate until the
-/// file is closed again. Blocking: call it from a blocking task.
-///
-/// # Errors
-/// Fails when the secrets file cannot be opened, or with `use_store`'s error.
-pub fn open_secrets<T>(
-    paths: &DataPaths,
-    use_store: impl FnOnce(&SecretsStore) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let gate = SECRETS_GATE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = SecretsStore::open(paths, &EH_TOOL)?;
-    let result = use_store(&store);
-    drop(store);
-    drop(gate);
-    result
 }
 
 /// The production services.
@@ -221,7 +199,7 @@ async fn create_profile(request: CreateRequest) -> anyhow::Result<Profile> {
     let paths = ConfigHome::Profile(profile.clone()).data_paths(&folder);
     let dir = profile.dir().to_path_buf();
     let joined = tokio::task::spawn_blocking(move || {
-        open_secrets(&paths, |secrets| {
+        open_secrets(&paths, &EH_TOOL, |secrets| {
             save_config(&dir, &config, secrets, &given)
         })
     })
@@ -255,7 +233,7 @@ async fn with_copied_secret(
                 file.display()
             );
         }
-        let merged = open_secrets(&source, |secrets| {
+        let merged = open_secrets(&source, &EH_TOOL, |secrets| {
             with_stored_secrets(&config, given, secrets)
         })
         .with_context(|| format!("Failed to copy the stored secret from '{}'", file.display()))?;
@@ -302,7 +280,7 @@ impl Services for ProdServices {
         let handle = self.handle.clone();
         self.rt.spawn(async move {
             let saved = tokio::task::spawn_blocking(move || {
-                open_secrets(&request.paths, |secrets| {
+                open_secrets(&request.paths, &EH_TOOL, |secrets| {
                     save_config(&request.dir, &request.config, secrets, &request.given)
                 })
             })
@@ -560,7 +538,7 @@ pub async fn resolve_target(request: &ConnectRequest) -> anyhow::Result<EventHub
 
     let (owned, given, paths) = (config.clone(), request.given.clone(), request.paths.clone());
     let target = tokio::task::spawn_blocking(move || {
-        open_secrets(&paths, |secrets| {
+        open_secrets(&paths, &EH_TOOL, |secrets| {
             resolve_target_with(&owned, given, Some(secrets))
         })
     })

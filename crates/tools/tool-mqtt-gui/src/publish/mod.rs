@@ -167,7 +167,8 @@ pub struct PressContext {
 #[derive(Debug, Default)]
 pub struct PublishState {
     pub composer: Composer,
-    /// Set by the first Publish press with issues, so an untouched composer shows none.
+    /// Set by a Publish press with issues and cleared when a run starts, so an untouched composer
+    /// shows none, and fields edited during a run do not hide how it ended.
     pub show_issues: bool,
     pub run: PublishRun,
     /// The part to focus after a press with issues, until taken.
@@ -176,8 +177,8 @@ pub struct PublishState {
 }
 
 impl PublishState {
-    /// The composer's issues as they show now, with `broker` as the broker's: none until the first
-    /// press with issues.
+    /// The composer's issues as they show now, with `broker` as the broker's: none unless the last
+    /// press that was not ignored had issues.
     pub fn shown_issues(&self, broker: Option<&str>) -> PublishIssues {
         if self.show_issues {
             self.composer.issues(broker)
@@ -257,6 +258,7 @@ impl PublishState {
         let Composed { plan, count } = composed;
         let qos = self.composer.qos;
         info!(run, count, qos = qos.level(), "publish starting");
+        self.show_issues = false;
         let cancel = Arc::new(AtomicBool::new(false));
         self.run = PublishRun::Preparing {
             run,

@@ -3,7 +3,7 @@
 //! start and the app's quit wait for.
 
 use crate::archive::{BulkRequest, PageRequest, progress_due};
-use crate::inspector::{ExportOneRequest, InspectorInput};
+use crate::inspector::{ExportOneRequest, ExportPicks, InspectorInput};
 use crate::list::ListRecord;
 use crate::search::{REBUILD_DEBOUNCE, RebuildRequest, Rebuilt, scan_result};
 use crate::store_slot::{ArchiveAccess, StoreSlot};
@@ -198,6 +198,10 @@ pub fn spawn_export_one<A, T, R, Sec>(
             destination,
             paths,
         } = request;
+        let picks = ExportPicks {
+            format: options.format,
+            metadata: options.include_metadata,
+        };
         let result = export_one(&slot, &paths, key.clone(), options, destination)
             .await
             .map_err(|error| format!("{error:#}"));
@@ -205,6 +209,7 @@ pub fn spawn_export_one<A, T, R, Sec>(
             owner,
             key,
             key_str,
+            picks,
             result,
             now: Utc::now(),
         };

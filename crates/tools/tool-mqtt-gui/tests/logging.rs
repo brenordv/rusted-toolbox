@@ -24,7 +24,7 @@ use mqtt_gui::services::publishing::{PublishWork, spawn_run};
 use mqtt_gui::services::{log_done, session_parts, start_session};
 use mqtt_gui::state::{AppState, Effect, EngineDone, Input};
 use mqtt_gui::tasks::new_slot;
-use mqtt_gui::test_harness::builders::{compose, connect, summary};
+use mqtt_gui::test_harness::builders::{compose, connect, home_open, summary};
 use std::path::PathBuf;
 use std::sync::Arc;
 use support::{
@@ -182,7 +182,8 @@ where
 }
 
 /// Runs 4 and 5 of `state`, one that cannot start and one that does not stop after its cancel,
-/// and a run that a closing window cancels. Checks their lines and returns all of them.
+/// a run that a closing window cancels, and one that Force quit cancels. Checks their lines and
+/// returns all of them.
 fn publishes_that_end_another_way(
     state: &mut AppState,
     paused: &tokio::runtime::Runtime,
@@ -215,7 +216,23 @@ fn publishes_that_end_another_way(
         line_with(&closed, "publish cancel requested"),
         &["run=1", "reason=\"window_closed\""],
     );
-    [not_started, stuck, closed].concat()
+
+    let mut leaving = home_open();
+    compose(&mut leaving, TOPIC, BODY);
+    leaving.apply(Input::SavePressed);
+    let closed_at = Utc::now();
+    leaving.apply(Input::WindowClosed(closed_at));
+    leaving.apply(Input::Tick(
+        closed_at + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    press_publish(&mut leaving);
+    leaving.apply(Input::ForceQuit);
+    let forced = logs.take();
+    assert_holds(
+        line_with(&forced, "publish cancel requested"),
+        &["run=1", "reason=\"force_quit\""],
+    );
+    [not_started, stuck, closed, forced].concat()
 }
 
 #[test]

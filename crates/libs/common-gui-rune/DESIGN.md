@@ -393,8 +393,10 @@ The parts of a workspace window, in the same module:
 | `pill_face`, `status_dot`, `warning_count` | the face of the connection pill, with its dot and its count | |
 | `floating_pill`, `floating_bar` | overlays on the floating material | |
 | `toolbar_reason` | the line under the toolbar that says why a toolbar control is disabled | |
-| `column_header`, `list_cell`, `list_row` | the cells and the row frame of a dense list | |
-| `column_label`, `list_text`, `list_icon`, `list_frame` | the pieces of a list cell, for a caller that sizes the cell itself | |
+| `form_pane` | a side pane's form that scrolls over its buttons, which stay in view | |
+| `show_focused_editor` | brings a multi-line editor into view when Tab moves the focus to it | |
+| `list_row` | the row frame of a dense list | |
+| `column_label`, `list_text`, `list_icon`, `list_frame` | the pieces of a list cell; the caller sizes the cell | |
 | `metadata_card`, `body_text`, `warning_badge` | the blocks of an inspector | |
 | `body_editor`, `sample_block` | the `mono` body editor and the fixed-height sample card | |
 | `small_icon` | a muted icon at `ICON_SIZE` | |
@@ -571,8 +573,13 @@ Keyboard:
 - Tab order follows reading order. A press that finds issues moves focus to the first field
   with one and scrolls it into view (`Tx::focus` does not scroll; `Tx::scroll_into_view`
   does).
+- A form that scrolls keeps `ISSUE_ROOM` as its scroll margin, so a field that Tab reaches shows
+  with its issue. A multi-line editor is a scroll area of its own. It needs
+  `parts::show_focused_editor`.
 - Focus is requested only for a control that the same transition leaves mounted and enabled.
 - An area switch puts focus on the control that area last had focused, else its first field.
+  With the sidebar closed, that is the first field of the content. An area that shows no field
+  gives the focus to its own segment of the area switch.
 - When the user's own action unmounts the focused control (a removed row, a confirm that
   goes away), the same transition names the landing: the next sibling of the same kind, else
   the previous, else the control that adds one.
@@ -842,8 +849,8 @@ The inspector and the error details sheet show the "Copy done" label.
 A workspace window has many jobs in flight at the same time. Its test suite therefore adds
 seeded sequences to the directed tests of section 11. Each step presses a control, sends a key,
 or delivers an answer, in an order that the seed decides. The suite checks the invariants of the
-state after each step. A failure prints the seed and the step. eh-gui has this suite in
-`src/test_harness/sequence_tests.rs`.
+state after each step. A failure prints the seed and the step. eh-gui and mqtt-gui have this suite
+in `src/test_harness/sequence_tests.rs`.
 
 ## 15. Open points
 

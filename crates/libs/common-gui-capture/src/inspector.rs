@@ -1,21 +1,33 @@
-//! An inspector's model: the selected message, what the body area shows, copy feedback, and
-//! exporting one message through the save dialog and a background write. Each section of an app
-//! owns one [`InspectorState`].
+//! An inspector's model: the selected message, copy feedback, and exporting one message through
+//! the save dialog and a background write. Each section of an app owns one [`InspectorState`].
 
 use crate::list::{ListRecord, Selected};
 use chrono::{DateTime, Utc};
 use common_capture_store::export::{ExportFormat, ExportOptions};
 use common_capture_store::paths::DataPaths;
 use common_gui_rune::notices::{FEEDBACK_FOR, ToastKind};
+use common_gui_rune::scroll::ScrollMemory;
 use common_gui_rune::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH};
-use common_utils::string_utils::{cut_at_char_boundary, format_bytes_to_string};
 use rune_kit::PaneState;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
-/// The most body bytes the inspector shows; copying takes the whole body.
-pub const BODY_DISPLAY_CAP: usize = 256 * 1024;
+/// How an export writes its message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportPicks {
+    pub format: ExportFormat,
+    pub metadata: bool,
+}
+
+impl Default for ExportPicks {
+    fn default() -> Self {
+        Self {
+            format: ExportFormat::Txt,
+            metadata: true,
+        }
+    }
+}
 
 /// Where exporting the selected message is. `owner` is the token of the rows the message came
 /// from (a session for live rows, a data folder for archived ones); a dialog answer or a result
@@ -24,15 +36,17 @@ pub const BODY_DISPLAY_CAP: usize = 256 * 1024;
 pub enum ExportPhase<K> {
     #[default]
     Idle,
-    /// The save dialog is open for `key`.
+    /// The save dialog is open for `key`. `picks` are the ones it opened with: the file name it
+    /// offers has their format, so a later pick is for the next export.
     Picking {
         owner: u64,
         key: K,
         key_str: String,
+        picks: ExportPicks,
         paths: DataPaths,
     },
     /// The file is being written.
-    Running { owner: u64, key: K, key_str: String },
+    Running { owner: u64, key: K },
 }
 
 impl<K> ExportPhase<K> {
@@ -106,11 +120,12 @@ pub enum InspectorInput<K> {
         key: K,
         answer: Result<Option<PathBuf>, String>,
     },
-    /// The background write of `key`, named `key_str` in the log, ended.
+    /// The background write of `key`, named `key_str` in the log and written with `picks`, ended.
     ExportDone {
         owner: u64,
         key: K,
         key_str: String,
+        picks: ExportPicks,
         result: Result<(), String>,
         now: DateTime<Utc>,
     },
@@ -177,11 +192,14 @@ pub struct InspectorState<R: ListRecord> {
     pub format: ExportFormat,
     pub metadata: bool,
     pub pane: PaneState,
+    /// How far the selected message is scrolled down.
+    pub scroll: ScrollMemory,
 }
 
 impl<R: ListRecord> Default for InspectorState<R> {
     fn default() -> Self {
-        Self::with_export(ExportFormat::Txt, true)
+        let ExportPicks { format, metadata } = ExportPicks::default();
+        Self::with_export(format, metadata)
     }
 }
 
@@ -197,6 +215,7 @@ impl<R: ListRecord> InspectorState<R> {
             pane: PaneState::new(INSPECTOR_WIDTH)
                 .range(INSPECTOR_MIN, INSPECTOR_MAX)
                 .collapsed(),
+            scroll: ScrollMemory::default(),
         }
     }
 
@@ -254,11 +273,13 @@ impl<R: ListRecord> InspectorState<R> {
                 owner,
                 key,
                 key_str,
+                picks,
                 result,
                 now,
             } => {
                 self.end_export(owner, &key);
-                self.export_done(owner, key, &key_str, result, now, cx)
+                log_export_end(cx.section, owner, &key_str, picks, &result);
+                self.export_done(owner, key, result, now, cx)
             }
         }
     }
@@ -280,6 +301,10 @@ impl<R: ListRecord> InspectorState<R> {
             owner,
             key: selected.key.clone(),
             key_str: selected.key_str.clone(),
+            picks: ExportPicks {
+                format: self.format,
+                metadata: self.metadata,
+            },
             paths: cx.paths.clone(),
         };
         InspectorOutcome::changed()
@@ -293,18 +318,20 @@ impl<R: ListRecord> InspectorState<R> {
         answer: Result<Option<PathBuf>, String>,
         cx: InspectorContext<'_, Sec>,
     ) -> InspectorOutcome<R, Sec> {
-        let (picking_owner, picking_key, key_str, paths) = match std::mem::take(&mut self.export) {
-            ExportPhase::Picking {
-                owner,
-                key,
-                key_str,
-                paths,
-            } => (owner, key, key_str, paths),
-            phase @ (ExportPhase::Idle | ExportPhase::Running { .. }) => {
-                self.export = phase;
-                return late_answer(owner, &answer, cx);
-            }
-        };
+        let (picking_owner, picking_key, key_str, picks, paths) =
+            match std::mem::take(&mut self.export) {
+                ExportPhase::Picking {
+                    owner,
+                    key,
+                    key_str,
+                    picks,
+                    paths,
+                } => (owner, key, key_str, picks, paths),
+                phase @ (ExportPhase::Idle | ExportPhase::Running { .. }) => {
+                    self.export = phase;
+                    return late_answer(owner, &answer, cx);
+                }
+            };
         if picking_owner != owner || picking_key != *key {
             debug!(
                 section = ?cx.section,
@@ -314,6 +341,7 @@ impl<R: ListRecord> InspectorState<R> {
                 owner: picking_owner,
                 key: picking_key,
                 key_str,
+                picks,
                 paths,
             };
             return InspectorOutcome::default();
@@ -322,11 +350,10 @@ impl<R: ListRecord> InspectorState<R> {
             Ok(None) => InspectorOutcome::changed(),
             Err(error) => dialog_failed(&error),
             Ok(Some(destination)) => {
-                let options = export_options(self.format, self.metadata, &destination);
+                let options = export_options(picks, &destination);
                 self.export = ExportPhase::Running {
                     owner,
                     key: picking_key.clone(),
-                    key_str: key_str.clone(),
                 };
                 InspectorOutcome {
                     export: Some(ExportOneRequest {
@@ -350,7 +377,6 @@ impl<R: ListRecord> InspectorState<R> {
             ExportPhase::Running {
                 owner: running_owner,
                 key: running_key,
-                ..
             } => *running_owner == owner && running_key == key,
             ExportPhase::Idle | ExportPhase::Picking { .. } => false,
         };
@@ -365,46 +391,56 @@ impl<R: ListRecord> InspectorState<R> {
         &mut self,
         owner: u64,
         key: R::Key,
-        key_str: &str,
         result: Result<(), String>,
         now: DateTime<Utc>,
         cx: InspectorContext<'_, Sec>,
     ) -> InspectorOutcome<R, Sec> {
-        let format = self.format;
         match result {
             Ok(()) => {
-                info!(
-                    section = ?cx.section,
-                    owner,
-                    key = %key_str,
-                    format = ?format,
-                    metadata = self.metadata,
-                    "exported one message"
-                );
                 let selected = self.selected.as_ref().is_some_and(|s| s.key == key);
                 if selected && cx.owner == Some(owner) {
                     self.feedback = Some(Feedback::new(key, FeedbackKind::Exported, now));
                 }
                 InspectorOutcome::changed()
             }
-            Err(error) => {
-                warn!(
-                    section = ?cx.section,
-                    owner,
-                    key = %key_str,
-                    format = ?format,
-                    error = %error,
-                    "exporting one message failed"
-                );
-                InspectorOutcome {
-                    toasts: vec![(
-                        ToastKind::Danger,
-                        format!("Could not export the message: {error}"),
-                    )],
-                    ..InspectorOutcome::changed()
-                }
-            }
+            Err(error) => InspectorOutcome {
+                toasts: vec![(
+                    ToastKind::Danger,
+                    format!("Could not export the message: {error}"),
+                )],
+                ..InspectorOutcome::changed()
+            },
         }
+    }
+}
+
+/// Logs how writing the message named `key_str` with `picks` ended.
+fn log_export_end<Sec: Debug>(
+    section: Sec,
+    owner: u64,
+    key_str: &str,
+    picks: ExportPicks,
+    result: &Result<(), String>,
+) {
+    let ExportPicks { format, metadata } = picks;
+    match result {
+        Ok(()) => info!(
+            ?section,
+            owner,
+            key = %key_str,
+            ?format,
+            metadata,
+            "exported one message"
+        ),
+        Err(error) => warn!(
+            ?section,
+            owner,
+            key = %key_str,
+            ?format,
+            metadata,
+            error = %error,
+            "exporting one message failed"
+        ),
     }
 }
 
@@ -441,19 +477,6 @@ fn dialog_failed<R: ListRecord, Sec>(error: &str) -> InspectorOutcome<R, Sec> {
     }
 }
 
-/// The part of `body` the inspector shows, and the caption saying it was cut.
-pub fn shown_body(body: &str) -> (&str, Option<String>) {
-    if body.len() <= BODY_DISPLAY_CAP {
-        return (body, None);
-    }
-    let caption = format!(
-        "Showing the first {}. Copy body copies all {}.",
-        format_bytes_to_string(BODY_DISPLAY_CAP as u64),
-        format_bytes_to_string(body.len() as u64)
-    );
-    (cut_at_char_boundary(body, BODY_DISPLAY_CAP), Some(caption))
-}
-
 /// `record` as pretty JSON, with its own field names.
 ///
 /// # Errors
@@ -469,12 +492,12 @@ pub fn export_file_name(stem: &str, format: ExportFormat) -> String {
     format!("{stem}.{}", format.extension())
 }
 
-/// The options for writing one message to `destination`. The archive's export log is not
-/// touched by a single-message export, so the skip and condense settings stay off.
-pub fn export_options(format: ExportFormat, metadata: bool, destination: &Path) -> ExportOptions {
+/// The options for writing one message to `destination` with `picks`. The archive's export log is
+/// not touched by a single-message export, so the skip and condense settings stay off.
+pub fn export_options(picks: ExportPicks, destination: &Path) -> ExportOptions {
     ExportOptions {
-        format,
-        include_metadata: metadata,
+        format: picks.format,
+        include_metadata: picks.metadata,
         condense_output: false,
         use_local_time: false,
         export_folder: destination

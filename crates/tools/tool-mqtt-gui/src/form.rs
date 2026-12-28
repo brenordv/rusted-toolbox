@@ -13,14 +13,15 @@ use mqtt_core::config::{
     password_secret_name,
 };
 use mqtt_core::connection::{
-    TopicFilter, check_host, check_password_pairing, check_port, check_username,
+    Qos, TopicFilter, check_host, check_password_pairing, check_port, check_username,
     plain_password_notice,
 };
 use rune::TextEdit;
 use std::path::Path;
 
-/// The QoS levels, in the order the sheet shows them.
-pub const QOS_LEVELS: [u8; 3] = [0, 1, 2];
+/// The QoS levels, in the order a QoS switch shows them.
+pub const QOS_CHOICES: [Qos; 3] = [Qos::AtMostOnce, Qos::AtLeastOnce, Qos::ExactlyOnce];
+/// The segments of a QoS switch, one for each of [`QOS_CHOICES`].
 pub const QOS_LABELS: [&str; 3] = ["0", "1", "2"];
 
 /// What the password field says while the form no longer has the password it had.
@@ -85,6 +86,11 @@ impl FieldIssues {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Whether the form names no broker: its host or its port has an issue.
+    pub fn no_broker(&self) -> bool {
+        self.host.is_some() || self.port.is_some()
+    }
 }
 
 /// The connection sheet's state. `Debug` prints no field text.
@@ -99,7 +105,7 @@ pub struct ConnectForm {
     password: Password,
     /// One topic filter per line.
     pub topics: TextEdit,
-    /// One of [`QOS_LEVELS`], for every topic filter.
+    /// The level of one of [`QOS_CHOICES`], for every topic filter.
     pub qos: u8,
     /// Set only through the folder picker, which the state machine guards.
     pub data_folder: String,

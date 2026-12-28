@@ -347,6 +347,19 @@ pub fn publish_sheet(size: (f32, f32)) -> Harness {
     h
 }
 
+/// [`publish_sheet`] with [`HOME_BROKER`] open and `topics` as its topic filters.
+pub fn home_publish_sheet(size: (f32, f32), topics: &str) -> Harness {
+    let mut h = publish_sheet(size);
+    let request = pick(&mut h, HOME_BROKER);
+    h.deliver(Input::ProfileLoaded {
+        request,
+        result: Ok(ConfigLoad::Loaded(Box::new(home_config()))),
+    });
+    h.rt.state.form.topics.replace_text(topics);
+    h.take_calls();
+    h
+}
+
 /// The window after a connect whose prepare failed with `error`.
 pub fn failed_with(size: (f32, f32), error: &str) -> Harness {
     let mut h = preparing(size);
@@ -463,6 +476,16 @@ pub fn picker_open(size: (f32, f32)) -> Harness {
     let mut h = profiles_sheet(size);
     h.press(PICKER);
     h
+}
+
+/// The options of the open picker's list.
+pub fn picker_options(h: &Harness) -> Vec<String> {
+    let list = shared::element(&h.rt, "profile-picker-content").path;
+    h.rt.elements()
+        .into_iter()
+        .filter(|element| element.role == "option" && element.path.starts_with(&list))
+        .filter_map(|element| element.label)
+        .collect()
 }
 
 /// Picks the profile labeled `label` in the open sheet and returns its load's request.

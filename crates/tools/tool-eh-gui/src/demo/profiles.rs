@@ -2,13 +2,15 @@
 //! demo's temporary root, and the seeded sheet states over them.
 
 use super::DEMO_CONNECTION_STRING;
-use crate::services::{listed_profiles, open_secrets};
+use crate::services::listed_profiles;
 use crate::state::{AppState, Effect, Input, SheetPurpose};
 use anyhow::Context;
 use common_capture_store::config_file::{CONFIG_FILE_NAME, StoredSecret};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::open_secrets;
 use common_capture_store::workspace::Workspace;
 use common_utils::string_utils::SecretString;
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig, save_config,
 };
@@ -86,8 +88,10 @@ fn save_profile(
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).with_context(|| format!("Failed to create profile {name}"))?;
     let paths = DataPaths::new(dir.join(&config.storage.base_data_folder));
-    open_secrets(&paths, |secrets| save_config(&dir, config, secrets, given))
-        .with_context(|| format!("Failed to save profile {name}"))
+    open_secrets(&paths, &EH_TOOL, |secrets| {
+        save_config(&dir, config, secrets, given)
+    })
+    .with_context(|| format!("Failed to save profile {name}"))
 }
 
 /// Opens the sheet on `state` and answers its listing on the spot (a seeded state runs no

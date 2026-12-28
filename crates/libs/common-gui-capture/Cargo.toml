@@ -29,6 +29,7 @@ chrono = { workspace = true }
 regex = { workspace = true }
 rune = { workspace = true }
 rune-kit = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -39,7 +40,6 @@ common-gui-rune = { workspace = true, features = ["test-harness"] }
 
 # External
 rstest = { workspace = true }
-serde = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }

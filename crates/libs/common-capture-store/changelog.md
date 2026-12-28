@@ -11,3 +11,5 @@
   `config`), `ExportSettings`. `workspace`: `WorkspaceSpec`, `Workspace`, `ProfileName`,
   `Profile`, `ProfileEntry`, `ProfileState`, `ProfilesAdoption`, `ConfigHome`.
   `SecretsStore::retain`. Lifted from `eh-persistence`.
+- `secret_store::open_secrets` opens the secrets file for one function at a time in a process, so
+  two threads do not collide on its lock. Moved from `eh-gui`.

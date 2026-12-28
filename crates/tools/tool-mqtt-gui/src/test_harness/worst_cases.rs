@@ -345,7 +345,7 @@ fn the_inspector_shows_the_start_of_the_largest_body_and_copies_all_of_it() {
 }
 
 #[test]
-fn a_body_that_could_reverse_text_stays_in_the_body_view_and_is_copied_as_it_arrived() {
+fn a_body_that_could_reverse_text_shows_without_those_characters_and_is_copied_as_it_arrived() {
     const BODY: &str = "on\u{1b}[31m\u{7}\r\nof\u{202e}f";
     let event = received(publish("home/hall", BODY.as_bytes()), 1);
     let (mut h, _) = reading(WORKSPACE_SIZE, vec![event]);
@@ -353,15 +353,14 @@ fn a_body_that_could_reverse_text_stays_in_the_body_view_and_is_copied_as_it_arr
     h.press("s1");
     h.press("copy-body");
 
-    let body = format!("{}/", shared::element(&h.rt, "inspector-body").path);
-    let outside: Vec<String> =
+    let unsafe_texts: Vec<String> =
         h.rt.elements()
             .into_iter()
-            .filter(|element| !element.path.starts_with(&body))
             .flat_map(|element| element.text.into_iter().chain(element.label))
             .filter(|text| text.contains(['\u{1b}', '\u{7}', '\u{202e}', '\r']))
             .collect();
-    assert_eq!(outside, Vec::<String>::new());
+    assert_eq!(unsafe_texts, Vec::<String>::new());
+    assert!(h.has_text("on [31m \nof f"));
     assert_eq!(h.clipboard_text().as_deref(), Some(BODY));
 }
 

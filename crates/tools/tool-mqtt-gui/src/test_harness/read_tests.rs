@@ -17,6 +17,7 @@ use crate::views::{DISCONNECT_KEY, PILL_KEY, READ_METADATA_KEY, REFUSED_KEY, TOP
 use chrono::TimeDelta;
 use common_capture::filters::{CaptureFilters, TextFilter};
 use common_capture_store::export::ExportFormat;
+use common_gui_capture::inspector::ExportPicks;
 use common_gui_capture::list::ROW_CAP;
 use common_gui_capture::rules::{RulesForm, TextMode};
 use common_gui_capture::views::search::SEARCH_KEY;
@@ -454,6 +455,7 @@ fn an_export_is_offered_a_name_without_the_topic_and_writes_what_was_picked() {
             owner: id,
             key: ("home/kitchen".to_owned(), 42),
             key_str: "s42".to_owned(),
+            picks: ExportPicks::default(),
             result: Err(long_error()),
             now: at(),
         },
@@ -560,12 +562,26 @@ fn with_the_inspector_open_every_column_keeps_its_width_inside_the_row(
 fn at_the_smallest_window_the_list_keeps_a_row_and_nothing_around_it_scrolls() {
     let h = inspecting(WORKSPACE_MIN);
 
-    let shell = shared::rect(&h.rt, "shell");
+    let past = shared::past_the_window(&h.rt, WORKSPACE_MIN);
     let list = shared::rect(&h.rt, "read-list");
 
-    assert_eq!([shell[2], shell[3]], [WORKSPACE_MIN.0, WORKSPACE_MIN.1]);
+    assert!(past.is_empty(), "{past:#?}");
     assert!(list[3] >= LIST_ROW_HEIGHT, "the list is {} high", list[3]);
     assert!(shared::bottom(&h.rt, "read-list") <= WORKSPACE_MIN.1 + 0.5);
+}
+
+#[test]
+fn the_tallest_read_rules_leave_apply_and_clear_in_the_smallest_window() {
+    let mut s = state();
+    s.read.rules.text_mode = TextMode::Regex;
+    s.read.rules.text.replace_text("order-(north|south");
+    let h = Harness::new(s, WORKSPACE_MIN);
+
+    for key in ["apply-rules", "clear-rules"] {
+        let button = shared::element(&h.rt, key);
+        assert!(button.visible[3] + 0.5 >= button.rect[3], "{button:?}");
+        assert!(shared::bottom(&h.rt, key) <= WORKSPACE_MIN.1, "{key}");
+    }
 }
 
 #[test]

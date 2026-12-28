@@ -153,7 +153,8 @@ pub struct PressContext<'a> {
 #[derive(Debug, Default)]
 pub struct SendState {
     pub composer: Composer,
-    /// Set by the first Send press with issues, so an untouched composer shows none.
+    /// Set by a Send press with issues and cleared when a run starts, so an untouched composer
+    /// shows none, and fields edited during a run do not hide how it ended.
     pub show_issues: bool,
     /// What the connection form names, recomputed only when the form may have changed.
     pub destination: Destination,
@@ -169,7 +170,8 @@ impl SendState {
         self.destination = Destination::of(form);
     }
 
-    /// The composer's issues as they show now: none until the first press with issues.
+    /// The composer's issues as they show now: none unless the last press that was not ignored
+    /// had issues.
     pub fn shown_issues(&self) -> SendIssues {
         if self.show_issues {
             self.composer.issues(self.destination.is_ready())
@@ -229,6 +231,7 @@ impl SendState {
                 return SendOutcome::changed();
             }
         };
+        self.show_issues = false;
         self.next_run += 1;
         let run = self.next_run;
         let cancel = Arc::new(AtomicBool::new(false));

@@ -237,6 +237,40 @@ pub fn text_visible<S: 'static>(rt: &Runtime<S>, needle: &str) -> bool {
     })
 }
 
+/// Whether the box `inner` lies inside the box `outer`, both `[x, y, width, height]`.
+pub fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
+    x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
+}
+
+/// Whether the box `rect` lies inside a window `size` large.
+pub fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
+    inside(rect, [0.0, 0.0, size.0, size.1])
+}
+
+/// The elements whose box passes an edge of a window `size` large, as `path: [x, y, width,
+/// height]`. What sits inside a scroll viewport is left out, since the viewport can bring it into
+/// view, and so is what sits in a box with no width or height, a closed pane; a viewport that
+/// itself passes the edge is not.
+pub fn past_the_window<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> Vec<String> {
+    let elements = rt.elements();
+    elements
+        .iter()
+        .filter(|element| {
+            let scrolls = || {
+                element
+                    .parent
+                    .is_some_and(|parent| rt.scroll_at_bottom(&elements[parent].path).is_some())
+            };
+            let closed = || {
+                std::iter::successors(element.parent, |&at| elements[at].parent)
+                    .any(|at| elements[at].rect[2] < 0.5 || elements[at].rect[3] < 0.5)
+            };
+            !inside_window(element.rect, size) && !element.exiting && !scrolls() && !closed()
+        })
+        .map(|element| format!("{}: {:?}", element.path, element.rect))
+        .collect()
+}
+
 /// The key of the focused element, when it has one.
 pub fn focused_key<S: 'static>(rt: &Runtime<S>) -> Option<String> {
     rt.elements()

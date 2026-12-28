@@ -18,13 +18,14 @@ use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::send::{SendInput, SendRequest};
 use crate::services::{
     AppPort, ConnectRequest, CreateRequest, SaveRequest, Services, created_profile, filter_hook,
-    listed_profiles, loaded_profile, open_secrets, spawn_tick,
+    listed_profiles, loaded_profile, spawn_tick,
 };
 use crate::state::{AppState, Input, Section, SheetPurpose};
 use crate::tasks::StoreSlot;
 use anyhow::Context;
 use common_capture_store::export::{DiskWriteConfig, ExportOptions};
 use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::open_secrets;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::bridge::{SessionSink, spawn_session};
@@ -34,6 +35,7 @@ use common_gui_capture::runtime::{
     spawn_rebuild, spawn_search_archive,
 };
 use common_gui_rune::notices::{ToastInput, ToastKind};
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::save_config;
 use eh_persistence::export::WritingSink;
 use rune::AppHandle;
@@ -528,7 +530,7 @@ impl Services for DemoServices {
         let dir = save_dir(&root, &request.dir);
         self.rt.spawn(async move {
             let saved = tokio::task::spawn_blocking(move || {
-                open_secrets(&data_paths(&root), |secrets| {
+                open_secrets(&data_paths(&root), &EH_TOOL, |secrets| {
                     save_config(&dir, &request.config, secrets, &request.given)
                 })
             })

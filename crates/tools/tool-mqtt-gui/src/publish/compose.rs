@@ -15,9 +15,6 @@ pub const COMPOSE_WORDS: ComposeWords = ComposeWords {
 };
 const EMPTY_BODY_ISSUE: &str = "An empty message only clears a retained message; turn on Retain";
 
-/// The QoS levels, in the order the section shows them.
-pub const QOS_CHOICES: [Qos; 3] = [Qos::AtMostOnce, Qos::AtLeastOnce, Qos::ExactlyOnce];
-
 /// A part of the Publish section that can hold an issue, in the order focus visits them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PublishField {

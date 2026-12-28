@@ -17,6 +17,7 @@ use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::ExportPicks;
 use mqtt_core::config::MqttConfig;
 use mqtt_core::publisher::{PublishEnd, PublishProgress};
 use mqtt_core::session::SessionEnd;
@@ -259,6 +260,7 @@ impl Sequence {
                 owner,
                 key,
                 key_str: String::new(),
+                picks: ExportPicks::default(),
                 result: Ok(()),
                 now: self.h.now(),
             },

@@ -3,9 +3,9 @@
 
 use super::list::{ListHost, copy_selected_body};
 use super::whole_text_tooltip;
+use crate::body::ShownBody;
 use crate::inspector::{
     ExportPhase, FeedbackKind, InspectorInput, InspectorState, export_file_name, record_json,
-    shown_body,
 };
 use crate::list::{ListRecord, Selected};
 use common_capture_store::export::ExportFormat;
@@ -44,6 +44,9 @@ pub struct InspectorSpec<R: ListRecord> {
     pub file_stem: fn(&R) -> String,
     /// The Metadata switch's key.
     pub metadata_switch_key: &'static str,
+    /// The key of the viewport the inspector scrolls in, one for each section, so no section
+    /// shows its inspector where another one was scrolled to.
+    pub scroll_key: &'static str,
 }
 
 /// An app state whose message lists each have an inspector.
@@ -100,17 +103,17 @@ pub fn inspector_pane<S: InspectorHost<R>, R: ListRecord>(
         .child((spec.metadata)(k, selected))
         .child(actions::<S, R>(state, k, selected, section))
         .child(export::<S, R>(state, k, section, spec))
-        .child(body(k, message.body()));
-    col()
-        .key("inspector-scroll")
+        .child(body(k, selected.shown()));
+    let viewport = col()
+        .key(spec.scroll_key)
         .w_full()
         .h_full()
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(pane)
-        .scroll_bar(k)
+        .child(pane);
+    state.scroll.watch(viewport).scroll_bar(k)
 }
 
 /// The title taking the row's free width: the lead, then the tail right beside it.
@@ -262,14 +265,16 @@ fn open_export_dialog<S: InspectorHost<R>, R: ListRecord>(
     }
     s.inspector_input(section, InspectorInput::ExportPressed);
     let state = s.inspector(section);
-    let (owner, key) = match &state.export {
-        ExportPhase::Picking { owner, key, .. } => (*owner, key.clone()),
+    let (owner, key, format) = match &state.export {
+        ExportPhase::Picking {
+            owner, key, picks, ..
+        } => (*owner, key.clone(), picks.format),
         ExportPhase::Idle | ExportPhase::Running { .. } => return,
     };
     let file_name = state
         .selected
         .as_ref()
-        .map(|selected| export_file_name(&file_stem(&selected.message), state.format));
+        .map(|selected| export_file_name(&file_stem(&selected.message), format));
     let options = FileDialogOptions {
         title: "Export the message".to_owned(),
         file_name,
@@ -284,13 +289,12 @@ fn open_export_dialog<S: InspectorHost<R>, R: ListRecord>(
     });
 }
 
-fn body(k: &Kit, body: &str) -> El {
-    let (shown, caption) = shown_body(body);
+fn body(k: &Kit, shown: &ShownBody) -> El {
     let mut area = col().key("inspector-body").w_full().gap(SPACE_SM);
-    if let Some(caption) = caption {
-        area = area.child(parts::caption(k, &caption));
+    if let Some(caption) = shown.caption() {
+        area = area.child(parts::caption(k, caption));
     }
-    area.child(parts::body_text(k, shown))
+    area.child(parts::body_text(k, shown.text()))
 }
 
 #[cfg(test)]

@@ -8,8 +8,8 @@
   granted, and the session log. The session log names each granted and each refused topic filter.
 - Read section: a live list of the newest 5,000 messages, with a quick search over the topic and the
   body. The statistics above the list count the messages, and list the busiest topics.
-- The inspector shows one message with its metadata and its body. It copies the message, and exports
-  it to a `txt`, `csv`, or `json` file.
+- The inspector shows one message with its metadata and its body. It indents a body that is valid
+  JSON. It copies the message, and exports it to a `txt`, `csv`, or `json` file.
 - The read rules select the messages that the list and the message files get. The archive stores
   every message.
 - Export section: searches the archive by receive time, text, and topic filter, with a session or

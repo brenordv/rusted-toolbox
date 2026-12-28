@@ -29,6 +29,7 @@ pub static READ_INSPECTOR: InspectorSpec<MqttMessage> = InspectorSpec {
     metadata,
     file_stem,
     metadata_switch_key: READ_METADATA_KEY,
+    scroll_key: "read-inspector-scroll",
 };
 
 /// The Export section's inspector.
@@ -39,6 +40,7 @@ pub static EXPORT_INSPECTOR: InspectorSpec<MqttMessage> = InspectorSpec {
     metadata,
     file_stem,
     metadata_switch_key: EXPORT_METADATA_KEY,
+    scroll_key: "export-inspector-scroll",
 };
 
 impl InspectorHost<MqttMessage> for AppState {

@@ -4,7 +4,7 @@ use chrono::TimeDelta;
 use common_capture::filters::TextFilter;
 use common_capture::stats::StatsSnapshot;
 use common_gui_capture::bridge::test_support::detached_session;
-use common_gui_capture::inspector::{ExportPhase, FeedbackKind, record_json};
+use common_gui_capture::inspector::{ExportPhase, ExportPicks, FeedbackKind, record_json};
 use common_gui_capture::rules;
 use common_gui_capture::search::SearchState;
 use common_gui_capture::session_log::SESSION_LOG_CAP;
@@ -341,8 +341,8 @@ fn export_pressed_opens_the_dialog_for_the_selection() {
 #[test]
 fn a_picked_destination_starts_one_export_with_single_file_options() {
     let mut f = fixture();
-    let key = picking(&mut f);
     f.read.inspector.format = ExportFormat::Json;
+    let key = picking(&mut f);
     let destination = Path::new("out").join("one.json");
 
     let out = f.apply(answer(&key, Ok(Some(destination.clone()))));
@@ -403,6 +403,7 @@ fn done(owner: u64, key: &MessageKey, result: Result<(), String>) -> ReadInput {
         owner,
         key: key.clone(),
         key_str: String::new(),
+        picks: ExportPicks::default(),
         result,
         now: Utc::now(),
     })

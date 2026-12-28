@@ -10,6 +10,7 @@ use crate::services::ConnectRequest;
 use chrono::{DateTime, Utc};
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::bridge;
+use common_gui_capture::session_log::SESSION_LOG_CAP;
 use common_utils::string_utils::display_line;
 use mqtt_core::config::{MqttConfig, TargetConfig, TlsConfig};
 use mqtt_core::connection::{Qos, TopicFilter};
@@ -42,6 +43,21 @@ pub enum Subscription {
 pub(super) struct FilterAnswer {
     granted: Vec<(TopicFilter, Qos)>,
     refused: Vec<TopicFilter>,
+}
+
+impl FilterAnswer {
+    /// How many session log lines tell it: one for each filter.
+    fn line_count(&self) -> usize {
+        self.granted.len() + self.refused.len()
+    }
+}
+
+/// The answer the session log tells, and the line that shows whether the log still tells it.
+pub(super) struct LoggedAnswer {
+    answer: FilterAnswer,
+    /// The id of the answer's first line. For an answer of more than half the log it is the
+    /// last line's: told again at every lost first line, it would push everything else out.
+    mark: u64,
 }
 
 /// The log line of a connection that keeps ending right after it opened. The app makes its own
@@ -430,7 +446,9 @@ impl AppState {
     }
 
     /// The broker answered the topic filters. The session asks again on every connection, so the
-    /// log gets lines only for an answer that differs from the last one it tells.
+    /// log gets lines only for an answer that differs from the last one it tells, or whose lines
+    /// newer ones pushed out. An answer told again reports nothing new, so the pill counts none
+    /// of its lines.
     fn subscribed(&mut self, answer: FilterAnswer, out: &mut Outcome) {
         match &mut self.connection {
             ConnectionState::Connected { subscription, .. } => {
@@ -445,18 +463,40 @@ impl AppState {
             | ConnectionState::Stopping { .. }
             | ConnectionState::Failed(_) => return,
         }
-        if self.logged_answer.as_ref() == Some(&answer) {
+        let told = self
+            .logged_answer
+            .as_ref()
+            .filter(|logged| logged.answer == answer);
+        let oldest = self.session_log.lines().next().map(|line| line.id);
+        if told.is_some_and(|logged| oldest.is_none_or(|oldest| oldest <= logged.mark)) {
             return;
         }
+        let told_before = told.is_some();
         for (filter, qos) in &answer.granted {
             let filter = display_line(filter.as_str().chars());
             self.log_progress(format!("Subscribed to {filter} (QoS {})", qos.level()), out);
         }
         for filter in &answer.refused {
             let filter = display_line(filter.as_str().chars());
-            self.log_line(LogKind::Error, format!("The broker refused {filter}"), out);
+            let line = format!("The broker refused {filter}");
+            if told_before {
+                self.log_seen(LogKind::Error, line, out);
+            } else {
+                self.log_line(LogKind::Error, line, out);
+            }
         }
-        self.logged_answer = Some(answer);
+        let last = self
+            .session_log
+            .lines()
+            .next_back()
+            .map_or(0, |line| line.id);
+        let count = answer.line_count();
+        let mark = if count <= SESSION_LOG_CAP / 2 {
+            (last + 1).saturating_sub(count as u64)
+        } else {
+            last
+        };
+        self.logged_answer = Some(LoggedAnswer { answer, mark });
     }
 
     /// A connect failed or the connection dropped, and the session tries again. The log gets one
@@ -539,8 +579,12 @@ impl AppState {
 
     /// Logs a step that went as it should. The pill's count is a warning, so it leaves it out.
     fn log_progress(&mut self, text: String, out: &mut Outcome) {
-        self.session_log
-            .log(self.clock, LogKind::Connection, None, text, true);
+        self.log_seen(LogKind::Connection, text, out);
+    }
+
+    /// Logs a line the pill does not count.
+    fn log_seen(&mut self, kind: LogKind, text: String, out: &mut Outcome) {
+        self.session_log.log(self.clock, kind, None, text, true);
         out.changed = true;
     }
 

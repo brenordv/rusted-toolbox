@@ -7,7 +7,7 @@ use common_capture::stats::{StatsSnapshot, StatsTracker};
 use common_capture_store::export::ExportOutcome;
 use common_gui_capture::archive::BulkExport;
 use common_gui_capture::bridge::test_support::detached_session;
-use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
+use common_gui_capture::inspector::{ExportPhase, ExportPicks, FeedbackKind};
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use common_gui_capture::rules::RulesForm;
 use eh_core::engine::{EngineCommand, PartitionEnd};
@@ -1395,7 +1395,6 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
     f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     let closed = f.apply(Input::WindowClosed(base_time()));
@@ -1405,6 +1404,7 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
             owner: 1,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1428,6 +1428,7 @@ fn a_failed_message_export_shows_a_danger_toast() {
             owner: 1,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Err("disk full".to_owned()),
             now: base_time(),
         },
@@ -1620,6 +1621,7 @@ fn message_export_done(
             owner,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result,
             now: base_time(),
         },
@@ -1825,7 +1827,6 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
     f.state.archive.inspector.export = ExportPhase::Running {
         owner: 0,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     let closed = f.apply(Input::WindowClosed(base_time()));
@@ -1835,6 +1836,7 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
             owner: 0,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1854,7 +1856,6 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
     f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     f.apply(Input::inspector(
@@ -1863,6 +1864,7 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
             owner: 1,
             key,
             key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },

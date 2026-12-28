@@ -45,7 +45,8 @@ use common_gui_capture::runtime::ShellApp;
 use common_gui_capture::search::Rebuilt;
 pub use common_gui_rune::test_harness::{
     FRAME, SETTLE_FRAMES, a11y_node, a11y_nodes, command, command_mods, element, focus_is_inside,
-    focused_key, has_key, has_text, label_of, press, press_key, rect, settle, text_visible,
+    focused_key, has_key, has_text, inside_window, label_of, press, press_key, rect, settle,
+    text_visible,
 };
 use common_gui_rune::test_harness::{clipboard_text, type_into, use_memory_clipboard};
 use eh_core::engine::{EngineCommand, EngineEvent};

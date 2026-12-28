@@ -4,6 +4,7 @@
 //! the only test in its binary, so a global subscriber sees every event of the run.
 
 use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::open_secrets;
 use common_capture_store::workspace::Workspace;
 use common_gui_capture::bridge::UiPort;
 use common_gui_capture::views::profiles::{
@@ -15,7 +16,7 @@ use common_utils::string_utils::SecretString;
 use eh_core::engine::{EngineEvent, RunSummary};
 use eh_gui::bridge::{EngineDone, SessionPort, UiDelivery};
 use eh_gui::form::{AuthChoice, CredentialChoice};
-use eh_gui::services::{ConnectRequest, created_profile, open_secrets, prepare_session};
+use eh_gui::services::{ConnectRequest, created_profile, prepare_session};
 use eh_gui::state::{
     AppState, ConnectionState, ERROR_PREVIEW_CHARS, Input, Section, error_preview,
 };
@@ -28,6 +29,7 @@ use eh_gui::test_harness::journeys::{
 };
 use eh_gui::test_harness::services::ServiceCall;
 use eh_gui::views::details::FAILURE_KEY;
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::SensitiveValues;
 use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
 use std::io::Write;
@@ -240,7 +242,7 @@ struct StoredCreate {
 /// fails; `new_profile` reuses the folder, which has no `config.json`.
 fn create_from_stored(root: &Path, stored: &str, fail: bool) -> StoredCreate {
     let source = DataPaths::new(root.join("source"));
-    open_secrets(&source, |secrets| {
+    open_secrets(&source, &EH_TOOL, |secrets| {
         secrets.put(
             CONNECTION_STRING_SECRET,
             &SecretString::from(stored.to_owned()),
@@ -279,9 +281,11 @@ fn create_from_stored(root: &Path, stored: &str, fail: bool) -> StoredCreate {
         None
     } else {
         let paths = DataPaths::new(folder.join(".eh-data"));
-        open_secrets(&paths, |secrets| secrets.get(CONNECTION_STRING_SECRET))
-            .unwrap()
-            .map(|value| value.expose().to_owned())
+        open_secrets(&paths, &EH_TOOL, |secrets| {
+            secrets.get(CONNECTION_STRING_SECRET)
+        })
+        .unwrap()
+        .map(|value| value.expose().to_owned())
     };
     StoredCreate {
         harness: h,

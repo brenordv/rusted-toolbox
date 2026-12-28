@@ -80,7 +80,7 @@ impl AppState {
             };
         }
         let issues = self.form.issues();
-        if issues.host.is_some() || issues.port.is_some() {
+        if issues.no_broker() {
             return Destination::Missing;
         }
         let target = self.form.target();

@@ -170,11 +170,6 @@ fn shows_whole(h: &Harness, needle: &str) -> bool {
     })
 }
 
-fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
-    let [x, y, width, height] = rect;
-    x >= -0.5 && y >= -0.5 && x + width <= size.0 + 0.5 && y + height <= size.1 + 0.5
-}
-
 #[test]
 fn the_tallest_search_form_scrolls_above_search_at_the_smallest_window() {
     let mut s = state();
@@ -192,11 +187,11 @@ fn the_tallest_search_form_scrolls_above_search_at_the_smallest_window() {
     let filter = shared::rect(&h.rt, TOPIC_FILTER_KEY);
     assert!(filter[1] >= viewport[1] && filter[1] + filter[3] <= viewport[1] + viewport[3]);
     for rect in actions {
-        assert!(inside_window(rect, WORKSPACE_MIN), "{rect:?}");
+        assert!(shared::inside_window(rect, WORKSPACE_MIN), "{rect:?}");
         assert!(rect[1] >= viewport[1] + viewport[3] - 0.5, "{rect:?}");
     }
-    let shell = shared::rect(&h.rt, "shell");
-    assert_eq!([shell[2], shell[3]], [WORKSPACE_MIN.0, WORKSPACE_MIN.1]);
+    let past = shared::past_the_window(&h.rt, WORKSPACE_MIN);
+    assert!(past.is_empty(), "{past:#?}");
 }
 
 #[test]
@@ -574,13 +569,16 @@ fn the_export_bar_stays_inside_the_smallest_window_beside_the_inspector() {
     let [x, _, width, _] = shared::rect(&h.rt, "export-content");
     let edges = (x + SPACE_LG - 0.5, x + width - SPACE_LG + 0.5);
     for bar in bars {
-        assert!(inside_window(bar, WORKSPACE_MIN), "{bar:?}");
+        assert!(shared::inside_window(bar, WORKSPACE_MIN), "{bar:?}");
         let inside = bar[0] >= edges.0 && bar[0] + bar[2] <= edges.1;
         assert!(inside, "{bar:?} leaves {edges:?}");
     }
     for key in ["bulk-details", "bulk-done"] {
         let button = shared::rect(&h.rt, key);
-        assert!(inside_window(button, WORKSPACE_MIN), "{key} {button:?}");
+        assert!(
+            shared::inside_window(button, WORKSPACE_MIN),
+            "{key} {button:?}"
+        );
     }
 }
 

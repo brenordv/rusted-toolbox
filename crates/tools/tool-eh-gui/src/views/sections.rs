@@ -116,7 +116,7 @@ fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
 
 pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
     match s.section {
-        Section::Read => read::rules::sidebar(s, k, layer),
+        Section::Read => read::rules::sidebar(s, cx, k, layer),
         Section::Export => export::sidebar(s, cx, k, layer),
         Section::Send => send::sidebar::sidebar(s, k, layer),
     }

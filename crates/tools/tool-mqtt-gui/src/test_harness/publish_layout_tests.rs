@@ -6,13 +6,14 @@ use super::scenes::{composed, pick_pacing, wheel_to_the_end};
 use super::{Harness, lists, shared};
 use crate::publish::status::NO_CONFIRMATION;
 use crate::state::{Input, Section};
-use crate::views::publish::sidebar::{COUNT_KEY, RETAIN_KEY, SCROLL_KEY};
+use crate::views::publish::sidebar::{COUNT_KEY, INTERVAL_KEY, RETAIN_KEY, SCROLL_KEY};
 use crate::views::publish::{
     CANCEL_KEY, DETAIL_KEY, DETAILS_KEY, PHASE_KEY, PUBLISH_KEY, TOPIC_KEY,
 };
 use chrono::TimeDelta;
 use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use mqtt_core::publisher::PublishEnd;
+use rune::Key;
 use serde_json::Value;
 
 /// The announced words of the phase, whose node must be a polite live region.
@@ -157,8 +158,32 @@ fn the_tallest_sidebar_scrolls_inside_and_the_action_row_stays_at_the_smallest_w
     for rect in [row, shared::rect(&h.rt, "publish-action-row")] {
         assert!(rect[1] + rect[3] <= WORKSPACE_MIN.1 + 0.5, "{rect:?}");
     }
-    let shell = shared::rect(&h.rt, "shell");
-    assert_eq!([shell[2], shell[3]], [WORKSPACE_MIN.0, WORKSPACE_MIN.1]);
+    let past = shared::past_the_window(&h.rt, WORKSPACE_MIN);
+    assert!(past.is_empty(), "{past:#?}");
+}
+
+#[test]
+fn a_field_that_tab_reaches_shows_with_its_issue() {
+    let mut s = home_open();
+    compose(&mut s, "home/office", "21.4");
+    bad_interval(&mut s);
+    bad_count(&mut s);
+    s.publish.composer.retain = true;
+    let mut h = Harness::new(s, WORKSPACE_MIN);
+    h.start_session();
+    h.section_chord(Section::Publish);
+    h.press(PUBLISH_KEY);
+
+    for _ in 0..30 {
+        h.key(Key::Tab);
+        if shared::focus_is_inside(&h.rt, INTERVAL_KEY) {
+            break;
+        }
+    }
+
+    assert!(shared::focus_is_inside(&h.rt, INTERVAL_KEY));
+    let block = shared::element(&h.rt, "publish-interval-group");
+    assert!(block.visible[3] + 0.5 >= block.rect[3], "{block:?}");
 }
 
 /// Where the texts keyed `text` end and where the button keyed `button` starts.
