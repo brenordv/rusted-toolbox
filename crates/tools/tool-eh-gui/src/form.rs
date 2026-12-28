@@ -58,22 +58,6 @@ impl CredentialChoice {
     }
 }
 
-/// The disk-write modes in the order the sheet shows them.
-pub const DISK_WRITE_MODES: [DiskWriteMode; 3] = [
-    DiskWriteMode::Off,
-    DiskWriteMode::Immediate,
-    DiskWriteMode::AtEnd,
-];
-pub const DISK_WRITE_LABELS: [&str; 3] = ["Off", "Immediate", "At end"];
-
-pub fn disk_write_index(mode: DiskWriteMode) -> usize {
-    match mode {
-        DiskWriteMode::Off => 0,
-        DiskWriteMode::Immediate => 1,
-        DiskWriteMode::AtEnd => 2,
-    }
-}
-
 /// A secret the form either takes as typed text or knows is in the data folder's secrets file.
 /// A stored secret's bytes never enter the form: while `stored` is set the edit stays empty, and
 /// the first edit switches the field to typed.

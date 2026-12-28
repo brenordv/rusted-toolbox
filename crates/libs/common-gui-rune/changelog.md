@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
+- The generic design parts of `eh-gui` are here. A workspace window takes them from this crate.
+- `tokens`: the sizes of a workspace window, and `EMPTY_STATE_WIDTH`.
+- `motion`: `LAYOUT`, `SURFACE`, `SURFACE_EXIT`, `SURFACE_PAIR`, and `TOAST_PULSE`.
+- The crate root: `floating_tint`, `selection_fill`, and `selected_secondary_text`. The contrast
+  test covers their pairs.
+- `parts`: the parts of a workspace window. The readme lists them. `body_editor` takes its label
+  from the caller.
+- New part `toolbar_reason`: a muted line under the toolbar that says why a toolbar control is
+  disabled.
+- New modules: `panes`, `metrics`, `toast`, `icons`, and `notices`. `notices` holds the toast stack
+  and the error details sheet, and `NoticeHost` connects them to an app state.
+- The Lucide icons and their license are in `assets/icons`.
+- `DESIGN.md` has the new section 14, "The workspace window". Section 13 keeps only the
+  differences of `eh-gui`.
+- New dependency: `chrono`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,
   and the app's `shown` hook run from `on_ready` (which a headless run reaches with

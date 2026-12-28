@@ -10,8 +10,6 @@ use crate::archive::ArchiveInput;
 use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
-use crate::bridge::test_support::detached_session;
-use crate::design::tokens::WINDOW_SIZE;
 use crate::read::ReadInput;
 use crate::read::inspector::InspectorInput;
 use crate::read::rows::ROW_CAP;
@@ -19,11 +17,15 @@ use crate::read::search::RebuildRequest;
 use crate::read::test_support::captured;
 use crate::send::SendInput;
 use crate::send::run::SendRun;
-use crate::state::{AppState, Input, ListSection, MAX_TOASTS, NO_WORKSPACE, Section};
+use crate::state::{AppState, Input, ListSection, PICKER_WORDS, Section};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::search::SearchCursor;
 use common_capture_store::workspace::{ConfigHome, ProfileEntry};
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::profiles::{NO_WORKSPACE, home_label};
+use common_gui_rune::notices::MAX_TOASTS;
+use common_gui_rune::tokens::WORKSPACE_SIZE;
 use eh_core::engine::EngineEvent;
 use eh_core::models::MessageKey;
 use eh_core::producer::{SendEnd, SendSummary};
@@ -148,7 +150,7 @@ fn window(mix: Mix) -> Harness {
     };
     s.form.connection_string.edit_mut().replace_text(ORDERS);
     s.send.refresh_destination(&s.form);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.settle_frames = STEP_FRAMES;
     h
 }
@@ -317,7 +319,7 @@ impl Sequence {
         if self.h.state().data_folder_lock().is_some() {
             self.refused_picks += 1;
         }
-        let label = crate::state::home_label(&home);
+        let label = home_label(&home, &PICKER_WORDS);
         self.h.deliver(Input::ProfilePicked(home));
         format!("pick {label}")
     }
@@ -789,7 +791,8 @@ impl Sequence {
                     );
                 }
                 ServiceCall::ListProfiles { request, .. } => self.open.push(Open::List(request)),
-                ServiceCall::LoadProfile { request, dir } => {
+                ServiceCall::LoadProfile { request, home } => {
+                    let dir = home.dir().to_path_buf();
                     self.open.push(Open::Load { request, dir });
                 }
                 ServiceCall::CreateProfile(request) => self.open.push(Open::Create {

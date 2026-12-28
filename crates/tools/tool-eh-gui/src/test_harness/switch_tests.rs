@@ -2,13 +2,13 @@ use super::sweep_tests::{export_selected, orders_form, read_selected, send_idle}
 use super::worst_cases::long_text;
 use super::{FRAME, Harness, a11y_node, element, focused_key, lists, rect, text_visible};
 use crate::bridge::UiDelivery;
-use crate::design::tokens::{WINDOW_MIN, WINDOW_SIZE};
 use crate::state::{AppState, Input};
 use crate::views::{
     BULK_METADATA_KEY, CONDENSE_KEY, EXPORT_METADATA_KEY, LOCAL_TIME_KEY, PARTITIONS_SCROLL_KEY,
     PILL_SCROLL_KEY, READ_METADATA_KEY, SKIP_EXPORTED_KEY, SWITCH_KEY,
 };
 use common_capture::stats::{SourceStats, StatsSnapshot};
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 use eh_core::engine::EngineEvent;
 use rstest::rstest;
 use rune::Key;
@@ -57,7 +57,7 @@ fn the_label_the_gap_the_switch_and_space_each_toggle_a_labeled_switch_once(
     #[case] key: &str,
     #[case] on: fn(&AppState) -> bool,
 ) {
-    let mut h = build(WINDOW_SIZE);
+    let mut h = build(WORKSPACE_SIZE);
     let before = on(h.state());
     let (gap_x, gap_y) = gap_centre(&h, key);
 
@@ -90,7 +90,7 @@ fn a_labeled_switch_is_one_switch_node_named_by_its_label(
     #[case] key: &str,
     #[case] label: &str,
 ) {
-    let h = build(WINDOW_SIZE);
+    let h = build(WORKSPACE_SIZE);
 
     let tree = h.a11y();
 
@@ -105,7 +105,7 @@ fn a_labeled_switch_is_one_switch_node_named_by_its_label(
 
 #[test]
 fn a_labeled_switch_reads_checked_after_a_toggle() {
-    let mut h = send_idle(WINDOW_SIZE);
+    let mut h = send_idle(WORKSPACE_SIZE);
     let before = lists(
         a11y_node(&h.a11y(), SWITCH_KEY).unwrap(),
         "states",
@@ -130,7 +130,7 @@ fn the_metadata_switch_and_its_label_fit_the_narrowest_inspector(
     #[case] build: fn((f32, f32)) -> Harness,
     #[case] key: &str,
 ) {
-    let h = build(WINDOW_MIN);
+    let h = build(WORKSPACE_MIN);
     let [ix, iy, iw, ih] = rect(&h.rt, "inspector");
 
     let parts = [key.to_owned(), format!("{key}-label")].map(|part| rect(&h.rt, &part));
@@ -192,14 +192,14 @@ fn long_pill(size: (f32, f32)) -> (Harness, String) {
         events: errors,
         stats: None,
     }));
-    let oldest = h.state().read.session_log[0].id;
+    let oldest = h.state().read.log.lines().next().unwrap().id;
     h.press("pill");
     (h, format!("log-details-{oldest}"))
 }
 
 #[test]
 fn the_pill_popover_keeps_long_rows_inside_and_scrolls_to_its_last_line() {
-    let (mut h, last) = long_pill(WINDOW_MIN);
+    let (mut h, last) = long_pill(WORKSPACE_MIN);
     let content = element(&h.rt, "pill-popover-content");
     let outside = sideways_outside(&h, "pill-popover-content");
     let below_fold = !centred_inside(&h, &last, PILL_SCROLL_KEY);
@@ -211,7 +211,7 @@ fn the_pill_popover_keeps_long_rows_inside_and_scrolls_to_its_last_line() {
 
     assert!(outside.is_empty(), "{outside:#?}");
     assert!(
-        inside_window(content.rect, WINDOW_MIN),
+        inside_window(content.rect, WORKSPACE_MIN),
         "{:?}",
         content.rect
     );
@@ -223,7 +223,7 @@ fn the_pill_popover_keeps_long_rows_inside_and_scrolls_to_its_last_line() {
 #[test]
 fn tab_brings_the_pill_popovers_last_details_button_into_view() {
     const MOST_TABS: usize = 80;
-    let (mut h, last) = long_pill(WINDOW_MIN);
+    let (mut h, last) = long_pill(WORKSPACE_MIN);
     let below_fold = !centred_inside(&h, &last, PILL_SCROLL_KEY);
 
     let mut tabs = 0;
@@ -241,7 +241,7 @@ fn tab_brings_the_pill_popovers_last_details_button_into_view() {
     assert_eq!(focused_key(&h.rt).as_deref(), Some(last.as_str()));
     assert!(centred_inside(&h, &last, PILL_SCROLL_KEY));
     assert!(centred_inside(&h, &last, "pill-popover-content"));
-    assert!(inside_window(rect(&h.rt, &last), WINDOW_MIN));
+    assert!(inside_window(rect(&h.rt, &last), WORKSPACE_MIN));
 }
 
 /// A session over 32 partitions, each past ten million messages, with the partitions popover
@@ -274,7 +274,7 @@ fn many_partitions(size: (f32, f32)) -> Harness {
 
 #[test]
 fn the_partitions_popover_shows_short_lines_and_scrolls_to_its_last_partition() {
-    let mut h = many_partitions(WINDOW_MIN);
+    let mut h = many_partitions(WORKSPACE_MIN);
     let content = element(&h.rt, "partitions-popover-content");
     let outside = sideways_outside(&h, "partitions-popover-content");
     let last_hidden = !text_visible(&h.rt, "Partition 31");
@@ -288,7 +288,7 @@ fn the_partitions_popover_shows_short_lines_and_scrolls_to_its_last_partition() 
 
     assert!(outside.is_empty(), "{outside:#?}");
     assert!(
-        inside_window(content.rect, WINDOW_MIN),
+        inside_window(content.rect, WORKSPACE_MIN),
         "{:?}",
         content.rect
     );

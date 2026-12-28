@@ -1,7 +1,7 @@
 [package]
 name = "common-gui-rune"
-version = "1.4.0"
-description = "Shared Rune design system: the kits and surface ladder, tokens, motion roles, parts, the system appearance, and a window watch"
+version = "1.5.0"
+description = "Shared Rune design system: the kits and surface ladder, tokens, motion roles, parts, toasts and error details, icons, the system appearance, and a window watch"
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
@@ -20,6 +20,7 @@ common-utils = { workspace = true }
 
 # External
 anyhow = { workspace = true }
+chrono = { workspace = true }
 rune = { workspace = true }
 rune-kit = { workspace = true }
 serde_json = { workspace = true, optional = true }

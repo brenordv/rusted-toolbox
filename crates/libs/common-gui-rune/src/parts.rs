@@ -1,6 +1,16 @@
 //! Parts every Rune window shares: the styled pieces the kit lacks. Views compose these and
 //! kit components. A tool's own parts live in that tool.
 
+mod workspace;
+
+pub use workspace::{
+    LabelSide, Metric, SheetFrame, body_editor, body_text, column_header, empty_state,
+    empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
+    labeled_switch, list_cell, list_row, live_numbers, metadata_card, pill_face, popover_body,
+    sample_block, sheet, small_icon, stat_tile, status_dot, toolbar_reason, warning_badge,
+    warning_count,
+};
+
 use crate::motion::CONTROL_PAIR;
 use crate::tokens::{
     CONTROL_HEIGHT, HAIRLINE, RADIUS_BADGE, RADIUS_CONTROL, REVEAL_OFFSET, SPACE_LG, SPACE_MD,
@@ -488,3 +498,5 @@ mod list_tests;
 mod row_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workspace_tests;

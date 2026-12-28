@@ -7,26 +7,30 @@ use crate::app::{apply_motion, run_effects};
 use crate::appearance::SystemAppearance;
 use crate::archive::bulk::{BulkRequest, progress_due};
 use crate::archive::{ArchiveInput, PageRequest};
-use crate::bridge::{
-    EngineDone, EngineSession, FilterHook, SessionSink, UiDelivery, UiPort, spawn_session,
-};
+use crate::bridge::{EngineDone, EngineSession, SessionPort, UiDelivery, session_channels};
 use crate::read::inspector::InspectorInput;
 use crate::read::search::{REBUILD_DEBOUNCE, RebuildRequest, Rebuilt};
 use crate::read::{ExportOneRequest, ReadInput};
 use crate::send::SendRequest;
 use crate::state::{AppState, Input};
 use crate::tasks::StoreSlot;
-use crate::views::move_profile_focus;
-use crate::views::shell::{keep_toast_focus, return_toast_focus};
 use anyhow::Context;
+use chrono::{DateTime, Utc};
 use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::{SearchPage, SearchQuery};
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
+use common_gui_capture::bridge::{FilterHook, SessionSink, UiPort, spawn_session};
+use common_gui_capture::runtime::{
+    ShellApp, TickHook, apply_from_runtime, blocking_result, closed_within, gate, report_ready,
+    spawn_ticker,
+};
+use common_gui_capture::views::profiles::move_profile_focus;
+use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
 use common_gui_rune::window::{GPU_BACKENDS, window_failure};
 use eh_core::connection::EventHubTarget;
-use eh_core::engine::CaptureEngine;
+use eh_core::engine::{CaptureEngine, EngineEvent, RunSummary};
 use eh_core::models::{CapturedMessage, MessageKey};
 use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
@@ -35,6 +39,7 @@ use eh_persistence::config::{
 };
 use eh_persistence::export::WritingSink;
 use rune::{AppHandle, Tx};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -42,7 +47,7 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
-use tracing::{debug, error, info, info_span, trace, warn};
+use tracing::{debug, error, info, info_span, trace};
 
 /// A request to start a session: the config, the typed secrets, and the data folder it is for.
 #[derive(Debug)]
@@ -89,8 +94,8 @@ pub trait Services {
     fn switch_data_folder(&self, paths: DataPaths);
     /// Lists `workspace`'s profiles; reports [`Input::ProfilesListed`] for `request`.
     fn list_profiles(&self, request: u64, workspace: Workspace);
-    /// Reads `dir`'s `config.json`; reports [`Input::ProfileLoaded`] for `request`.
-    fn load_profile(&self, request: u64, dir: PathBuf);
+    /// Reads `home`'s `config.json`; reports [`Input::ProfileLoaded`] for `request`.
+    fn load_profile(&self, request: u64, home: ConfigHome);
     /// Saves the request's config and secrets into a new profile folder; reports
     /// [`Input::ProfileCreated`] for its request.
     fn create_profile(&self, request: CreateRequest);
@@ -285,12 +290,13 @@ impl Services for ProdServices {
     fn prepare_session(&self, attempt: u64, request: ConnectRequest) {
         let (handle, rt, slot) = (self.handle.clone(), self.rt.clone(), Arc::clone(&self.slot));
         self.rt.spawn(async move {
-            let port: Arc<dyn UiPort> = Arc::new(AppPort(handle.clone()));
+            let port: Arc<SessionPort> = Arc::new(AppPort(handle.clone()));
             let (start, started) = oneshot::channel();
             let result = prepare_session(&rt, attempt, request, &slot, port, started)
                 .await
                 .map_err(|error| format!("{error:#}"));
-            report_ready(&handle, attempt, result, start);
+            let ready = Input::SessionReady { attempt, result };
+            report_ready(&handle, attempt, ready, start);
         });
     }
 
@@ -324,10 +330,10 @@ impl Services for ProdServices {
         });
     }
 
-    fn load_profile(&self, request: u64, dir: PathBuf) {
+    fn load_profile(&self, request: u64, home: ConfigHome) {
         let handle = self.handle.clone();
         self.rt.spawn(async move {
-            let loaded = loaded_profile(request, &dir).await;
+            let loaded = loaded_profile(request, home.dir()).await;
             apply_from_runtime(&handle, loaded);
         });
     }
@@ -397,19 +403,6 @@ impl Services for ProdServices {
 /// a close that does not finish in this time loses nothing.
 const ARCHIVE_CLOSE_BOUND: Duration = Duration::from_secs(5);
 
-/// Awaits `close`, the closing of the archive in `folder`, for at most `bound`; returns whether
-/// it finished. A close still running at the bound is logged once and no longer awaited.
-pub(crate) async fn closed_within(close: impl Future, bound: Duration, folder: &DataPaths) -> bool {
-    let finished = tokio::time::timeout(bound, close).await.is_ok();
-    if !finished {
-        warn!(
-            folder = %folder.base().display(),
-            "the archive did not close in time; quitting anyway"
-        );
-    }
-    finished
-}
-
 /// Reads `request`'s page from the archive of its data folder and posts it.
 pub(crate) fn spawn_search_archive(
     rt: &Handle,
@@ -443,7 +436,7 @@ async fn search_page(
     paths: &DataPaths,
     query: SearchQuery,
 ) -> anyhow::Result<SearchPage<CapturedMessage>> {
-    let store = slot.acquire(paths).await?;
+    let store = slot.acquire(paths).await?.0;
     let joined = tokio::task::spawn_blocking(move || store.search(&query)).await;
     blocking_result(joined, "Searching the archive stopped unexpectedly")
 }
@@ -493,7 +486,7 @@ pub(crate) async fn bulk_export(
         cancel,
         paths,
     } = request;
-    let store = slot.acquire(&paths).await?;
+    let store = slot.acquire(&paths).await?.0;
     let joined = tokio::task::spawn_blocking(move || {
         let _span = info_span!("bulk_export", export).entered();
         let mut last = None;
@@ -509,14 +502,6 @@ pub(crate) async fn bulk_export(
     })
     .await;
     blocking_result(joined, "The export stopped unexpectedly")
-}
-
-/// A blocking task's result, with a task that died reported as `what`.
-pub(crate) fn blocking_result<T>(
-    joined: Result<anyhow::Result<T>, JoinError>,
-    what: &'static str,
-) -> anyhow::Result<T> {
-    joined.context(what)?
 }
 
 /// Runs `request` after the typing pause (follow-ups don't wait), on a blocking thread, and
@@ -607,7 +592,7 @@ async fn export_one(
     options: ExportOptions,
     destination: PathBuf,
 ) -> anyhow::Result<()> {
-    let store = slot.acquire(paths).await?;
+    let store = slot.acquire(paths).await?.0;
     let joined =
         tokio::task::spawn_blocking(move || store.export_one(&key, &options, &destination)).await;
     export_result(joined)
@@ -618,23 +603,25 @@ pub(crate) fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> an
     blocking_result(joined, "Exporting the message stopped unexpectedly")
 }
 
-/// Applies `input` on the UI thread, runs its effects, and moves its commit as it asks.
-pub(crate) fn apply_from_runtime(handle: &AppHandle<AppState>, input: Input) {
-    handle.update_if(move |state, tx| apply_input(state, tx, input));
-}
+impl ShellApp for AppState {
+    type Input = Input;
 
-/// Applies `input`, moves its commit as it asks, and runs its effects; returns whether anything
-/// the view reads changed. Focus on a toast control the input folded away or removed moves to
-/// the front card, and focus the Save as profile row asked for moves there.
-pub(crate) fn apply_input(state: &mut AppState, tx: &mut Tx, input: Input) -> bool {
-    let opener = state.toast_hold();
-    let outcome = state.apply(input);
-    apply_motion(&outcome, tx);
-    run_effects(state, outcome.effects);
-    return_toast_focus(state, tx, opener);
-    keep_toast_focus(state, tx);
-    move_profile_focus(state, tx);
-    outcome.changed
+    /// Focus on a toast control the input folded away or removed moves to the front card, and
+    /// focus the Save as profile row asked for moves there.
+    fn apply_input(&mut self, tx: &mut Tx, input: Input) -> bool {
+        let opener = self.toast_hold();
+        let outcome = self.apply(input);
+        apply_motion(&outcome, tx);
+        run_effects(self, outcome.effects);
+        return_toast_focus(self, tx, opener);
+        keep_toast_focus(self, tx);
+        move_profile_focus(self, tx);
+        outcome.changed
+    }
+
+    fn tick_input(now: DateTime<Utc>) -> Input {
+        Input::Tick(now)
+    }
 }
 
 /// How often arrived rows move onto the list.
@@ -663,29 +650,23 @@ pub(crate) fn spawn_list_flush(rt: &Handle, handle: AppHandle<AppState>) {
 /// keeps running windowless when it cannot create the window (no GPU adapter or device), so
 /// that failure is caught here, logged, flagged in `window_failed`, and ends the app.
 pub(crate) fn spawn_tick(rt: &Handle, handle: AppHandle<AppState>, window_failed: Arc<AtomicBool>) {
-    rt.spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(1));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut appearance = SystemAppearance::default();
-        let mut ticks: u64 = 0;
-        let mut shown = false;
-        loop {
-            ticker.tick().await;
-            ticks += 1;
-            shown = shown || handle.is_visible();
-            let error = if shown { None } else { handle.window_error() };
-            if let Some(reason) = window_failure(Duration::from_secs(ticks), shown, error) {
-                error!(reason = %reason, "the window could not be created; {}", gpu_hint());
-                window_failed.store(true, Ordering::Release);
-                handle.quit();
-                return;
-            }
-            if let Some(dark) = appearance.poll() {
-                apply_from_runtime(&handle, Input::AppearanceChanged(dark));
-            }
-            apply_from_runtime(&handle, Input::Tick(chrono::Utc::now()));
+    let mut appearance = SystemAppearance::default();
+    let mut shown = false;
+    let hook: TickHook<AppState> = Box::new(move |handle, ticks| {
+        shown = shown || handle.is_visible();
+        let error = if shown { None } else { handle.window_error() };
+        if let Some(reason) = window_failure(Duration::from_secs(ticks), shown, error) {
+            error!(reason = %reason, "the window could not be created; {}", gpu_hint());
+            window_failed.store(true, Ordering::Release);
+            handle.quit();
+            return ControlFlow::Break(());
         }
+        if let Some(dark) = appearance.poll() {
+            apply_from_runtime(handle, Input::AppearanceChanged(dark));
+        }
+        ControlFlow::Continue(())
     });
+    spawn_ticker(rt, handle, hook);
 }
 
 /// What a window failure means for the user, on every platform.
@@ -696,7 +677,7 @@ pub fn gpu_hint() -> String {
 /// Delivers a session's output to the app through its handle.
 pub(crate) struct AppPort(pub(crate) AppHandle<AppState>);
 
-impl UiPort for AppPort {
+impl UiPort<EngineEvent, RunSummary> for AppPort {
     fn deliver(&self, delivery: UiDelivery, ack: oneshot::Sender<()>) {
         self.0.update_if(move |state, tx| {
             let outcome = state.apply(Input::Delivery(delivery));
@@ -722,10 +703,10 @@ pub async fn prepare_session(
     attempt: u64,
     request: ConnectRequest,
     slot: &StoreSlot,
-    port: Arc<dyn UiPort>,
+    port: Arc<SessionPort>,
     start: oneshot::Receiver<()>,
 ) -> anyhow::Result<EngineSession> {
-    let store = slot.acquire_for_session(&request.paths).await?;
+    let store = slot.acquire_for_session(&request.paths).await?.0;
     let target = resolve_target(&request).await?;
     let sink = WritingSink::new(
         store,
@@ -737,7 +718,7 @@ pub async fn prepare_session(
         rt,
         attempt,
         gate(start),
-        channels,
+        session_channels(channels),
         run,
         SessionSink {
             set_filters: filter_hook(&sink),
@@ -751,28 +732,6 @@ pub async fn prepare_session(
 pub(crate) fn filter_hook(sink: &WritingSink) -> FilterHook {
     let sink = sink.clone();
     Arc::new(move |filters| sink.set_filters(filters))
-}
-
-/// Resolves once `start` fires. A start signal that never comes (its owner panicked) still lets
-/// the session run, so the engine never waits forever while holding the archive.
-pub(crate) async fn gate(start: oneshot::Receiver<()>) {
-    if start.await.is_err() {
-        debug!("a session started without its start signal");
-    }
-}
-
-/// Queues `SessionReady` for `result` and then lets the session start, so the UI holds the
-/// session before its first delivery or its end can arrive (Rune applies updates in call order).
-pub(crate) fn report_ready(
-    handle: &AppHandle<AppState>,
-    attempt: u64,
-    result: Result<EngineSession, String>,
-    start: oneshot::Sender<()>,
-) {
-    apply_from_runtime(handle, Input::SessionReady { attempt, result });
-    if start.send(()).is_err() {
-        debug!(attempt, "no session waited for its start signal");
-    }
 }
 
 /// Builds the target the way `eh read` does: the secrets file is opened (and locked) only when

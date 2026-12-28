@@ -563,8 +563,8 @@ hub.
 
 - [Rune](https://github.com/anomalyco/rune) (MIT), which embeds the Inter and IBM Plex Mono
   fonts (SIL Open Font License).
-- Icons from [Lucide](https://lucide.dev) (ISC; `assets/icons/LICENSE`): panel-left, plug,
-  unplug, radio-tower, archive, folder-open.
+- Icons from Lucide, which the readme of
+  [common-gui-rune](../../libs/common-gui-rune/readme.md#credits) credits.
 
 ## Manual checklist (per release)
 

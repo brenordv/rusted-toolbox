@@ -2,10 +2,11 @@ use super::builders::{open_sheet, state};
 use super::profile_tests::{named_string_config, recalled_from, texts_within};
 use super::sweep_tests::sheet;
 use super::{Harness, rect};
-use crate::design::tokens::{TYPE_MONO, WINDOW_MIN, WINDOW_SIZE};
 use crate::form::{AuthChoice, CredentialChoice, SecretSource};
 use crate::state::{RECALLED_FIELD, SheetPurpose};
-use crate::views::{CONNECTION_STRING_EXAMPLE_KEY, NEW_PROFILE_KEY, hints};
+use crate::views::{CONNECTION_STRING_EXAMPLE_KEY, hints};
+use common_gui_capture::views::profiles::NEW_PROFILE_KEY;
+use common_gui_rune::tokens::{TYPE_MONO, WORKSPACE_MIN, WORKSPACE_SIZE};
 
 /// Every line the sheet can show under a sign-in field or picker.
 fn every_hint() -> [&'static str; 20] {
@@ -63,7 +64,7 @@ fn labeled_rect(h: &Harness, label: &str) -> [f32; 4] {
 fn credential_sheet(credential: CredentialChoice) -> Harness {
     let mut s = open_sheet(AuthChoice::Credential);
     s.form.credential = credential;
-    Harness::new(s, WINDOW_SIZE)
+    Harness::new(s, WORKSPACE_SIZE)
 }
 
 #[rstest::rstest]
@@ -101,7 +102,7 @@ fn each_sign_in_method_shows_the_hints_of_its_own_fields_in_order(
     #[case] auth: AuthChoice,
     #[case] expected: Vec<&str>,
 ) {
-    let h = sheet(WINDOW_SIZE, auth);
+    let h = sheet(WORKSPACE_SIZE, auth);
 
     let shown = hints_shown(&h);
 
@@ -150,7 +151,7 @@ fn a_stored_connection_string_shows_saved_in_local_store_with_no_hint_or_example
     s.form.set_auth(AuthChoice::ConnectionString);
     s.form.connection_string = SecretSource::stored();
     s.sheet = Some(SheetPurpose::Connect);
-    let h = Harness::new(s, WINDOW_SIZE);
+    let h = Harness::new(s, WORKSPACE_SIZE);
 
     let shown = hints_shown(&h);
 
@@ -181,7 +182,7 @@ fn a_field_with_an_issue_shows_the_issue_and_then_its_hint(
 ) {
     let mut s = open_sheet(auth);
     s.show_issues = true;
-    let h = Harness::new(s, WINDOW_SIZE);
+    let h = Harness::new(s, WORKSPACE_SIZE);
 
     let issue_top = text_rect(&h, issue)[1];
     let hint_top = text_rect(&h, hint)[1];
@@ -194,7 +195,7 @@ fn a_field_with_an_issue_shows_the_issue_and_then_its_hint(
 
 #[test]
 fn a_recalled_namespace_shows_the_field_then_the_recall_mark_then_the_hint() {
-    let mut h = recalled_from(named_string_config(), WINDOW_SIZE);
+    let mut h = recalled_from(named_string_config(), WORKSPACE_SIZE);
 
     h.press(NEW_PROFILE_KEY);
     let field_top = labeled_rect(&h, "Namespace (optional)")[1];
@@ -209,7 +210,7 @@ fn a_recalled_namespace_shows_the_field_then_the_recall_mark_then_the_hint() {
 
 #[test]
 fn the_connection_string_example_breaks_inside_the_sheet_in_the_smallest_window() {
-    let h = sheet(WINDOW_MIN, AuthChoice::ConnectionString);
+    let h = sheet(WORKSPACE_MIN, AuthChoice::ConnectionString);
 
     let [panel_left, _, panel_width, _] = rect(&h.rt, "connect-dialog");
     let [left, _, width, height] = rect(&h.rt, CONNECTION_STRING_EXAMPLE_KEY);

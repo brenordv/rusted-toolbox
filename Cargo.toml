@@ -21,6 +21,7 @@ common-capture-cli = { path = "crates/libs/common-capture-cli" }
 common-capture-store = { path = "crates/libs/common-capture-store" }
 common-cli = { path = "crates/libs/common-cli" }
 common-file-utils = { path = "crates/libs/common-file-utils" }
+common-gui-capture = { path = "crates/libs/common-gui-capture" }
 common-gui-rune = { path = "crates/libs/common-gui-rune" }
 common-logging-otel = { path = "crates/libs/common-logging-otel" }
 common-mock-data = { path = "crates/libs/common-mock-data" }

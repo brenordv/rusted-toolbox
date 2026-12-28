@@ -1,13 +1,12 @@
 use super::*;
 use crate::archive::bulk::BulkExport;
 use crate::archive::results::Results;
-use crate::bridge::test_support::detached_session;
 use crate::form::{AuthChoice, SecretSource};
 use crate::read::LogKind;
 use crate::read::inspector::ExportPhase;
 use crate::send::Destination;
 use crate::send::run::SendRun;
-use crate::state::{Failure, Input, SheetPurpose};
+use crate::state::{Failure, Input, SheetPurpose, ToastKind};
 use crate::test_harness::builders::{
     BILLING, ORDERS, ORDERS_DEV, ORDERS_KEYWORD, billing_config, connected, launch_folder, listing,
     orders_config, profile_home, state, test_workspace, with_profiles,
@@ -16,6 +15,7 @@ use chrono::Utc;
 use common_capture::filters::TextFilter;
 use common_capture::pacing::Pacing;
 use common_capture_store::export::{DiskWriteMode, ExportFormat, ExportOutcome};
+use common_gui_capture::bridge::test_support::detached_session;
 use eh_core::models::MessageKey;
 use eh_persistence::config::ToolConfig;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ fn list_request(out: &Outcome) -> u64 {
 /// The one load `out` asks for: its request and folder.
 fn load_request(out: &Outcome) -> (u64, PathBuf) {
     match out.effects.as_slice() {
-        [Effect::LoadProfile { request, dir }] => (*request, dir.clone()),
+        [Effect::LoadProfile { request, home }] => (*request, home.dir().to_path_buf()),
         other => panic!("expected LoadProfile, got {other:?}"),
     }
 }
@@ -192,6 +192,7 @@ fn a_loaded_profile_replaces_the_form_rules_and_export_options_and_moves_the_dat
     s.show_issues = true;
     s.save_status = SaveStatus::Saved;
     s.read
+        .log
         .log(Utc::now(), LogKind::Error, None, "boom".to_owned(), false);
     s.archive.results = Results::Loading { generation: 1 };
 
@@ -217,7 +218,7 @@ fn a_loaded_profile_replaces_the_form_rules_and_export_options_and_moves_the_dat
     assert_eq!(s.save_status, SaveStatus::Idle);
     assert!(matches!(s.connection, ConnectionState::Disconnected));
     assert!(!s.show_issues);
-    assert_eq!(s.read.session_log.len(), 1);
+    assert_eq!(s.read.log.lines().len(), 1);
     assert!(
         s.config_caption
             .as_deref()

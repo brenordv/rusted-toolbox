@@ -5,7 +5,6 @@ use crate::archive::results::Results;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::archive::{ArchiveEffect, ArchiveInput};
 use crate::bridge::UiDelivery;
-use crate::bridge::test_support::detached_session;
 use crate::form::{AuthChoice, ConnectForm};
 use crate::read::ReadInput;
 use crate::read::test_support::captured;
@@ -21,6 +20,7 @@ use common_capture_store::workspace::{
     ConfigHome, Profile, ProfileEntry, ProfileName, ProfileState, Workspace,
 };
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::bridge::test_support::detached_session;
 use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use std::collections::BTreeMap;

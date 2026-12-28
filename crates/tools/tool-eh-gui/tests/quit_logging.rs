@@ -4,9 +4,10 @@
 
 use chrono::{TimeDelta, Utc};
 use common_cli::app_logger::FileLogging;
-use eh_gui::bridge::test_support::detached_session;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use eh_gui::form::{ConnectForm, SecretSource};
-use eh_gui::state::{AppState, Effect, Input, STILL_FINISHING_AFTER};
+use eh_gui::state::{AppState, Effect, Input};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 

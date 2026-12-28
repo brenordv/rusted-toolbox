@@ -27,7 +27,7 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/common-utils-ext`: helpers that pull in heavier dependencies and that only some tools need (clipboard, GUID generation, regex sanitizing).
    - `crates/libs/common-cli`: the common CLI arg parser, header formatting, exit helpers, and basic logging used by all tools.
    - `crates/libs/common-file-utils`: file-system operations more specialized than the ones in `common-utils`.
-   - `crates/libs/common-gui-rune`: the Rune design system shared by the Rune tools (kits, tokens, motion roles, parts, the system appearance, a window watch, and headless test helpers behind its `test-harness` feature). Its [`DESIGN.md`](crates/libs/common-gui-rune/DESIGN.md) holds the rules every windowed tool follows; a new GUI starts there.
+   - `crates/libs/common-gui-rune`: the Rune design system shared by the Rune tools (kits, tokens, motion roles, parts, toasts and error details, icons, the system appearance, a window watch, and headless test helpers behind its `test-harness` feature). Its [`DESIGN.md`](crates/libs/common-gui-rune/DESIGN.md) holds the rules every windowed tool follows; a new GUI starts there.
    - `crates/libs/common-serialization-utils`: loads serialized data (JSON) from files into typed objects and saves them back.
    - `crates/libs/common-audio`: decodes a sound (WAV, MP3, FLAC, Ogg Vorbis) and plays it on the default output device. On Linux it needs the ALSA development files (`libasound2-dev`) to build.
    - `crates/libs/common-signal-monitor`: watches for Ctrl+C and runs the tool's graceful-shutdown path.
@@ -37,6 +37,7 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/common-capture`: the UI-free parts of a capture tool: the record trait, capture filters, live statistics, the cancel wait, and send pacing.
    - `crates/libs/common-capture-store`: what a capture tool keeps on disk: the data folder, the record archive with search and export, the disk-write modes, the secrets store, `config.json`, and the workspace of profiles.
    - `crates/libs/common-capture-cli`: the command-line code that capture tools share: the flag groups, the config home, the terminal renderer, the export command, the profile list, body loading, the template dry run, and the waits around a stop.
+   - `crates/libs/common-gui-capture`: the GUI shell that capture tools share: the bridge from the engine to the window, the archive slot, the quit rule, the session log, the profile picker, and the connect sheet's shared groups.
    - `crates/libs/dep-check-core`: the vulnerability check engine behind `dep-check` and `dep-check-gui`: package input, the OSV.dev, deps.dev, and GitHub Advisory Database sources, the merge, the report, the text renderer, and the saved rate-limit blocks.
    - `crates/libs/eh-core`: the Event Hubs connection, capture engine, message model, and producer behind `eh`.
    - `crates/libs/eh-persistence`: the message archive, search, exporters, and `config.json` handling behind `eh`.

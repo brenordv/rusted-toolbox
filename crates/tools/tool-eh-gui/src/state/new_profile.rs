@@ -1,7 +1,7 @@
-//! The connection sheet's Save as profile row in the app state: the name typed, why the last
-//! press could not start or what it asks to confirm, the press that saves the form into a new
-//! profile folder, and what its answer does. A save that lands opens the new profile through
-//! the same load a pick starts.
+//! The connection sheet's Save as profile row in the app state: where the profile would send,
+//! what its line says about the form, the press that saves the form into a new profile folder,
+//! and what its answer does. A save that lands opens the new profile through the same load a
+//! pick starts.
 
 use super::profiles::ProfileNote;
 use super::{AppState, Effect, Outcome, SaveStatus, SaveTo, ToastKind};
@@ -9,8 +9,10 @@ use crate::form::{AuthChoice, RecalledFields, SecretKind};
 use crate::read::rows::display_line;
 use crate::send::run::Names;
 use crate::services::CreateRequest;
-use common_capture_store::paths::plain_relative;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
+use common_gui_capture::new_profile::{
+    NewProfileRow, PressGate, PressOutcome, RowIssue, RowLine, RowState, new_profile_data_folder,
+};
 use eh_persistence::DEFAULT_DATA_FOLDER;
 use eh_persistence::config::{SensitiveValues, ToolConfig, with_typed_names};
 use std::borrow::Cow;
@@ -19,51 +21,10 @@ use tracing::{debug, info, warn};
 /// What a namespace or event hub field says while the Save as profile row is open and the field
 /// holds, unedited, what the launch folder's `config.json` gave.
 pub const RECALLED_FIELD: &str = "Came from the launch folder's config.json.";
-const EMPTY_NAME: &str = "Type a name for the new profile.";
 const FORM_ISSUES: &str = "Not saved: fix the fields marked below.";
 const TRUSTED_WITHOUT_ASKING: &str = "A profile is trusted by eh send without asking.";
-
-/// Whether the Save as profile row shows, and why its last press could not start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NewProfileRow {
-    Closed,
-    /// `name_issue` is about the name (it marks the field); `row_issue` is about the rest.
-    Open {
-        name_issue: Option<String>,
-        row_issue: Option<RowIssue>,
-    },
-}
-
-/// What the last press left on the row, past the name. The line it shows is drawn from the form
-/// as it is now, so fixing the cause clears the line at the next frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowIssue {
-    /// The form has field issues.
-    FormIssues,
-    /// The press found names recalled from the launch folder's `config.json` and asks to
-    /// confirm them: the next press on Save profile saves them as shown.
-    RecalledNames,
-}
-
-/// The line the row shows above its buttons, as the form stands now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RowLine {
-    /// Why the last press could not start.
-    Issue(String),
-    /// The recalled names the next press on Save profile saves.
-    Confirm(String),
-}
-
-/// A control of the Save as profile row that focus moves to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProfileFocus {
-    /// The profile name field.
-    NameField,
-    /// Save as profile…, at the end of the Saves to row.
-    SaveAsButton,
-    /// The row's Save profile (Save anyway while the row asks to confirm).
-    SaveProfileButton,
-}
+const NO_WORKSPACE: &str = "there is no workspace";
+const LOADING: &str = "a profile is loading";
 
 /// Where the profile a press saves now would send, as the row shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,18 +52,23 @@ impl AppState {
         &self.new_profile
     }
 
+    /// The Save as profile row, for its name field's edits and its focus request.
+    pub(crate) fn new_profile_row_mut(&mut self) -> &mut NewProfileRow {
+        &mut self.new_profile
+    }
+
     /// The row's line as the form stands now; `None` while the row is closed or holds no row
     /// issue, and once the issue's cause is gone.
     pub fn new_profile_line(&self) -> Option<RowLine> {
-        let issue = match &self.new_profile {
-            NewProfileRow::Open {
+        let issue = match self.new_profile.state() {
+            RowState::Open {
                 row_issue: Some(issue),
                 ..
             } => *issue,
-            NewProfileRow::Open {
+            RowState::Open {
                 row_issue: None, ..
             }
-            | NewProfileRow::Closed => return None,
+            | RowState::Closed => return None,
         };
         match issue {
             RowIssue::FormIssues => {
@@ -117,9 +83,9 @@ impl AppState {
     /// The names the sheet marks as recalled from the launch folder: those the form still
     /// holds unedited, while the row is open; none while it is closed.
     pub fn recall_marks(&self) -> RecalledFields {
-        match &self.new_profile {
-            NewProfileRow::Open { .. } => self.form.recalled_fields(),
-            NewProfileRow::Closed => RecalledFields::default(),
+        match self.new_profile.state() {
+            RowState::Open { .. } => self.form.recalled_fields(),
+            RowState::Closed => RecalledFields::default(),
         }
     }
 
@@ -161,199 +127,87 @@ impl AppState {
     /// The data folder a profile saved now names: the form's when it is plain relative, else
     /// [`DEFAULT_DATA_FOLDER`], so the archive and the secrets file sit in the profile folder.
     pub fn new_profile_data_folder(&self) -> &str {
-        let folder = self.form.data_folder.trim();
-        if plain_relative(folder) {
-            folder
-        } else {
-            DEFAULT_DATA_FOLDER
-        }
-    }
-
-    /// The row control focus should move to, once.
-    pub(crate) fn take_profile_focus(&mut self) -> Option<ProfileFocus> {
-        self.pending_focus.take()
+        new_profile_data_folder(&self.form.data_folder, DEFAULT_DATA_FOLDER)
     }
 
     /// Opens the row with an empty name and asks for focus in it, unless the row is open
     /// already, the sheet is closed, there is no workspace, the data folder is held, or a
     /// profile loads.
     pub(super) fn new_profile_opened(&mut self, out: &mut Outcome) {
-        if let Some(reason) = self.open_refusal() {
-            debug!(reason, "Save as profile ignored");
-            out.changed = false;
-            return;
-        }
-        self.new_profile_name.clear();
-        self.new_profile = NewProfileRow::Open {
-            name_issue: None,
-            row_issue: None,
-        };
-        self.pending_focus = Some(ProfileFocus::NameField);
+        let refusal = self.open_refusal();
+        out.changed = self.new_profile.open(refusal);
     }
 
     fn open_refusal(&self) -> Option<&'static str> {
-        match &self.new_profile {
-            NewProfileRow::Open { .. } => return Some("the row is open already"),
-            NewProfileRow::Closed => {}
-        }
         if self.sheet.is_none() {
             return Some("the sheet is closed");
         }
         if self.workspace().is_err() {
-            return Some("there is no workspace");
+            return Some(NO_WORKSPACE);
         }
         if let Some(reason) = self.data_folder_lock() {
             return Some(reason);
         }
-        if self.profile_loading() {
-            return Some("a profile is loading");
-        }
-        None
+        self.profiles.loading().then_some(LOADING)
     }
 
     /// Closes the row unless a profile is saving; focus then goes to Save as profile… while
     /// nothing holds the data folder (the button is enabled then).
     pub(super) fn new_profile_cancelled(&mut self, out: &mut Outcome) {
-        match &self.new_profile {
-            NewProfileRow::Closed => {
-                debug!("Cancel ignored: the Save as profile row is closed");
-                out.changed = false;
-                return;
-            }
-            NewProfileRow::Open { .. } => {}
-        }
-        if let Some(name) = self.save_status.creating() {
-            debug!(
-                profile = name.as_str(),
-                "Cancel ignored: the profile is saving"
-            );
-            out.changed = false;
-            return;
-        }
-        self.new_profile = NewProfileRow::Closed;
-        if self.data_folder_lock().is_none() {
-            self.pending_focus = Some(ProfileFocus::SaveAsButton);
-        }
+        let lock_free = self.data_folder_lock().is_none();
+        out.changed = self
+            .new_profile
+            .cancel(self.save_status.creating(), lock_free);
     }
 
     /// An edit of the name drops the name's issue; the row's issue follows the form on its own.
     pub(super) fn new_profile_name_edited(&mut self, out: &mut Outcome) {
-        out.changed = match &mut self.new_profile {
-            NewProfileRow::Open { name_issue, .. } => name_issue.take().is_some(),
-            NewProfileRow::Closed => false,
-        };
+        out.changed = self.new_profile.name_edited();
     }
 
-    /// Drops both issues: the form they judged is gone.
-    pub(super) fn clear_new_profile_issues(&mut self) {
-        match &mut self.new_profile {
-            NewProfileRow::Open {
-                name_issue,
-                row_issue,
-            } => {
-                *name_issue = None;
-                *row_issue = None;
-            }
-            NewProfileRow::Closed => {}
-        }
-    }
-
-    /// Closes the row and drops any focus request for it.
-    pub(super) fn close_new_profile_row(&mut self) {
-        self.new_profile = NewProfileRow::Closed;
-        self.pending_focus = None;
-    }
-
-    /// Checks the name and the form, stopping at the first that fails with its issue on the
-    /// row; then, with names recalled from the launch folder and no confirm showing yet, asks to
-    /// confirm them; else saves what Save config would write, with the names a typed connection
-    /// string gives filled in and the data folder kept inside the new profile folder.
+    /// A press on Save profile: the row checks the name, the form, and names recalled from the
+    /// launch folder; past those, it saves what Save config would write, with the names a typed
+    /// connection string gives filled in and the data folder kept inside the new profile folder.
     pub(super) fn create_pressed(&mut self, out: &mut Outcome) {
-        let workspace = match self.create_target() {
-            Ok(workspace) => workspace,
-            Err(reason) => {
-                debug!(reason, "Save profile ignored");
-                out.changed = false;
-                return;
-            }
-        };
-        let name = match self.checked_name() {
-            Ok(name) => name,
-            Err(issue) => {
-                debug!(issue = %issue, "Save profile refused: the name");
-                // The row's issue stays: its line follows the form, so it shows only while its
-                // cause does.
-                let row_issue = match &self.new_profile {
-                    NewProfileRow::Open { row_issue, .. } => *row_issue,
-                    NewProfileRow::Closed => None,
-                };
-                self.new_profile = NewProfileRow::Open {
-                    name_issue: Some(issue),
-                    row_issue,
-                };
-                self.pending_focus = Some(ProfileFocus::NameField);
-                return;
-            }
-        };
-        if !self.form.issues().is_empty() {
-            debug!(
-                profile = name.as_str(),
-                "Save profile refused: the form has issues"
-            );
-            self.show_issues = true;
-            self.new_profile = NewProfileRow::Open {
-                name_issue: None,
-                row_issue: Some(RowIssue::FormIssues),
-            };
-            return;
-        }
-        let recalled = self.form.recalled_fields();
-        if !recalled.is_empty() && !self.confirm_asked() {
-            debug!(
-                namespace_recalled = recalled.namespace,
-                event_hub_recalled = recalled.event_hub,
-                "Save profile asks to confirm the names recalled from the launch folder"
-            );
-            self.new_profile = NewProfileRow::Open {
-                name_issue: None,
-                row_issue: Some(RowIssue::RecalledNames),
-            };
-            return;
-        }
-        self.start_create(workspace, name, recalled, out);
-    }
-
-    /// Whether the row's last press asked to confirm recalled names.
-    fn confirm_asked(&self) -> bool {
-        match &self.new_profile {
-            NewProfileRow::Open {
-                row_issue: Some(RowIssue::RecalledNames),
-                ..
-            } => true,
-            NewProfileRow::Open {
-                row_issue: Some(RowIssue::FormIssues) | None,
-                ..
-            }
-            | NewProfileRow::Closed => false,
-        }
+        self.press_row(NewProfileRow::press, out);
     }
 
     /// Return in the profile name field: while the row asks to confirm names that are still
     /// recalled, nothing is saved and focus moves to Save anyway, so only a press on that
     /// button confirms; otherwise it presses Save profile.
     pub(super) fn new_profile_name_submitted(&mut self, out: &mut Outcome) {
-        if let Err(reason) = self.create_target() {
-            debug!(reason, "Save profile ignored");
-            out.changed = false;
-            return;
+        self.press_row(NewProfileRow::submitted, out);
+    }
+
+    /// Gives `press` what the app knows now and carries out what it answers.
+    fn press_row(
+        &mut self,
+        press: fn(&mut NewProfileRow, PressGate<'_, ToolConfig>) -> PressOutcome,
+        out: &mut Outcome,
+    ) {
+        let target = self.create_target();
+        let recalled = self.form.recalled_fields();
+        let gate = PressGate {
+            refusal: target.as_ref().err().copied(),
+            listed: self.profiles.list().entries(),
+            form_has_issues: !self.form.issues().is_empty(),
+            target_recalled: !recalled.is_empty(),
+        };
+        match (press(&mut self.new_profile, gate), target) {
+            (PressOutcome::Start(name), Ok(workspace)) => {
+                self.start_create(workspace, name, recalled, out);
+            }
+            (PressOutcome::Ignored(_), _) | (PressOutcome::Start(_), Err(_)) => {
+                out.changed = false;
+            }
+            (PressOutcome::NameIssue, _) => {}
+            (PressOutcome::FormIssues, _) => self.show_issues = true,
+            (PressOutcome::AskConfirm, _) => debug!(
+                namespace_recalled = recalled.namespace,
+                event_hub_recalled = recalled.event_hub,
+                "Save profile asks to confirm the names recalled from the launch folder"
+            ),
         }
-        if self.confirm_asked() && !self.form.recalled_fields().is_empty() {
-            debug!("Save profile not pressed: Return while the confirm shows");
-            self.pending_focus = Some(ProfileFocus::SaveProfileButton);
-            out.changed = false;
-            return;
-        }
-        self.create_pressed(out);
     }
 
     /// Starts the save: the form's config with the names its typed connection string gives,
@@ -382,7 +236,7 @@ impl AppState {
             }
         };
         let names = filled.as_ref().map(|filled| &filled.names);
-        let request = self.next_profile_request();
+        let request = self.profiles.next_request();
         info!(
             request,
             profile = name.as_str(),
@@ -399,10 +253,7 @@ impl AppState {
             name: name.clone(),
             request,
         });
-        self.new_profile = NewProfileRow::Open {
-            name_issue: None,
-            row_issue: None,
-        };
+        self.new_profile.clear_issues();
         out.effects.push(Effect::CreateProfile(CreateRequest {
             request,
             workspace,
@@ -430,51 +281,16 @@ impl AppState {
 
     /// The workspace a press saves into, or why a press can't start now.
     fn create_target(&self) -> Result<Workspace, &'static str> {
-        match &self.new_profile {
-            NewProfileRow::Closed => return Err("the row is closed"),
-            NewProfileRow::Open { .. } => {}
-        }
         if self.save_status.is_saving() {
             return Err("a save is running");
         }
-        if self.profile_loading() {
-            return Err("a profile is loading");
+        if self.profiles.loading() {
+            return Err(LOADING);
         }
         if let Some(reason) = self.data_folder_lock() {
             return Err(reason);
         }
-        self.workspace()
-            .cloned()
-            .map_err(|_| "there is no workspace")
-    }
-
-    /// The typed name as a profile name, or what the name field says about it: empty, against
-    /// the name rules, or the name of a listed profile (ignoring ASCII case).
-    fn checked_name(&self) -> Result<ProfileName, String> {
-        let typed = self.new_profile_name.text.trim();
-        if typed.is_empty() {
-            return Err(EMPTY_NAME.to_owned());
-        }
-        let name = ProfileName::parse(typed).map_err(|error| format!("{error:#}"))?;
-        let listed = self
-            .profile_list()
-            .entries()
-            .unwrap_or_default()
-            .iter()
-            .find(|entry| entry.profile.name().eq_ignore_ascii_case(name.as_str()));
-        let Some(entry) = listed else {
-            return Ok(name);
-        };
-        let shown = display_line(entry.profile.name().chars());
-        if entry.state.is_ready() {
-            Err(format!(
-                "A profile named {shown} already exists; pick it above."
-            ))
-        } else {
-            Err(format!(
-                "A profile named {shown} already exists but can't load; choose another name."
-            ))
-        }
+        self.workspace().cloned().map_err(|_| NO_WORKSPACE)
     }
 
     /// The answer to create `request`. A stale or crossed answer changes nothing.
@@ -522,24 +338,18 @@ impl AppState {
     fn profile_saved(&mut self, profile: Profile, out: &mut Outcome) {
         self.form.clear_secrets();
         self.send.refresh_destination(&self.form);
-        let row_was_open = match &self.new_profile {
-            NewProfileRow::Open { .. } => true,
-            NewProfileRow::Closed => false,
-        };
-        self.new_profile = NewProfileRow::Closed;
-        self.new_profile_name.clear();
+        let lock = self.data_folder_lock();
+        self.new_profile
+            .saved(lock.is_none() && self.sheet.is_some());
         if self.sheet.is_some() {
             self.refresh_profiles(out);
         }
         let name = profile.name().to_owned();
-        match self.data_folder_lock() {
+        match lock {
             None => {
                 info!(profile = profile.name(), "profile created; opening it");
                 self.start_load(ConfigHome::Profile(profile), out);
                 self.set_profile_note(ProfileNote::Created(name));
-                if row_was_open && self.sheet.is_some() {
-                    self.pending_focus = Some(ProfileFocus::SaveAsButton);
-                }
             }
             Some(reason) => {
                 info!(

@@ -6,9 +6,10 @@ use super::inspector::{
     InspectorState, export_options,
 };
 use super::rows::key_string;
-use crate::state::{ListSection, ToastKind};
+use crate::state::ListSection;
 use chrono::{DateTime, Utc};
 use common_capture_store::paths::DataPaths;
+use common_gui_rune::notices::ToastKind;
 use eh_core::models::MessageKey;
 use std::path::PathBuf;
 use tracing::{debug, info, warn};

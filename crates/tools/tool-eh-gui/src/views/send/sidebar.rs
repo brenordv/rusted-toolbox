@@ -2,16 +2,15 @@
 
 use super::send_keys;
 use crate::app::dispatch;
-use crate::design::parts::{self, EditorHeight, EditorSpec};
-use crate::design::tokens::{
-    PROPERTY_LINES, SIDEBAR_FIELD_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO,
-};
+use crate::design::PROPERTY_LINES;
 use crate::send::Destination;
 use crate::send::compose::{PacingChoice, RoutingChoice};
 use crate::send::run::SendRun;
 use crate::state::{AppState, Input, SheetPurpose, error_preview};
 use crate::views::INVALID_CONNECTION_STRING;
 use common_gui_rune::keys::type_newline;
+use common_gui_rune::parts::{self, EditorHeight, EditorSpec};
+use common_gui_rune::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, TYPE_MONO};
 use rune::{El, KeyEvent, ScrollSpec, TextEdit, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, Select, SelectAppearance, TextInput};
 

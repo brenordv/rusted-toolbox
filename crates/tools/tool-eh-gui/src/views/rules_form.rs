@@ -1,10 +1,10 @@
 //! The time and text fields both sections' sidebars share: the Read section's capture rules and
 //! the Export section's archive search. Each sidebar adds its own header, buttons, and notes.
 
-use crate::design::parts;
-use crate::design::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_SM};
 use crate::read::rules::{RulesForm, RulesIssues, TextMode, TimeMode, stamp};
 use crate::state::{AppState, ListSection};
+use common_gui_rune::parts;
+use common_gui_rune::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_SM};
 use rune::{El, TextEdit, col};
 use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, TextField};
 

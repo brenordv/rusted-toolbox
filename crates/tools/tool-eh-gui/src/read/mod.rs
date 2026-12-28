@@ -12,12 +12,14 @@ pub mod search;
 pub use inspector::ExportOneRequest;
 
 use crate::bridge::EngineSession;
-use crate::state::{ConnectionState, ListSection, ToastKind};
+use crate::state::{ConnectionState, ListSection};
 use chrono::{DateTime, TimeDelta, Utc};
 use common_capture::filters::CaptureFilters;
 use common_capture::stats::StatsSnapshot;
 use common_capture_store::export::ExportFormat;
 use common_capture_store::paths::DataPaths;
+use common_gui_capture::session_log::SessionLog;
+use common_gui_rune::notices::ToastKind;
 use eh_core::models::{CapturedMessage, MessageKey};
 use export_flow::InspectorContext;
 use inspector::{InspectorInput, InspectorState};
@@ -25,14 +27,11 @@ use rows::{RowBuffer, RowSource, RowSummary};
 use rules::RulesForm;
 use rune::TextEdit;
 use search::{RebuildRequest, Rebuilt, SearchState};
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tracing::{debug, info, warn};
 
-/// The session log keeps this many lines.
-pub const SESSION_LOG_CAP: usize = 200;
 /// A connected hub with no message for this long is quiet.
 pub const QUIET_AFTER: TimeDelta = TimeDelta::seconds(30);
 /// No delivery for this many feedback intervals means the engine's feed stopped.
@@ -76,17 +75,6 @@ impl TailState {
 pub enum LogKind {
     Error,
     PartitionEnded,
-}
-
-/// One line of the session log.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogLine {
-    /// Unique in the app's run: lines get increasing ids as they are logged.
-    pub id: u64,
-    pub at: DateTime<Utc>,
-    pub kind: LogKind,
-    pub partition: Option<String>,
-    pub text: String,
 }
 
 /// The statistics the strip shows, as of the last tick.
@@ -170,13 +158,11 @@ pub struct ReadState {
     /// session can never match the current generation.
     pub generation: Arc<AtomicU64>,
     pub tail: TailState,
-    pub session_log: VecDeque<LogLine>,
-    pub session_log_unseen: u32,
+    /// The session's partition errors and ends, each line's source the partition it is about.
+    pub log: SessionLog<LogKind>,
     pub inspector: InspectorState,
     /// Whether the Received tile's per-partition popover shows.
     pub partitions_open: bool,
-    /// The id the next session-log line gets; never reset, so a line's id names only it.
-    next_log_id: u64,
     /// The session these rows belong to.
     session: Option<u64>,
     eviction_noted: bool,
@@ -208,11 +194,9 @@ impl Default for ReadState {
             search_error: None,
             generation: Arc::new(AtomicU64::new(0)),
             tail: TailState::default(),
-            session_log: VecDeque::new(),
-            session_log_unseen: 0,
+            log: SessionLog::default(),
             inspector: InspectorState::default(),
             partitions_open: false,
-            next_log_id: 0,
             session: None,
             eviction_noted: false,
         }
@@ -237,13 +221,15 @@ impl ReadState {
         previous.generation.fetch_add(1, Ordering::AcqRel);
         let mut inspector = previous.inspector;
         inspector.reset();
+        let mut log = previous.log;
+        log.clear();
         *self = Self {
             rules: previous.rules,
             rules_applied: previous.rules_applied,
             feedback_interval,
             generation: previous.generation,
+            log,
             inspector,
-            next_log_id: previous.next_log_id,
             session: Some(session),
             ..Self::default()
         };
@@ -301,36 +287,6 @@ impl ReadState {
                 "the read list is full; older rows now leave it"
             );
         }
-    }
-
-    /// Logs a line with the next id; counted as unseen unless its popover is open.
-    pub fn log(
-        &mut self,
-        at: DateTime<Utc>,
-        kind: LogKind,
-        partition: Option<String>,
-        text: String,
-        popover_open: bool,
-    ) {
-        if self.session_log.len() == SESSION_LOG_CAP {
-            self.session_log.pop_front();
-        }
-        self.session_log.push_back(LogLine {
-            id: self.next_log_id,
-            at,
-            kind,
-            partition,
-            text,
-        });
-        self.next_log_id += 1;
-        if !popover_open {
-            self.session_log_unseen = self.session_log_unseen.saturating_add(1);
-        }
-    }
-
-    /// The pill's popover opened: every log line has been seen.
-    pub fn log_seen(&mut self) {
-        self.session_log_unseen = 0;
     }
 
     /// The once-a-second refresh: numbers, staleness, the pill count, and feedback expiry.

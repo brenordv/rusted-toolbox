@@ -11,12 +11,7 @@ mod sections;
 mod send;
 pub(crate) mod shell;
 
-pub(crate) use connect::move_profile_focus;
-pub use connect::{
-    CONNECTION_STRING_EXAMPLE_KEY, NAME_ISSUE_KEY, NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY,
-    NEW_PROFILE_NAME_KEY, NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY,
-    PROFILE_NOTE_KEY, ROW_ISSUE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES, hints,
-};
+pub use connect::{CONNECTION_STRING_EXAMPLE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES, hints};
 pub use export::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY};
 pub use inspector::{EXPORT_METADATA_KEY, READ_METADATA_KEY};
 pub use read::{PARTITIONS_SCROLL_KEY, SEARCH_KEY};
@@ -27,6 +22,7 @@ pub use shell::PILL_SCROLL_KEY;
 
 use crate::state::AppState;
 use common_gui_rune::keys::is_chord;
+use common_gui_rune::notices::{details_sheet, fan_out_toasts, fold_toasts_on_escape, toast_stack};
 use rune::{Cx, El, KeyEvent, Tx};
 
 /// What a destination line says for a typed connection string that names no usable hub.
@@ -39,9 +35,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut layer = Vec::new();
     let body = shell::shell(s, cx, k, dark, &mut layer);
     connect::sheet(s, k, &mut layer);
-    shell::toasts(s, k, &mut layer);
+    toast_stack(s, k, &mut layer);
     // Last on the layer, so the details are the top modal, over the sheet and the toasts.
-    details::modal(s, k, &mut layer);
+    details_sheet(s, k, &mut layer);
     rune_kit::root(body, layer)
 }
 
@@ -57,9 +53,9 @@ pub fn window_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if is_chord("alt+t", key, tx) {
-        return shell::fan_out_toasts(s, tx);
+        return fan_out_toasts(s, tx);
     }
-    shell::fold_toasts_on_escape(s, key, tx)
+    fold_toasts_on_escape(s, key, tx)
 }
 
 #[cfg(test)]

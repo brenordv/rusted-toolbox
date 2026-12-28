@@ -1485,10 +1485,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "common-gui-rune"
-version = "1.4.0"
+name = "common-gui-capture"
+version = "1.0.0"
 dependencies = [
  "anyhow",
+ "chrono",
+ "common-capture",
+ "common-capture-store",
+ "common-cli",
+ "common-gui-rune",
+ "common-utils",
+ "rstest",
+ "rune",
+ "rune-kit",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "common-gui-rune"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "chrono",
  "common-utils",
  "rstest",
  "rune",
@@ -2472,6 +2494,7 @@ dependencies = [
  "common-capture",
  "common-capture-store",
  "common-cli",
+ "common-gui-capture",
  "common-gui-rune",
  "common-mock-data",
  "common-utils",

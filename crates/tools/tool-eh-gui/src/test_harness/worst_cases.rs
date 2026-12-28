@@ -12,11 +12,13 @@ use super::sweep_tests::{
 use crate::archive::ArchiveInput;
 use crate::archive::results::Results;
 use crate::bridge::UiDelivery;
-use crate::design::tokens::{INSPECTOR_MAX, SIDEBAR_MAX};
 use crate::send::compose::BODY_CAP;
-use crate::state::{Input, ToastInput};
-use crate::views::{EXPORT_METADATA_KEY, NEW_PROFILE_KEY, READ_METADATA_KEY, SEND_BUTTON_KEY};
+use crate::state::Input;
+use crate::views::{EXPORT_METADATA_KEY, READ_METADATA_KEY, SEND_BUTTON_KEY};
 use common_capture_store::export::ExportOutcome;
+use common_gui_capture::views::profiles::NEW_PROFILE_KEY;
+use common_gui_rune::notices::ToastInput;
+use common_gui_rune::tokens::{INSPECTOR_MAX, SIDEBAR_MAX};
 use eh_core::engine::EngineEvent;
 use eh_core::producer::SendEnd;
 use std::path::PathBuf;

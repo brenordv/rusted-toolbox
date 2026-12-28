@@ -1,16 +1,17 @@
 use super::builders::state;
 use super::worst_cases::long_text;
 use super::{Harness, a11y_node, a11y_nodes, element, focused_key, lists, rect};
-use crate::design::Ds;
-use crate::design::toast::{toast_of_control, toast_size};
-use crate::state::{AppState, Input, ToastKind, error_preview};
-use crate::views::details::DONE_KEY;
+use crate::state::{AppState, Input, error_preview};
 use chrono::Utc;
+use common_gui_rune::Ds;
+use common_gui_rune::notices::DONE_KEY;
+use common_gui_rune::notices::ToastKind;
+use common_gui_rune::toast::{toast_of_control, toast_size};
 use rune::accesskit::Action;
 use rune::{Key, KeyEvent, Mods};
 use rune_kit::toast_stack::GAP;
 
-const SIZE: (f32, f32) = crate::design::tokens::WINDOW_SIZE;
+const SIZE: (f32, f32) = common_gui_rune::tokens::WORKSPACE_SIZE;
 
 /// Toasts of `kinds` with these texts, oldest first, in a window of `size`.
 pub(super) fn toasted(size: (f32, f32), toasts: &[(ToastKind, String)]) -> Harness {

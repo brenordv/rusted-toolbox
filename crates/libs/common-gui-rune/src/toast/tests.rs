@@ -1,5 +1,5 @@
 use super::*;
-use crate::design::Ds;
+use crate::Ds;
 
 #[rstest::rstest]
 #[case::one_line("Exported 3 messages", 76.0)]
@@ -31,7 +31,7 @@ fn toast_size_reports_a_description_past_four_lines(#[case] shown: &str, #[case]
 #[test]
 fn a_long_token_with_no_spaces_wraps_inside_the_card() {
     let ds = Ds::new();
-    let token = format!("sb://{}", "a".repeat(135));
+    let token = format!("tcp://{}", "a".repeat(135));
 
     let (height, _) = toast_size(ds.kit(true), &token);
 

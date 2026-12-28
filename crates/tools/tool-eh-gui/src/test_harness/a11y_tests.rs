@@ -3,18 +3,19 @@ use super::sweep_tests::{
     send_sending_run, sheet, sheet_send_target,
 };
 use super::{Harness, a11y_node, a11y_nodes, has_key, lists, rect, text_runs};
-use crate::design::tokens::{WINDOW_MIN, WINDOW_SIZE};
 use crate::form::AuthChoice;
 use crate::send::SendInput;
-use crate::state::{ConnectionState, Input, Job, STILL_FINISHING_AFTER, SheetPurpose};
+use crate::state::{ConnectionState, Input, Job, SheetPurpose};
 use crate::views::{BODY_KEY, SEND_BUTTON_KEY};
 use chrono::TimeDelta;
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
+use common_gui_rune::tokens::{WORKSPACE_MIN, WORKSPACE_SIZE};
 
 const MARKER: &str = "marker-55219";
 
 #[test]
 fn the_still_finishing_notice_with_no_session_is_in_the_tree_and_inside_the_smallest_window() {
-    let mut h = Harness::new(orders_form(), WINDOW_MIN);
+    let mut h = Harness::new(orders_form(), WORKSPACE_MIN);
     h.deliver(Input::SavePressed);
     let closed = h.now();
     h.deliver(Input::WindowClosed(closed));
@@ -44,8 +45,8 @@ fn the_still_finishing_notice_with_no_session_is_in_the_tree_and_inside_the_smal
         assert!(
             x >= -0.5
                 && y >= -0.5
-                && x + w <= WINDOW_MIN.0 + 0.5
-                && y + height <= WINDOW_MIN.1 + 0.5,
+                && x + w <= WORKSPACE_MIN.0 + 0.5
+                && y + height <= WORKSPACE_MIN.1 + 0.5,
             "{key} at {:?} outside the window",
             [x, y, w, height]
         );
@@ -54,7 +55,7 @@ fn the_still_finishing_notice_with_no_session_is_in_the_tree_and_inside_the_smal
 
 #[test]
 fn a_message_row_is_named_by_its_partition_sequence_and_time() {
-    let h = read_selected(WINDOW_SIZE);
+    let h = read_selected(WORKSPACE_SIZE);
 
     let tree = h.a11y();
     let name = a11y_node(&tree, "p0-s39").and_then(|row| row["name"].as_str());
@@ -87,8 +88,8 @@ fn an_assistive_click_does_what_a_press_does(
     #[case] key: &str,
     #[case] expected: (usize, bool),
 ) {
-    let mut pressed = build(WINDOW_SIZE);
-    let mut activated = build(WINDOW_SIZE);
+    let mut pressed = build(WORKSPACE_SIZE);
+    let mut activated = build(WORKSPACE_SIZE);
 
     pressed.press(key);
     activated.activate(key);
@@ -102,7 +103,7 @@ fn an_assistive_click_does_what_a_press_does(
 #[case::blank_line_before_the_last("{\n\n")]
 #[case::blank_line_between_two("{\n\n}")]
 fn a_blank_line_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) {
-    let mut h = send_idle(WINDOW_SIZE);
+    let mut h = send_idle(WORKSPACE_SIZE);
     h.type_into(BODY_KEY, body);
 
     let runs = text_runs(&h.rt, body);
@@ -119,7 +120,7 @@ fn a_blank_line_in_the_body_keeps_its_accessible_text_whole(#[case] body: &str) 
 
 #[test]
 fn the_send_status_is_a_polite_live_region_that_announces_no_numbers() {
-    let (mut h, run) = send_sending_run(WINDOW_SIZE);
+    let (mut h, run) = send_sending_run(WORKSPACE_SIZE);
     let before = h.a11y();
 
     h.deliver(Input::Send(SendInput::Progress { run, sent: 2 }));
@@ -141,7 +142,7 @@ fn the_send_status_is_a_polite_live_region_that_announces_no_numbers() {
 #[case::connect(SheetPurpose::Connect, "sheet-connect")]
 #[case::send_target(SheetPurpose::SendTarget, "sheet-done")]
 fn the_sheet_submit_is_the_default_button(#[case] purpose: SheetPurpose, #[case] key: &str) {
-    let mut h = sheet_send_target(WINDOW_SIZE);
+    let mut h = sheet_send_target(WORKSPACE_SIZE);
     h.rt.state.sheet = Some(purpose);
     h.rt.invalidate();
     h.settle();
@@ -166,7 +167,7 @@ fn a_typed_secret_reaches_neither_the_tree_nor_the_elements(
     #[case] field: &str,
     #[case] revealed: bool,
 ) {
-    let mut h = sheet(WINDOW_SIZE, auth);
+    let mut h = sheet(WORKSPACE_SIZE, auth);
     let secret = match auth {
         AuthChoice::ConnectionString => &mut h.rt.state.form.connection_string,
         AuthChoice::Credential | AuthChoice::KeyVault => &mut h.rt.state.form.client_secret,
@@ -192,7 +193,7 @@ fn a_typed_secret_reaches_neither_the_tree_nor_the_elements(
 
 #[test]
 fn a_sheet_hides_the_window_behind_it_from_assistive_technology() {
-    let mut h = read_disconnected(WINDOW_SIZE);
+    let mut h = read_disconnected(WORKSPACE_SIZE);
     let open = h.a11y();
     h.press("empty-connect");
 

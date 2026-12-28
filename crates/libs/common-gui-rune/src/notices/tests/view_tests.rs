@@ -1,0 +1,209 @@
+use super::*;
+use crate::Ds;
+use crate::keys::is_chord;
+use crate::test_harness::{
+    clipboard_text, focus_is_inside, focused_key, has_key, label_of, press, press_key, runtime_at,
+    runtime_with_keys, settle, use_memory_clipboard,
+};
+use crate::toast::{card_key, close_key, details_key};
+use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, Tx, col};
+
+const SIZE: (f32, f32) = (960.0, 600.0);
+const OPEN_KEY: &str = "open-details";
+
+/// An app that is nothing but its notices.
+struct Host {
+    ds: Ds,
+    notices: Notices,
+}
+
+impl NoticeHost for Host {
+    fn notices(&self) -> &Notices {
+        &self.notices
+    }
+
+    fn notice(&mut self, input: NoticeInput) {
+        let before = self.notices.mark();
+        match input {
+            NoticeInput::Toast(input) => {
+                self.notices.toast_input(input, false);
+            }
+            NoticeInput::ShowDetails { title, text, toast } => {
+                self.notices.show_details(title, &text, toast);
+            }
+            NoticeInput::CloseDetails => {
+                self.notices.close_details();
+            }
+            NoticeInput::DetailsCopied(at) => {
+                self.notices.details_copied(at);
+            }
+        }
+        self.notices.settle(before);
+    }
+}
+
+fn view(host: &Host, _: &mut Cx<Host>) -> El {
+    let k = host.ds.kit(true);
+    let mut layer = Vec::new();
+    toast_stack(host, k, &mut layer);
+    details_sheet(host, k, &mut layer);
+    let body = col().w_full().h_full().child(details_button(
+        k,
+        OPEN_KEY,
+        |host: &mut Host, _: &mut Tx| {
+            host.notice(NoticeInput::ShowDetails {
+                title: "Couldn't connect".to_owned(),
+                text: "refused".to_owned(),
+                toast: None,
+            });
+        },
+    ));
+    rune_kit::root(body, layer)
+}
+
+fn keys(host: &mut Host, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if is_chord("alt+t", key, tx) {
+        return fan_out_toasts(host, tx);
+    }
+    fold_toasts_on_escape(host, key, tx)
+}
+
+fn host(notices: Notices) -> Host {
+    Host {
+        ds: Ds::new(),
+        notices,
+    }
+}
+
+fn long(name: &str) -> String {
+    format!("{name}: {}", "word ".repeat(60))
+}
+
+/// Three danger cards too long for a card, oldest first: a, b, c.
+fn long_three() -> Notices {
+    let mut n = Notices::default();
+    for name in ["a", "b", "c"] {
+        n.toast(ToastKind::Danger, long(name));
+    }
+    n
+}
+
+fn front(rt: &Runtime<Host>) -> u64 {
+    rt.state.notices.toasts().front().unwrap().id
+}
+
+fn hotkey(rt: &mut Runtime<Host>) {
+    rt.key(KeyEvent {
+        key: Key::Text("t".into()),
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+    });
+    settle(rt);
+}
+
+#[rstest]
+#[case::info(ToastKind::Info, None, "Done")]
+#[case::danger(ToastKind::Danger, None, "Something failed")]
+#[case::its_own_title(ToastKind::Info, Some("Profile saved"), "Profile saved")]
+fn a_card_is_named_by_its_title_or_its_kind(
+    #[case] kind: ToastKind,
+    #[case] title: Option<&'static str>,
+    #[case] expected: &str,
+) {
+    let mut n = Notices::default();
+    n.toast_titled(kind, title, "text".to_owned());
+
+    let rt = runtime_at(host(n), view, SIZE);
+
+    assert_eq!(
+        label_of(&rt, &card_key(front(&rt))).as_deref(),
+        Some(expected)
+    );
+}
+
+#[test]
+fn close_removes_the_card() {
+    let mut n = Notices::default();
+    danger(&mut n, "broken");
+    let mut rt = runtime_at(host(n), view, SIZE);
+
+    let id = front(&rt);
+    press(&mut rt, &close_key(id));
+
+    assert!(rt.state.notices.toasts().entries().is_empty());
+    assert!(!has_key(&rt, "toast-stack"));
+}
+
+#[test]
+fn view_details_opens_the_whole_text_and_copy_error_copies_it() {
+    let mut rt = runtime_at(host(long_three()), view, SIZE);
+    let clipboard = use_memory_clipboard(&mut rt);
+    let id = front(&rt);
+
+    press(&mut rt, &details_key(id));
+    let opened = rt.state.notices.details().cloned().unwrap();
+    press(&mut rt, COPY_KEY);
+
+    assert_eq!(opened.title, "Error details");
+    assert_eq!(opened.toast, Some(id));
+    assert_eq!(clipboard_text(&clipboard), Some(opened.text));
+    assert_eq!(label_of(&rt, COPY_KEY).as_deref(), Some("Copied"));
+}
+
+#[test]
+fn a_details_button_opens_the_sheet_and_done_closes_it() {
+    let mut rt = runtime_at(host(Notices::default()), view, SIZE);
+
+    press(&mut rt, OPEN_KEY);
+    let open = has_key(&rt, DONE_KEY);
+    press(&mut rt, DONE_KEY);
+
+    assert!(open);
+    assert_eq!(rt.state.notices.details(), None);
+}
+
+#[test]
+fn the_hotkey_fans_out_onto_the_front_card_and_escape_folds() {
+    let mut rt = runtime_with_keys(host(long_three()), view, keys, SIZE);
+    let id = front(&rt);
+
+    hotkey(&mut rt);
+    let fanned = rt.state.notices.toasts().stack();
+    let on_front = focus_is_inside(&rt, &card_key(id));
+    press_key(&mut rt, Key::Escape);
+
+    assert_eq!(fanned, ToastStackState::Expanded);
+    assert!(on_front);
+    assert_eq!(
+        rt.state.notices.toasts().stack(),
+        ToastStackState::Collapsed
+    );
+}
+
+#[test]
+fn the_hotkey_with_no_toast_leaves_focus_alone() {
+    let mut rt = runtime_with_keys(host(Notices::default()), view, keys, SIZE);
+
+    hotkey(&mut rt);
+
+    assert_eq!(focused_key(&rt), None);
+}
+
+#[test]
+fn closing_details_whose_card_was_pushed_out_moves_focus_to_the_front_card() {
+    let mut rt = runtime_with_keys(host(long_three()), view, keys, SIZE);
+    hotkey(&mut rt);
+    let opener = rt.state.notices.toasts().entries()[0].id;
+    press(&mut rt, &details_key(opener));
+    let held = rt.state.notices.toast_hold();
+    danger(&mut rt.state.notices, "d");
+
+    press(&mut rt, DONE_KEY);
+
+    assert_eq!(held, Some(opener));
+    let front = front(&rt);
+    assert_eq!(rt.state.notices.toasts().front().unwrap().options.text, "d");
+    assert!(focus_is_inside(&rt, &card_key(front)));
+}

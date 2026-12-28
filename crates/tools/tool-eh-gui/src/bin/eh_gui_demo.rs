@@ -9,7 +9,7 @@ use common_cli::app_logger::AppLogger;
 use common_cli::tool_log_level::ToolLogLevel;
 use eh_gui::app::build_app;
 use eh_gui::demo::{self, DemoServices, Scenario};
-use eh_gui::tasks::StoreSlot;
+use eh_gui::tasks::new_slot;
 use std::process::ExitCode;
 use std::sync::Arc;
 use tracing::error;
@@ -41,7 +41,7 @@ fn run(scenario: Scenario) -> anyhow::Result<()> {
         .enable_all()
         .build()
         .context("Failed to start the async runtime")?;
-    let slot = Arc::new(StoreSlot::new(demo::data_paths(root.path())));
+    let slot = Arc::new(new_slot(demo::data_paths(root.path())));
     if scenario.seeds_archive() {
         runtime
             .block_on(demo::seed_archive(&slot, root.path()))
