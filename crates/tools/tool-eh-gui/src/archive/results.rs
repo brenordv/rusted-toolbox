@@ -1,7 +1,7 @@
 //! The archive search's results: where loading them is, and the rows loaded so far.
 
-use crate::read::rows::{ROW_BODY_BYTES_CAP, ROW_CAP, RowSummary};
 use common_capture_store::search::SearchCursor;
+use common_gui_capture::list::{ROW_BODY_BYTES_CAP, ROW_CAP, RowSummary};
 use eh_core::models::{CapturedMessage, MessageKey};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -59,7 +59,7 @@ impl More {
 /// The loaded rows, in archive order, with each message at most once.
 #[derive(Debug)]
 pub struct ArchiveRows {
-    rows: Vec<RowSummary>,
+    rows: Vec<RowSummary<CapturedMessage>>,
     keys: HashSet<MessageKey>,
     body_bytes: usize,
     row_cap: usize,
@@ -94,7 +94,7 @@ impl ArchiveRows {
         }
     }
 
-    pub fn rows(&self) -> &[RowSummary] {
+    pub fn rows(&self) -> &[RowSummary<CapturedMessage>] {
         &self.rows
     }
 
@@ -115,7 +115,7 @@ impl ArchiveRows {
         self.rows.len() >= self.row_cap
     }
 
-    pub fn by_key(&self, key_str: &str) -> Option<&RowSummary> {
+    pub fn by_key(&self, key_str: &str) -> Option<&RowSummary<CapturedMessage>> {
         self.rows.iter().find(|row| row.key_str == key_str)
     }
 

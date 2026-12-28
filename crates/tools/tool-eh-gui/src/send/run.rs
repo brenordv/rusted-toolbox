@@ -2,10 +2,9 @@
 
 use super::compose::{events, pacing_words};
 use crate::archive::bulk::CancelReason;
-use crate::read::rows::display_line;
 use chrono::{DateTime, Utc};
 use common_capture::pacing::Pacing;
-use common_utils::string_utils::format_thousands;
+use common_utils::string_utils::{display_line, format_thousands};
 use eh_core::producer::{SendEnd, SendSummary};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,9 +1,9 @@
 //! The stats strip: the session's counts and rates, refreshed once a second.
 
-use crate::read::ShownStats;
 use crate::state::AppState;
 use chrono::{DateTime, Utc};
 use common_capture::stats::StatsSnapshot;
+use common_gui_capture::live::ShownStats;
 use common_gui_rune::metrics::{count, elapsed, last_message, rate};
 use common_gui_rune::parts::{self, Metric};
 use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
@@ -16,7 +16,7 @@ pub const PARTITIONS_SCROLL_KEY: &str = "partitions-popover-scroll";
 
 pub fn strip(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     let fallback;
-    let (stats, at, quiet) = match &s.read.shown {
+    let (stats, at, quiet) = match &s.read.live.shown {
         Some(ShownStats { stats, at, quiet }) => (stats, *at, *quiet),
         None => {
             fallback = StatsSnapshot::default();

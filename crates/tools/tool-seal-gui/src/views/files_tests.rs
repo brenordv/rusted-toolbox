@@ -427,16 +427,6 @@ fn the_tooltip_of_a_long_path_of_any_shape_stays_inside_the_window(#[case] name:
     assert!(y >= 0.0 && y + height <= WINDOW_MIN.1, "{y} + {height}");
 }
 
-#[rstest]
-#[case::letters("abc", "a\u{200B}b\u{200B}c")]
-#[case::one_letter("a", "a")]
-#[case::empty("", "")]
-#[case::combining_mark("e\u{301}x", "e\u{301}\u{200B}x")]
-#[case::emoji_sequence("\u{1F468}\u{200D}\u{1F469}a", "\u{1F468}\u{200D}\u{1F469}\u{200B}a")]
-fn breakable_puts_a_zero_width_space_between_graphemes(#[case] text: &str, #[case] expected: &str) {
-    assert_eq!(files_tab::breakable(text), expected);
-}
-
 #[test]
 fn dropping_two_thousand_files_builds_only_the_rows_around_the_view() {
     let (mut rt, _) = files_window(&[], WINDOW_SIZE);

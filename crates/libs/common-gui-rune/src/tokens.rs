@@ -105,6 +105,12 @@ pub const LIST_ROW_HEIGHT: f32 = 28.0;
 pub const LIST_HEADER_HEIGHT: f32 = 30.0;
 /// A message list's byte-size column: wide enough for "300.00 KB".
 pub const COLUMN_SIZE: f32 = 88.0;
+/// A message list's time column: `HH:MM:SS.mmm` in the mono type.
+pub const COLUMN_TIME: f32 = 104.0;
+/// A message list's column of one icon, inside the padding each cell has.
+pub const COLUMN_ICON: f32 = ICON_SIZE + 2.0 * SPACE_SM;
+/// The most characters the tooltip of a cut value shows.
+pub const TOOLTIP_MAX_CHARS: usize = 500;
 /// A stat tile's narrowest: room for "12,403/s" in the metric type; the strip wraps past it.
 pub const TILE_MIN_WIDTH: f32 = 120.0;
 /// Inset of a selected row's highlight from the pane edges, and its radius.

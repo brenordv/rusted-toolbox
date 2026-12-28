@@ -193,7 +193,16 @@ pub fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
 /// # Panics
 /// When nothing is keyed `key`.
 pub fn tooltip_of<S: 'static>(rt: &mut Runtime<S>, key: &str) -> Option<(String, [f32; 4])> {
-    let [x, y, width, height] = rect(rt, key);
+    let target = rect(rt, key);
+    tooltip_over(rt, target)
+}
+
+/// [`tooltip_of`] for an element drawn without a key, whose box is `target`.
+pub fn tooltip_over<S: 'static>(
+    rt: &mut Runtime<S>,
+    target: [f32; 4],
+) -> Option<(String, [f32; 4])> {
+    let [x, y, width, height] = target;
     rt.pointer_move(x + width / 2.0, y + height / 2.0);
     rt.frame(FRAME);
     rt.frame(rt.help_delay + FRAME);

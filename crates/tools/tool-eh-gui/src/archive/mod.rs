@@ -5,12 +5,7 @@
 pub mod bulk;
 pub mod results;
 
-use crate::read::export_flow::InspectorContext;
-use crate::read::inspector::{ExportOneRequest, InspectorInput, InspectorState};
-use crate::read::list_flow::{position_of, step_target};
-use crate::read::rows::{RowSource, RowSummary};
-use crate::read::rules::{RulesForm, rule_count};
-use crate::read::{Selected, Step};
+use crate::read::{ExportOneRequest, InspectorInput, RULES_SPEC};
 use crate::state::ListSection;
 use bulk::{BulkExport, BulkOptions, BulkRequest, CancelReason};
 use chrono::{DateTime, Utc};
@@ -19,6 +14,9 @@ use common_capture_store::config_file::ExportSettings;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::search::{SearchCursor, SearchPage, SearchQuery};
+use common_gui_capture::inspector::{InspectorContext, InspectorState};
+use common_gui_capture::list::{RowSource, RowSummary, Selected, Step, position_of, step_target};
+use common_gui_capture::rules::{RulesForm, rule_count};
 use common_gui_rune::notices::ToastKind;
 use eh_core::models::CapturedMessage;
 use results::{ARCHIVE_PAGE, ArchiveRows, LOAD_AHEAD, More, Results, more_after};
@@ -103,11 +101,11 @@ impl ArchiveOutcome {
 }
 
 /// The Export section's state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ArchiveState {
     pub form: RulesForm,
     pub results: Results,
-    pub inspector: InspectorState,
+    pub inspector: InspectorState<CapturedMessage>,
     pub bulk: BulkExport,
     pub options: BulkOptions,
     /// Whether the bulk options popover shows.
@@ -125,6 +123,26 @@ pub struct ArchiveState {
     /// Pages loaded for the current search, for the log.
     pages: u32,
     next_export: u64,
+}
+
+impl Default for ArchiveState {
+    fn default() -> Self {
+        Self {
+            form: RulesForm::new(RULES_SPEC),
+            results: Results::default(),
+            inspector: InspectorState::default(),
+            bulk: BulkExport::default(),
+            options: BulkOptions::default(),
+            options_open: false,
+            last_query: None,
+            generation: 0,
+            folder_epoch: 0,
+            epoch: 0,
+            visible_end: 0,
+            pages: 0,
+            next_export: 0,
+        }
+    }
 }
 
 impl ArchiveState {
@@ -198,7 +216,7 @@ impl ArchiveState {
         match input {
             ArchiveInput::SearchPressed => self.search_pressed(paths),
             ArchiveInput::ClearForm => {
-                self.form = RulesForm::default();
+                self.form = RulesForm::new(RULES_SPEC);
                 ArchiveOutcome::changed()
             }
             ArchiveInput::PageLoaded {
@@ -514,7 +532,7 @@ impl ArchiveState {
     }
 }
 
-impl RowSource for ArchiveState {
+impl RowSource<CapturedMessage> for ArchiveState {
     fn count(&self) -> usize {
         match &self.results {
             Results::Shown { rows, .. } => rows.len(),
@@ -522,7 +540,7 @@ impl RowSource for ArchiveState {
         }
     }
 
-    fn row(&self, position: usize) -> Option<&RowSummary> {
+    fn row(&self, position: usize) -> Option<&RowSummary<CapturedMessage>> {
         match &self.results {
             Results::Shown { rows, .. } => rows.rows().get(position),
             Results::NotSearched | Results::Loading { .. } | Results::Unavailable { .. } => None,

@@ -35,14 +35,14 @@ mod toast_tests;
 mod worst_cases;
 
 use crate::bridge::UiDelivery;
-use crate::read::ReadInput;
-use crate::read::search::{RebuildRequest, Rebuilt};
+use crate::read::{ReadInput, RebuildRequest};
 use crate::state::{AppState, Input};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
 use common_capture::stats::StatsSnapshot;
 use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::runtime::ShellApp;
+use common_gui_capture::search::Rebuilt;
 pub use common_gui_rune::test_harness::{
     FRAME, SETTLE_FRAMES, a11y_node, a11y_nodes, command, command_mods, element, focus_is_inside,
     focused_key, has_key, has_text, label_of, press, press_key, rect, settle, text_visible,

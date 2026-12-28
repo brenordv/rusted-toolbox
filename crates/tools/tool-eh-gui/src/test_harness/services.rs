@@ -3,8 +3,7 @@
 
 use crate::archive::PageRequest;
 use crate::archive::bulk::BulkRequest;
-use crate::read::ExportOneRequest;
-use crate::read::search::RebuildRequest;
+use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::send::SendRequest;
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use common_capture_store::paths::DataPaths;

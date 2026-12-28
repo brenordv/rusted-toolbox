@@ -473,6 +473,14 @@ EH_GUI_DEMO=send cargo run -p eh-gui --features demo --bin eh-gui-demo -- --scri
 EH_GUI_DEMO=seeded-read cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --snap target/eh-gui-demo/phase15/after-read-default-960.png
 ```
 
+The inspector title: the oldest seeded message has the longest sequence number there is. The
+script selects it in the narrowest inspector. The title is cut in the middle, "Partition 3" and the
+last digits stay in view, and the Close button stays inside the pane.
+
+```
+EH_GUI_DEMO=seeded-read cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/inspector-long-title.json --at 3.0 --snap target/eh-gui-demo/inspector-long-title-960.png
+```
+
 Toasts: folded, the front card shows whole and two blank 12 pt edges peek above it; fanned
 out, three cards sit 12 pt apart with the top one clear of the toolbar at 960x600.
 

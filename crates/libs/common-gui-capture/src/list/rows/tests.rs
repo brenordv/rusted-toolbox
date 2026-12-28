@@ -1,8 +1,8 @@
 use super::*;
-use crate::read::test_support::message;
+use crate::test_records::{TestRecord, message};
 
-fn filled(count: usize) -> RowBuffer {
-    let mut rows = RowBuffer::default();
+fn filled(count: usize) -> RowBuffer<TestRecord> {
+    let mut rows = RowBuffer::new();
     for sequence in 0..count {
         rows.push(message("0", sequence as i64, "body"));
     }
@@ -66,7 +66,7 @@ fn the_byte_budget_evicts_large_bodies_oldest_first() {
     assert_eq!(
         rows.displayed()
             .iter()
-            .map(|row| row.message.key.sequence_number)
+            .map(|row| row.message.sequence)
             .collect::<Vec<_>>(),
         [2, 3]
     );
@@ -79,14 +79,14 @@ fn rows_are_found_by_global_index_and_key_after_eviction() {
     rows.flush();
 
     assert!(rows.by_index(4).is_none());
-    assert_eq!(rows.by_index(5).unwrap().message.key.sequence_number, 5);
+    assert_eq!(rows.by_index(5).unwrap().message.sequence, 5);
     assert_eq!(rows.by_key("p0-s7").unwrap().index, 7);
     assert_eq!(rows.last_displayed(), Some((ROW_CAP + 4) as u64));
 }
 
 #[test]
 fn a_preview_is_one_safe_line_from_the_start_of_the_body() {
-    let mut rows = RowBuffer::default();
+    let mut rows = RowBuffer::new();
     let body = format!("a\nb\u{202E}c\u{2028}d{}", "e".repeat(500));
     rows.push(message("0", 1, &body));
     rows.flush();

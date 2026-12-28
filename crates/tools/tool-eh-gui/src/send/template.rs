@@ -1,9 +1,9 @@
 //! The Template switch: whether the body is a template, what it compiled to, and one sample.
 
 use super::compose::BODY_CAP;
-use crate::read::rows::{cut_at_char_boundary, sentence};
 use chrono::Utc;
 use common_mock_data::template::Template;
+use common_utils::string_utils::{cut_at_char_boundary, sentence};
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

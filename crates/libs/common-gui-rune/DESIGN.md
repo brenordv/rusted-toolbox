@@ -74,7 +74,7 @@ Rules for every shape:
   path in a list row is one line cut in the middle (`truncate_middle`), so its end and the
   file name's extension stay in view, with the whole path as a tooltip shown only when it was
   cut (`help_when_truncated`). Rune's tooltip breaks lines only between words, so the tooltip
-  text carries a zero-width space between graphemes.
+  text carries a zero-width space between graphemes (`text::breakable`).
 - The area switch is a `SegmentedControl`. With a toolbar it sits at the leading edge, after
   the app name. Without one it has its own fixed header row with `SPACE_LG` insets, aligned to
   the form column's leading edge. The kit's `TabStrip` is browser-style document tabs and is
@@ -394,19 +394,24 @@ The parts of a workspace window, in the same module:
 | `floating_pill`, `floating_bar` | overlays on the floating material | |
 | `toolbar_reason` | the line under the toolbar that says why a toolbar control is disabled | |
 | `column_header`, `list_cell`, `list_row` | the cells and the row frame of a dense list | |
+| `column_label`, `list_text`, `list_icon`, `list_frame` | the pieces of a list cell, for a caller that sizes the cell itself | |
 | `metadata_card`, `body_text`, `warning_badge` | the blocks of an inspector | |
 | `body_editor`, `sample_block` | the `mono` body editor and the fixed-height sample card | |
 | `small_icon` | a muted icon at `ICON_SIZE` | |
 
 Beside them, at the crate root and in other modules: `Ds`, `Theme`, `Surface`, `surface`,
 `drop_fill`, `floating_tint`, `selection_fill`, `selected_secondary_text`; `keys::is_chord`,
-`keys::is_newline`, `keys::area_chord`, `keys::type_newline`; `appearance::SystemAppearance`;
-`window::run_watched`, `spawn_window_watch`, `window_failure`, `report_failure`, `gpu_hint`.
-For a workspace window: `panes`, `metrics`, `toast`, `notices`, and `icons` (section 14). Behind
-the `test-harness` feature: `test_harness` and `contrast`.
+`keys::is_newline`, `keys::area_chord`, `keys::type_newline`; `text::breakable` (text with a
+zero-width space between graphemes, for a tooltip that must wrap a path or a topic);
+`appearance::SystemAppearance`; `window::run_watched`, `spawn_window_watch`, `window_failure`,
+`report_failure`, `gpu_hint`. For a workspace window: `panes`, `metrics`, `toast`, `notices`, and
+`icons` (section 14). Behind the `test-harness` feature: `test_harness` and `contrast`.
 
-What only a capture tool needs (the session bridge, the archive slot, the quit rule, the session
-log, the profile picker, and the connect sheet's groups) is in `common-gui-capture`.
+What only a capture tool needs is in `common-gui-capture`:
+
+- the session bridge, the archive slot, the quit rule, and the session log
+- the profile picker and the connect sheet's groups
+- the message list with its quick search, the inspector, the rules form, and the live statistics
 
 ### Parts that still live in one app
 
@@ -419,7 +424,6 @@ same change; it never copies it. Each one was kept in its app because one app us
 | `ConfirmKits` | seal-gui `src/design.rs` | the kits that draw an in-place "Confirm delete" in danger text at 4.5:1 in every state |
 | `drop_hovered` | seal-gui `src/views/parts.rs` | a list box's look while a file drag hovers it |
 | `output_box` | seal-gui `src/views/parts.rs` | a read-only, selectable `mono` result box |
-| `breakable` | seal-gui `src/views/files_tab.rs` | text with a zero-width space between graphemes, for a tooltip that must wrap a path |
 
 ### Kit and Rune facts every app meets
 
@@ -769,8 +773,14 @@ window. Each rule names the shared item that implements it. An item with the pre
   carries the status alone.
 - New rows join the list four times a second, with no arrival animation.
 - The list holds 5,000 rows and 256 MiB of body text at most. The oldest rows leave first.
-- The code for the row flush and the caps is in eh-gui (`src/read/rows.rs` and
-  `src/services.rs`).
+- `common-gui-capture::list::LiveList` holds the rows and the caps.
+  `common-gui-capture::runtime::spawn_list_flush` sends the flush input.
+- `common-gui-capture::views::list` draws the list. A tool supplies its columns, its keys, and its
+  row labels in a `ListSpec`.
+- A long name in a cell is cut in the middle (`Cut::Middle`). Its tooltip shows
+  `TOOLTIP_MAX_CHARS` characters at most.
+- The inspector title is cut in the middle, with the whole title as a tooltip. A short tail, such
+  as a sequence number, is never cut (`common-gui-capture::views::inspector::TitleParts`).
 
 ### Overlays
 

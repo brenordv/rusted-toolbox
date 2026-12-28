@@ -20,6 +20,7 @@ pub mod panes;
 pub mod parts;
 #[cfg(any(test, feature = "test-harness"))]
 pub mod test_harness;
+pub mod text;
 mod theme;
 pub mod toast;
 pub mod tokens;

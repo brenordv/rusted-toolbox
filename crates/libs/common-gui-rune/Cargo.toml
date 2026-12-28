@@ -25,6 +25,7 @@ rune = { workspace = true }
 rune-kit = { workspace = true }
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true }
+unicode-segmentation = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["UI_ViewManagement"] }

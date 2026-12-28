@@ -1,8 +1,11 @@
 //! Background work shared by the UI: the single archive handle.
 
+use crate::list::ListRecord;
 use anyhow::Context;
+use common_capture_store::export::ExportOptions;
 use common_capture_store::paths::DataPaths;
 use std::future::Future;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use tracing::{debug, info, warn};
 
@@ -26,6 +29,22 @@ pub trait SlotStore: Clone + Send + Sync + 'static {
     /// # Errors
     /// Fails when another clone is still alive, and with what the writer failed on.
     fn close(self) -> impl Future<Output = anyhow::Result<()>> + Send;
+}
+
+/// What a message list asks of the archive the slot holds.
+pub trait ArchiveAccess<R: ListRecord>: SlotStore {
+    /// Writes the archived record under `key` to `destination`. Blocking: the runtime helpers
+    /// run it on a blocking thread.
+    ///
+    /// # Errors
+    /// Fails when the archive has no record under `key` and when the file cannot be written; the
+    /// error's own text is user-facing.
+    fn export_one(
+        &self,
+        key: &R::Key,
+        options: &ExportOptions,
+        destination: &Path,
+    ) -> anyhow::Result<()>;
 }
 
 /// The app's one archive handle. The archive refuses a second open of its file in one process,

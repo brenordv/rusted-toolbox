@@ -13,3 +13,16 @@
 - `views`: the secret field and the Storage group of the connect sheet, the Profile group, and the
   session log and log file rows of the connection popover.
 - A picker can say that the launch folder saves nothing (`PickerWords::launch_saves`).
+- `list`, `search`, and `live`: `LiveList`, the live rows of a session with their quick search, and
+  `LiveStats`. They are generic over the message type (`ListRecord` of `common-capture`).
+- `inspector`: `InspectorState`, the selected message with its copy feedback and its export.
+- `rules`: `RulesForm`, the draft of a time rule and a text rule. A tool without a time rule sets
+  `RulesSpec::time` to `false`.
+- `store_slot`: the `ArchiveAccess` trait, which writes one archived message to a file.
+- `runtime`: the `ReadApp` trait, `spawn_list_flush`, `spawn_rebuild`, and `spawn_export_one`.
+- `views::list`: `message_list` with the columns of the tool. A column has a fixed width or a share
+  of the free width, and it can show an icon.
+- `views::search`, `views::inspector`, and `views::rules`: the quick-search bar, the inspector pane,
+  and the fields of a rules form.
+- The inspector title is cut in the middle when the pane is too narrow. The whole title is then the
+  tooltip.

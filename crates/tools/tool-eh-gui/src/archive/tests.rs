@@ -1,8 +1,8 @@
 use super::test_support::{cursor, messages, page};
 use super::*;
-use crate::read::inspector::{ExportPhase, FeedbackKind};
-use crate::read::rules::{TextMode, TimeMode};
 use common_capture_store::export::ExportFormat;
+use common_gui_capture::inspector::{ExportPhase, FeedbackKind};
+use common_gui_capture::rules::{TextMode, TimeMode};
 use eh_core::models::MessageKey;
 use rune::TextEdit;
 
@@ -388,6 +388,7 @@ fn a_running_export_survives_a_new_search_and_a_new_folder() {
     archive.act(ArchiveInput::Inspector(InspectorInput::ExportDone {
         owner,
         key,
+        key_str: String::new(),
         result: Ok(()),
         now: Utc::now(),
     }));
@@ -407,6 +408,7 @@ fn exported_feedback_shows_only_while_its_results_are_shown() {
     archive.act(ArchiveInput::Inspector(InspectorInput::ExportDone {
         owner,
         key: key.clone(),
+        key_str: String::new(),
         result: Ok(()),
         now: Utc::now(),
     }));
@@ -426,6 +428,7 @@ fn exported_feedback_stays_hidden_once_the_data_folder_changed() {
     archive.act(ArchiveInput::Inspector(InspectorInput::ExportDone {
         owner,
         key,
+        key_str: String::new(),
         result: Ok(()),
         now: Utc::now(),
     }));

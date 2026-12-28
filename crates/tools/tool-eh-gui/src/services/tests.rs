@@ -4,9 +4,12 @@ use crate::state::{Effect, Outcome, SheetPurpose};
 use crate::tasks::new_slot;
 use common_azure::auth::AuthMethod;
 use common_capture_store::config_file::StoredSecret;
+use common_capture_store::export::ExportOptions;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::runtime::export_one;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
+use eh_core::models::MessageKey;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig};
 use eh_persistence::secret_names::{CONNECTION_STRING_SECRET, client_secret_name};
 
@@ -115,7 +118,7 @@ async fn a_client_secret_neither_typed_nor_stored_fails_naming_the_client() {
 }
 
 fn one_message_options(destination: &std::path::Path) -> ExportOptions {
-    crate::read::inspector::export_options(
+    common_gui_capture::inspector::export_options(
         common_capture_store::export::ExportFormat::Txt,
         true,
         destination,
@@ -151,33 +154,6 @@ async fn exporting_a_message_the_archive_lacks_fails_and_writes_nothing() {
         "{error:#}"
     );
     assert!(!destination.exists());
-}
-
-#[tokio::test]
-async fn a_scan_task_that_dies_is_reported_as_a_failed_search() {
-    let joined = tokio::task::spawn_blocking(|| -> Option<Vec<u64>> { panic!("scan bug") }).await;
-
-    let result = scan_result(joined);
-
-    assert!(matches!(result, Some(Err(text)) if text.contains("stopped unexpectedly")));
-}
-
-#[test]
-fn a_scan_whose_search_moved_on_posts_nothing() {
-    assert!(scan_result(Ok(None)).is_none());
-}
-
-#[tokio::test]
-async fn an_export_task_that_dies_is_reported_as_a_failure() {
-    let joined =
-        tokio::task::spawn_blocking(|| -> anyhow::Result<()> { panic!("export bug") }).await;
-
-    let error = export_result(joined).unwrap_err();
-
-    assert!(
-        format!("{error:#}").contains("stopped unexpectedly"),
-        "{error:#}"
-    );
 }
 
 #[tokio::test]

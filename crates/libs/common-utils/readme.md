@@ -9,5 +9,5 @@ Modules:
 - `file_system`: home and application folder paths, dated filenames, directory creation. Every
   tool's folder is in the toolbox home, `~/.rusted-toolbox/<package>` (`toolbox_home`,
   `get_app_folder`).
-- `string_utils`: filename sanitization, terminal-display escaping, one-line display of outside text and the 140-character failure preview, duration formatting, and byte-size formatting.
+- `string_utils`: filename sanitization, terminal-display escaping, one-line display of outside text and the 140-character failure preview, a capitalized first letter, a cut at a byte limit that splits no character, duration formatting, and byte-size formatting.
 - `constants`: shared size and formatting constants.

@@ -1,13 +1,21 @@
 //! Helpers that carry background answers from the tokio runtime to the app's state on the UI
-//! thread, and what a session's start and the app's quit wait for.
+//! thread, the background work of a message list, and what a session's start and the app's quit
+//! wait for.
 
+use crate::inspector::{ExportOneRequest, InspectorInput};
+use crate::list::ListRecord;
+use crate::search::{REBUILD_DEBOUNCE, RebuildRequest, Rebuilt, scan_result};
+use crate::store_slot::{ArchiveAccess, StoreSlot};
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use common_capture_store::export::ExportOptions;
 use common_capture_store::paths::DataPaths;
 use rune::{AppHandle, Tx};
 use std::future::Future;
 use std::ops::ControlFlow;
-use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
@@ -24,6 +32,12 @@ pub trait ShellApp: 'static {
 
     /// The input the once-a-second tick posts at `now`.
     fn tick_input(now: DateTime<Utc>) -> Self::Input;
+}
+
+/// An app with a live message list.
+pub trait ReadApp: ShellApp {
+    /// The input that moves arrived rows onto the list.
+    fn list_flush_input() -> Self::Input;
 }
 
 /// Applies `input` on the UI thread through [`ShellApp::apply_input`].
@@ -75,6 +89,130 @@ pub fn spawn_ticker<A: ShellApp>(rt: &Handle, handle: AppHandle<A>, mut hook: Ti
             apply_from_runtime(&handle, A::tick_input(Utc::now()));
         }
     });
+}
+
+/// How often arrived rows move onto the list.
+const LIST_FLUSH_EVERY: Duration = Duration::from_millis(250);
+/// The flush cadence starts this far after the tick's, so a flush rarely shares a frame with
+/// the tick's digit roll.
+const LIST_FLUSH_OFFSET: Duration = Duration::from_millis(125);
+
+/// Posts [`ReadApp::list_flush_input`] four times a second; a flush with nothing arrived
+/// redraws nothing.
+pub fn spawn_list_flush<A: ReadApp>(rt: &Handle, handle: AppHandle<A>) {
+    rt.spawn(async move {
+        let first = tokio::time::Instant::now() + LIST_FLUSH_OFFSET;
+        let mut cadence = tokio::time::interval_at(first, LIST_FLUSH_EVERY);
+        cadence.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            cadence.tick().await;
+            apply_from_runtime(&handle, A::list_flush_input());
+        }
+    });
+}
+
+/// Runs `request` after the typing pause (follow-ups don't wait), on a blocking thread, and
+/// posts the result as the input `answer` makes of it. A scan whose search moved on posts
+/// nothing.
+pub fn spawn_rebuild<A: ShellApp, R: ListRecord>(
+    rt: &Handle,
+    handle: AppHandle<A>,
+    request: RebuildRequest<R>,
+    answer: fn(Rebuilt) -> A::Input,
+) {
+    rt.spawn(async move {
+        if !request.follow_up {
+            tokio::time::sleep(REBUILD_DEBOUNCE).await;
+        }
+        if !request.is_current() {
+            return;
+        }
+        let (generation, matcher, upto, follow_up) = (
+            request.current,
+            request.matcher.clone(),
+            request.upto,
+            request.follow_up,
+        );
+        let started = Instant::now();
+        let scanned = request.rows.len();
+        let joined = tokio::task::spawn_blocking(move || request.scan()).await;
+        let Some(result) = scan_result(joined) else {
+            return;
+        };
+        let rebuilt = Rebuilt {
+            generation,
+            matcher,
+            result,
+            upto,
+            follow_up,
+            scanned,
+            elapsed_ms: started.elapsed().as_millis(),
+        };
+        apply_from_runtime(&handle, answer(rebuilt));
+    });
+}
+
+/// Writes `request`'s message from the archive of its data folder and posts the result as the
+/// input `answer` makes of the request's section and the inspector's input.
+pub fn spawn_export_one<A, T, R, Sec>(
+    rt: &Handle,
+    handle: AppHandle<A>,
+    slot: Arc<StoreSlot<T>>,
+    request: ExportOneRequest<R, Sec>,
+    answer: fn(Sec, InspectorInput<R::Key>) -> A::Input,
+) where
+    A: ShellApp,
+    T: ArchiveAccess<R>,
+    R: ListRecord,
+    Sec: Copy + Send + 'static,
+{
+    rt.spawn(async move {
+        let ExportOneRequest {
+            section,
+            owner,
+            key,
+            key_str,
+            options,
+            destination,
+            paths,
+        } = request;
+        let result = export_one(&slot, &paths, key.clone(), options, destination)
+            .await
+            .map_err(|error| format!("{error:#}"));
+        let done = InspectorInput::ExportDone {
+            owner,
+            key,
+            key_str,
+            result,
+            now: Utc::now(),
+        };
+        apply_from_runtime(&handle, answer(section, done));
+    });
+}
+
+/// Writes the record under `key` in the archive of `paths` to `destination`.
+///
+/// # Errors
+/// Fails when the slot refuses `paths`, and with what [`ArchiveAccess::export_one`] reports.
+pub async fn export_one<T: ArchiveAccess<R>, R: ListRecord>(
+    slot: &StoreSlot<T>,
+    paths: &DataPaths,
+    key: R::Key,
+    options: ExportOptions,
+    destination: PathBuf,
+) -> anyhow::Result<()> {
+    let store = slot.acquire(paths).await?;
+    let joined =
+        tokio::task::spawn_blocking(move || store.export_one(&key, &options, &destination)).await;
+    export_result(joined)
+}
+
+/// A blocking export's outcome, with a task that died reported as a failure.
+///
+/// # Errors
+/// Fails with the export's own error, or with a text of its own when the task panicked.
+fn export_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
+    blocking_result(joined, "Exporting the message stopped unexpectedly")
 }
 
 /// Resolves once `start` fires. A start signal that never comes (its owner panicked) still lets

@@ -5,7 +5,6 @@ pub mod template;
 
 use super::details;
 use crate::app::dispatch;
-use crate::read::rows::display_line;
 use crate::send::SendInput;
 use crate::send::compose::{BODY_CAP, SendField};
 use crate::send::run::SendRun;
@@ -19,7 +18,7 @@ use common_gui_rune::tokens::{
     TYPE_CAPTION, TYPE_LABEL,
 };
 use common_gui_rune::{motion, parts};
-use common_utils::string_utils::{format_bytes_to_string, format_thousands};
+use common_utils::string_utils::{display_line, format_bytes_to_string, format_thousands};
 use eh_core::producer::SendEnd;
 use rune::{El, KeyEvent, LiveRegion, Transition, Tx, col, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, RollingText, Spinner};

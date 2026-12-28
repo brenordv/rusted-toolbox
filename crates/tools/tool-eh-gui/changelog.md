@@ -12,6 +12,13 @@
   `common_gui_rune::notices` targets.
 - Force quit logs its warning before it cancels a running send. The two log lines were in the
   opposite order.
+- Internal: the Read list, quick search, inspector, and rules form now come from
+  common-gui-capture. Nothing changes in the window.
+- The inspector title is cut in the middle, with the whole title as a tooltip, when it is wider
+  than the pane. It used to run past the pane.
+- The debug line "the hub's quiet state changed" now reads "the quiet state changed".
+- The log lines of the list, the live statistics, and the inspector carry
+  `common_gui_capture::...` targets. A filter on `eh_gui` no longer matches them.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

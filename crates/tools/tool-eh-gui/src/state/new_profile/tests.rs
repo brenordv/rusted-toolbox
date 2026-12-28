@@ -1,7 +1,6 @@
 use super::*;
 use crate::archive::bulk::BulkExport;
 use crate::form::{AuthChoice, CredentialChoice, SecretSource};
-use crate::read::inspector::ExportPhase;
 use crate::send::Destination;
 use crate::send::run::SendRun;
 use crate::services::SaveRequest;
@@ -16,6 +15,7 @@ use common_capture::pacing::Pacing;
 use common_capture_store::config_file::{ConfigLoad, StoredSecret};
 use common_capture_store::paths::DataPaths;
 use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::ExportPhase;
 use common_gui_capture::new_profile::ProfileFocus;
 use eh_core::models::MessageKey;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};

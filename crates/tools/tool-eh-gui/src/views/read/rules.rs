@@ -2,14 +2,27 @@
 //! message files hold.
 
 use crate::app::dispatch;
-use crate::read::rules::rule_count;
 use crate::read::{ReadInput, rules_editable};
-use crate::state::{AppState, ConnectionState, Input, ListSection};
-use crate::views::rules_form;
+use crate::state::{AppState, ConnectionState, Input};
+use common_gui_capture::rules::{RulesForm, rule_count};
+use common_gui_capture::views::rules::{RulesSlot, rules_fields};
 use common_gui_rune::parts;
 use common_gui_rune::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use rune::{El, col, row};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Kit};
+
+/// The capture rules' draft.
+struct ReadRules;
+
+impl RulesSlot<AppState> for ReadRules {
+    fn form(s: &AppState) -> &RulesForm {
+        &s.read.rules
+    }
+
+    fn form_mut(s: &mut AppState) -> &mut RulesForm {
+        &mut s.read.rules
+    }
+}
 
 pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
     let parsed = s.read.rules.parsed();
@@ -40,7 +53,7 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
             k,
             "Rules apply to messages captured from now on. Rows already in the list stay.",
         ));
-    let mut form = rules_form::fields(s, k, layer, ListSection::Read, &issues, form).child(
+    let mut form = rules_fields::<_, ReadRules>(s, k, layer, &issues, form).child(
         row()
             .gap(SPACE_SM)
             .child(

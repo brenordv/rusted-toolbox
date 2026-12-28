@@ -2,6 +2,9 @@ use super::*;
 use chrono::TimeZone;
 use rstest::rstest;
 
+const WITH_TIME: RulesSpec = RulesSpec { time: true };
+const TEXT_ONLY: RulesSpec = RulesSpec { time: false };
+
 fn at(hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 7, 2, hour, 0, 0).unwrap()
 }
@@ -11,7 +14,7 @@ fn draft(mode: TimeMode, start: &str, end: &str) -> RulesForm {
         time_mode: mode,
         time_start: TextEdit::new(start),
         time_end: TextEdit::new(end),
-        ..RulesForm::default()
+        ..RulesForm::new(WITH_TIME)
     }
 }
 
@@ -19,7 +22,7 @@ fn text_draft(mode: TextMode, text: &str) -> RulesForm {
     RulesForm {
         text_mode: mode,
         text: TextEdit::new(text),
-        ..RulesForm::default()
+        ..RulesForm::new(WITH_TIME)
     }
 }
 
@@ -130,7 +133,7 @@ fn a_regex_past_the_length_limit_is_refused() {
 #[test]
 fn no_modes_parse_to_no_rules() {
     assert_eq!(
-        RulesForm::default().parsed().unwrap(),
+        RulesForm::new(WITH_TIME).parsed().unwrap(),
         CaptureFilters::default()
     );
 }
@@ -150,7 +153,12 @@ fn an_edit_is_parsed_again() {
 #[case::contains(CaptureFilters { time: None, text: Some(TextFilter::Contains(vec!["a".to_owned(), "b".to_owned()])) })]
 #[case::regex(CaptureFilters { time: Some(TimeFilter::During(at(5))), text: Some(TextFilter::regex("x+").unwrap()) })]
 fn from_filters_round_trips(#[case] filters: CaptureFilters) {
-    assert_eq!(RulesForm::from_filters(&filters).parsed().unwrap(), filters);
+    assert_eq!(
+        RulesForm::from_filters(WITH_TIME, &filters)
+            .parsed()
+            .unwrap(),
+        filters
+    );
 }
 
 #[test]
@@ -159,4 +167,44 @@ fn the_rule_count_counts_set_conditions() {
 
     assert_eq!(rule_count(&filters), 1);
     assert_eq!(rule_count(&CaptureFilters::default()), 0);
+}
+
+#[test]
+fn a_form_with_no_time_part_never_sets_a_time_condition() {
+    let form = RulesForm {
+        time_mode: TimeMode::NewerThan,
+        time_start: TextEdit::new("not a time"),
+        text_mode: TextMode::Contains,
+        text: TextEdit::new("bacon"),
+        ..RulesForm::new(TEXT_ONLY)
+    };
+
+    assert_eq!(
+        form.parsed().unwrap(),
+        CaptureFilters {
+            time: None,
+            text: Some(TextFilter::Contains(vec!["bacon".to_owned()])),
+        }
+    );
+}
+
+#[test]
+fn a_form_with_no_time_part_drops_the_time_filter_it_is_given() {
+    let filters = CaptureFilters {
+        time: Some(TimeFilter::During(at(5))),
+        text: Some(TextFilter::Contains(vec!["bacon".to_owned()])),
+    };
+
+    let form = RulesForm::from_filters(TEXT_ONLY, &filters);
+
+    assert_eq!(form.spec(), TEXT_ONLY);
+    assert_eq!(form.time_mode, TimeMode::None);
+    assert!(form.time_start.text.is_empty());
+    assert_eq!(
+        form.parsed().unwrap(),
+        CaptureFilters {
+            time: None,
+            ..filters
+        }
+    );
 }
