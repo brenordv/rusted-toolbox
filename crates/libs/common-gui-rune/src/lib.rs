@@ -18,6 +18,7 @@ pub mod motion;
 pub mod notices;
 pub mod panes;
 pub mod parts;
+pub mod scroll;
 #[cfg(any(test, feature = "test-harness"))]
 pub mod test_harness;
 pub mod text;

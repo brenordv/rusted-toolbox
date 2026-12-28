@@ -1,18 +1,26 @@
 //! Seeded Read states: a connected session with messages in the list, reached through real inputs
-//! so the screen shows a state the app can be in. No session runs behind them.
+//! so the screen shows a state the app can be in. No session runs behind them. And a filled
+//! archive for the Export section, whose searches and exports are real.
 
 use super::broker::{reading, status};
 use crate::read::ReadInput;
 use crate::state::{AppState, Effect, EngineSession, Input, UiDelivery};
+use crate::tasks::{MqttArchive, StoreSlot};
+use anyhow::Context;
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture::filters::CaptureFilters;
 use common_capture::stats::StatsSnapshot;
+use common_capture_store::export::{DiskWriteConfig, DiskWriteMode};
 use common_gui_capture::list::ROW_CAP;
 use mqtt_core::connection::{Qos, TopicFilter};
 use mqtt_core::link::IncomingPublish;
 use mqtt_core::models::ReceivedMessage;
-use mqtt_core::session::{SessionEvent, ViewPermit};
+use mqtt_core::session::{MessageSink, SessionEvent, ViewPermit};
+use mqtt_core::storage::archive::ArchiveSink;
+use std::path::Path;
 use std::time::Duration;
 use tokio::runtime::Handle;
+use tokio::task::JoinSet;
 use tracing::debug;
 
 /// The readings of `seeded-read`: the last messages push the oldest of them off the list.
@@ -21,6 +29,23 @@ const SEEDED_READINGS: u32 = ROW_CAP as u32;
 const LONG_TOPIC_CHARS: usize = 300;
 /// The topics of `seeded-topics`.
 const MANY_TOPICS: u32 = 600;
+/// The messages of `seeded-export`'s archive.
+const ARCHIVED: u32 = 6_000;
+const ARCHIVED_EVERY: TimeDelta = TimeDelta::seconds(20);
+/// Stores in flight at a time, so the archive's writer commits them in groups.
+const SEED_BATCH: usize = 256;
+/// The rooms of the archive's topics, each with every one of [`ROOM_VALUES`].
+const ROOMS: [&str; 10] = [
+    "attic", "bathroom", "cellar", "garage", "garden", "hall", "kitchen", "nursery", "office",
+    "workshop",
+];
+/// What a room measures, and the name of the value.
+const ROOM_VALUES: [(&str, &str); 4] = [
+    ("temperature", "celsius"),
+    ("humidity", "percent"),
+    ("light", "lux"),
+    ("power", "watts"),
+];
 /// How long the seeded session has run.
 const SEEDED_ELAPSED: Duration = Duration::from_secs(120);
 
@@ -58,6 +83,50 @@ pub fn topics(state: &mut AppState, rt: &Handle) {
         })
         .collect();
     connect_and_fill(state, rt, "factory/#", Some("office/#"), messages);
+}
+
+/// Stores [`ARCHIVED`] messages into the demo's archive under `root`, a batch of them in flight at
+/// a time. They came [`ARCHIVED_EVERY`] apart, the last one just now.
+///
+/// # Errors
+/// Fails when the archive cannot be opened or written.
+pub async fn seed_archive(slot: &StoreSlot, root: &Path) -> anyhow::Result<()> {
+    let paths = super::data_paths(root);
+    let MqttArchive(archive) = slot.acquire(&paths).await?;
+    let no_files = DiskWriteConfig {
+        mode: DiskWriteMode::Off,
+        inbound_dir: paths.inbound_dir(""),
+        content_only: false,
+    };
+    let sink = ArchiveSink::new(archive, no_files, CaptureFilters::default());
+    let now = Utc::now();
+    let mut numbers = 0..ARCHIVED;
+    while !numbers.is_empty() {
+        let mut writes = JoinSet::new();
+        for number in numbers.by_ref().take(SEED_BATCH) {
+            let sink = sink.clone();
+            let at = now - ARCHIVED_EVERY * (ARCHIVED - 1 - number) as i32;
+            let message = ReceivedMessage::from_publish(archived(number), at);
+            writes.spawn(async move { sink.store(message).await });
+        }
+        while let Some(written) = writes.join_next().await {
+            written.context("Storing a demo message stopped unexpectedly")??;
+        }
+    }
+    debug!(messages = ARCHIVED, "filled the demo archive");
+    Ok(())
+}
+
+/// Archived message `number`: the rooms take turns, and each sends its values one after another.
+fn archived(number: u32) -> IncomingPublish {
+    let room = ROOMS[number as usize % ROOMS.len()];
+    let (value, unit) = ROOM_VALUES[number as usize / ROOMS.len() % ROOM_VALUES.len()];
+    let amount = 20.0 + f64::from(number % 97) / 10.0;
+    IncomingPublish {
+        topic: format!("home/{room}/{value}"),
+        payload: format!("{{\"{unit}\":{amount:.1}}}").into_bytes(),
+        ..reading(number)
+    }
 }
 
 /// A topic of [`LONG_TOPIC_CHARS`] characters.

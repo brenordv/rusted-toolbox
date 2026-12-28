@@ -439,6 +439,8 @@ same change; it never copies it. Each one was kept in its app because one app us
 - Assigning a secure field's text does not wipe its buffer. Call `TextEdit::clear()`.
 - A scroll viewport only shrinks when every box between it and the bounded ancestor has
   `min_h(0)`.
+- A scroll viewport that leaves the window and comes back starts at its top. `scroll::ScrollMemory`
+  keeps its offset and puts it back.
 - Rune runs a press only on the topmost element with a handler; nothing bubbles.
 - A pressable element is not focusable unless made so. A disabled element takes no focus but
   keeps its press handler unless the view leaves it off.

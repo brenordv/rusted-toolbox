@@ -4,7 +4,11 @@
 //! A background failure is logged here, on the thread that hit it, before its answer is posted;
 //! the state machine logs no answer.
 
+pub mod publishing;
+
 use crate::app::{apply_motion, run_effects};
+use crate::archive::{ArchiveInput, BulkRequest, PageRequest};
+use crate::publish::PublishRequest;
 use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::state::{
     AppState, EngineDone, EngineSession, Input, SessionPort, UiDelivery, loaded_config,
@@ -14,13 +18,16 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use common_capture::filters::CaptureFilters;
 use common_capture_store::config_file::ConfigLoad;
+use common_capture_store::export::ExportOutcome;
 use common_capture_store::paths::{DataPaths, plain_relative};
+use common_capture_store::search::SearchPage;
 use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use common_gui_capture::bridge::{self, SessionSink, UiPort, spawn_session};
 use common_gui_capture::runtime::{
-    ReadApp, ShellApp, apply_from_runtime, blocking_result, closed_within, gate, report_ready,
-    spawn_export_one, spawn_list_flush, spawn_rebuild, spawn_ticker,
+    ArchiveApp, ReadApp, ShellApp, apply_from_runtime, blocking_result, closed_within, gate,
+    report_ready, spawn_bulk_export, spawn_export_one, spawn_list_flush, spawn_rebuild,
+    spawn_search_archive, spawn_ticker,
 };
 use common_gui_capture::views::profiles::move_profile_focus;
 use common_gui_rune::notices::{keep_toast_focus, return_toast_focus};
@@ -29,10 +36,13 @@ use mqtt_core::config::{
     MqttConfig, PasswordSource, SensitiveValues, load_config, password_secret_name, save_config,
 };
 use mqtt_core::connection::{BrokerTarget, TargetInput};
+use mqtt_core::models::MqttMessage;
+use mqtt_core::publisher::PublishSummary;
 use mqtt_core::session::{
     Session, SessionChannels, SessionConfig, SessionEvent, SessionSummary, ViewDelivery,
 };
 use mqtt_core::storage::archive::{ArchiveSink, MQTT_TOOL};
+use publishing::{PublishWork, publish_to_broker, spawn_publish};
 use rune::{AppHandle, Tx};
 use std::future::Future;
 use std::ops::ControlFlow;
@@ -42,8 +52,8 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tracing::{debug, warn};
 
-/// A request to start a session: the config, the typed password, and the data folder it is for.
-/// `Debug` shows no password.
+/// A connection to open, for a session or a publish: the config, the typed password, and the data
+/// folder whose secrets file holds a stored one. `Debug` shows no password.
 #[derive(Debug)]
 pub struct ConnectRequest {
     pub config: Arc<MqttConfig>,
@@ -90,6 +100,14 @@ pub trait Services: Send {
     fn rebuild_search(&self, request: RebuildRequest);
     /// Writes one message to the picked file; reports the inspector's `ExportDone`.
     fn export_one(&self, request: ExportOneRequest);
+    /// Reads one page of an archive search; reports [`ArchiveInput::PageLoaded`].
+    fn search_archive(&self, request: PageRequest);
+    /// Exports every match of a search; reports [`ArchiveInput::BulkProgress`] while it runs
+    /// and [`ArchiveInput::BulkDone`] at the end.
+    fn bulk_export(&self, request: BulkRequest);
+    /// Publishes a run's messages; reports [`crate::publish::PublishInput::Progress`] while it
+    /// runs and exactly one [`crate::publish::PublishInput::Finished`].
+    fn publish(&self, request: PublishRequest);
     /// Saves the open profile's `config.json` and password; reports [`Input::ConfigSaved`].
     fn save_config(&self, request: SaveRequest);
     /// Points the archive slot at `paths` and releases the previous folder's archive.
@@ -175,6 +193,18 @@ impl ProdServices {
             });
             report_session(&handle, attempt, result, start);
         });
+    }
+
+    /// Runs `request` in the background, its messages published by `work`, and reports how it
+    /// goes and how it ended.
+    pub(crate) fn publish_over<F>(
+        &self,
+        request: PublishRequest,
+        work: impl FnOnce(PublishWork) -> F,
+    ) where
+        F: Future<Output = anyhow::Result<PublishSummary>> + Send + 'static,
+    {
+        spawn_publish(&self.rt, self.handle.clone(), request, work);
     }
 }
 
@@ -340,6 +370,28 @@ impl Services for ProdServices {
         );
     }
 
+    fn search_archive(&self, request: PageRequest) {
+        spawn_search_archive(
+            &self.rt,
+            self.handle.clone(),
+            Arc::clone(&self.slot),
+            request,
+        );
+    }
+
+    fn bulk_export(&self, request: BulkRequest) {
+        spawn_bulk_export(
+            &self.rt,
+            self.handle.clone(),
+            Arc::clone(&self.slot),
+            request,
+        );
+    }
+
+    fn publish(&self, request: PublishRequest) {
+        self.publish_over(request, publish_to_broker);
+    }
+
     fn save_config(&self, request: SaveRequest) {
         self.post(saved_config(request));
     }
@@ -428,6 +480,32 @@ impl ShellApp for AppState {
 impl ReadApp for AppState {
     fn list_flush_input() -> Input {
         Input::Read(ReadInput::ListFlush)
+    }
+}
+
+impl ArchiveApp<MqttMessage> for AppState {
+    fn page_loaded(
+        generation: u64,
+        elapsed_ms: u128,
+        result: Result<SearchPage<MqttMessage>, String>,
+    ) -> Input {
+        Input::Archive(ArchiveInput::PageLoaded {
+            generation,
+            elapsed_ms,
+            result,
+        })
+    }
+
+    fn bulk_progress(export: u64, counts: ExportOutcome) -> Input {
+        Input::Archive(ArchiveInput::BulkProgress { export, counts })
+    }
+
+    fn bulk_done(export: u64, elapsed_ms: u128, result: Result<ExportOutcome, String>) -> Input {
+        Input::Archive(ArchiveInput::BulkDone {
+            export,
+            elapsed_ms,
+            result,
+        })
     }
 }
 

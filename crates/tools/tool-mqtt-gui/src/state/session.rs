@@ -5,7 +5,7 @@
 //! a session's life once for every front end, and the thread that hit a failure logs it. Lines
 //! for what the user pressed stay here.
 
-use super::{AppState, Effect, LogKind, Motion, Outcome};
+use super::{AppState, Effect, LogKind, Motion, Outcome, Section, SheetPurpose};
 use crate::services::ConnectRequest;
 use chrono::{DateTime, Utc};
 use common_capture_store::export::ExportOutcome;
@@ -193,6 +193,19 @@ impl AppState {
                 out.changed = false;
                 return;
             }
+        }
+        match self.sheet {
+            None | Some(SheetPurpose::Connect) => {}
+            Some(SheetPurpose::PublishTarget) => {
+                debug!("Connect ignored: the sheet is open to choose where to publish");
+                out.changed = false;
+                return;
+            }
+        }
+        if self.publish.run.is_running() {
+            debug!("Connect ignored: a publish is running");
+            out.changed = false;
+            return;
         }
         if self.profiles.loading() {
             debug!("Connect ignored: a profile is loading");
@@ -506,11 +519,11 @@ impl AppState {
         }
     }
 
-    /// The session failed: the Read area shows why, a toast does while the Read area cannot, and
-    /// a closed window reopens to show it.
+    /// The session failed: the Read area shows why, a toast does while the Read area is not in
+    /// view or cannot, and a closed window reopens to show it.
     fn fail(&mut self, stage: FailureStage, text: String, out: &mut Outcome) {
         self.log_line(LogKind::Error, text.clone(), out);
-        self.failure_toast(text.clone());
+        self.failure_toast(Section::Read, text.clone());
         self.connection = ConnectionState::Failed(Failure { stage, text });
         if self.window_is_closed() {
             self.reopen(out);

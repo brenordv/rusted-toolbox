@@ -1,6 +1,8 @@
 //! A `Services` that records each request and does nothing else, so a test answers it by
 //! delivering what the real task would post.
 
+use crate::archive::{BulkRequest, PageRequest};
+use crate::publish::PublishRequest;
 use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
 use crate::state::EngineSession;
@@ -26,6 +28,9 @@ pub enum ServiceCall {
     },
     RebuildSearch(RebuildRequest),
     ExportOne(ExportOneRequest),
+    SearchArchive(PageRequest),
+    BulkExport(BulkRequest),
+    Publish(PublishRequest),
     SaveConfig(SaveRequest),
     SwitchDataFolder(DataPaths),
     ListProfiles {
@@ -97,6 +102,18 @@ impl Services for RecordingServices {
 
     fn export_one(&self, request: ExportOneRequest) {
         self.0.push(ServiceCall::ExportOne(request));
+    }
+
+    fn search_archive(&self, request: PageRequest) {
+        self.0.push(ServiceCall::SearchArchive(request));
+    }
+
+    fn bulk_export(&self, request: BulkRequest) {
+        self.0.push(ServiceCall::BulkExport(request));
+    }
+
+    fn publish(&self, request: PublishRequest) {
+        self.0.push(ServiceCall::Publish(request));
     }
 
     fn save_config(&self, request: SaveRequest) {

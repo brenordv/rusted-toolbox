@@ -4,47 +4,52 @@
 //! (spawning work, quitting, reopening the window). It never touches a `Tx`, does I/O, or reads
 //! the clock, so every transition is testable without a window.
 
+mod area_focus;
+mod area_scroll;
 mod new_profile;
+mod panes;
 mod profiles;
+mod publish;
 mod quit;
+mod sections;
 mod session;
 
+pub(crate) use area_focus::Focused;
 pub(crate) use profiles::loaded_config;
 pub use profiles::{PICKER_WORDS, PasswordLabel, ProfileNote};
 pub use quit::{Job, still_finishing_text};
+pub use sections::{ListSection, Section, SheetPurpose};
 pub use session::{
     ConnectionState, EngineDone, EngineSession, Failure, FailureStage, SessionPort, Subscription,
     UiDelivery, broker_address, broker_line,
 };
 
+use crate::archive::{ArchiveEffect, ArchiveInput, ArchiveState, SEARCH_SPEC};
 use crate::form::{ConnectForm, PendingSave, relative_ca_file};
+use crate::publish::{PublishInput, PublishRequest, PublishState};
 use crate::read::{InspectorInput, ReadEffect, ReadInput, ReadState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
+use area_focus::AreaFocus;
+use area_scroll::AreaScroll;
 use chrono::{DateTime, Utc};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Profile, ProfileEntry, ProfileName, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::archive::CancelReason;
 use common_gui_capture::new_profile::NewProfileRow;
 use common_gui_capture::profiles::data_folder_text;
 use common_gui_capture::quit::QuitWatch;
 use common_gui_capture::session_log::SessionLog;
 use common_gui_rune::Theme;
 use common_gui_rune::notices::{Notices, ToastInput, ToastKind, ToastMark};
-use common_gui_rune::panes::{PaneFit, fit, hold_shown};
 use common_gui_rune::tokens::{SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_WIDTH};
 use common_utils::file_system::get_current_dir;
 use mqtt_core::config::{MqttConfig, SensitiveValues};
+use rune::TextEdit;
 use rune_kit::PaneState;
 use std::path::PathBuf;
 use tracing::{debug, info};
-
-/// The sections of the window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Section {
-    #[default]
-    Read,
-}
 
 /// What a line of the session log is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +100,8 @@ impl SaveStatus {
 /// Something that happened: a user action, a background result, or the clock.
 #[derive(Debug)]
 pub enum Input {
-    OpenSheet,
+    SectionPicked(Section),
+    OpenSheet(SheetPurpose),
     CloseSheet,
     ConnectPressed,
     DisconnectPressed,
@@ -159,13 +165,18 @@ pub enum Input {
     },
     /// Something for the Read section.
     Read(ReadInput),
+    /// Something for the Export section.
+    Archive(ArchiveInput),
+    /// Something for the Publish section.
+    Publish(PublishInput),
 }
 
 impl Input {
     /// `input` for the inspector of `section`.
-    pub fn inspector(section: Section, input: InspectorInput) -> Self {
+    pub fn inspector(section: ListSection, input: InspectorInput) -> Self {
         match section {
-            Section::Read => Self::Read(ReadInput::Inspector(input)),
+            ListSection::Read => Self::Read(ReadInput::Inspector(input)),
+            ListSection::Export => Self::Archive(ArchiveInput::Inspector(input)),
         }
     }
 }
@@ -200,6 +211,11 @@ pub enum Effect {
     CreateProfile(CreateRequest),
     /// Work the Read section asked for.
     Read(ReadEffect),
+    /// Work the Export section asked for.
+    Archive(ArchiveEffect),
+    /// Publish a run's messages; the answers come back as [`PublishInput::Progress`] and one
+    /// [`PublishInput::Finished`].
+    Publish(PublishRequest),
     ReopenWindow,
     /// Close the archive and end the process.
     Quit,
@@ -247,10 +263,19 @@ pub struct AppState {
     /// Whether the connection pill's popover shows.
     pub pill_open: bool,
     pub section: Section,
+    /// Where the focus was in each section.
+    area_focus: AreaFocus,
+    /// Where the lists and the sidebars of the sections are scrolled to.
+    pub(crate) scroll: AreaScroll,
     pub connection: ConnectionState,
     pub read: ReadState,
+    pub archive: ArchiveState,
+    /// The Export section's Topic filter field; an empty one searches every topic.
+    pub topic_search: TextEdit,
+    pub publish: PublishState,
     pub form: ConnectForm,
-    pub sheet_open: bool,
+    /// The open connection sheet's purpose; `None` while it is closed.
+    pub sheet: Option<SheetPurpose>,
     /// Whether the sheet's profile picker lists its options.
     pub profile_picker_open: bool,
     /// Where the settings come from, the picker's list, and the pending load.
@@ -260,7 +285,8 @@ pub struct AppState {
     /// Connect attempts abandoned while preparing, until each answers; they hold the data
     /// folder meanwhile.
     abandoned_attempts: Vec<u64>,
-    /// Set by the first Connect or Save with form issues, so an untouched form shows none.
+    /// Set by the first Connect or Save with form issues, and by a sheet that opens to fix them,
+    /// so an untouched form shows none.
     pub show_issues: bool,
     pub save_status: SaveStatus,
     pub file_logging: FileLogging,
@@ -305,10 +331,15 @@ impl AppState {
             window_width: None,
             pill_open: false,
             section: Section::Read,
+            area_focus: AreaFocus::default(),
+            scroll: AreaScroll::default(),
             connection: ConnectionState::Disconnected,
             read: ReadState::default(),
+            archive: ArchiveState::new(SEARCH_SPEC),
+            topic_search: TextEdit::new(""),
+            publish: PublishState::default(),
             form: ConnectForm::default(),
-            sheet_open: false,
+            sheet: None,
             profile_picker_open: false,
             profiles: profiles::Profiles::new(get_current_dir()),
             new_profile: NewProfileRow::default(),
@@ -333,7 +364,8 @@ impl AppState {
         };
         let toasts_before = self.notices.mark();
         match input {
-            Input::OpenSheet => self.open_sheet(&mut out),
+            Input::SectionPicked(section) => self.section_picked(section, &mut out),
+            Input::OpenSheet(purpose) => self.open_sheet(purpose, &mut out),
             Input::CloseSheet => self.close_sheet(),
             Input::ConnectPressed => self.connect_pressed(&mut out),
             Input::DisconnectPressed => self.disconnect_pressed(&mut out),
@@ -379,6 +411,8 @@ impl AppState {
                 self.profile_created(request, result, &mut out);
             }
             Input::Read(input) => self.read_input(input, &mut out),
+            Input::Archive(input) => self.archive_input(input, &mut out),
+            Input::Publish(input) => self.publish_input(input, &mut out),
         }
         self.settle_toasts(toasts_before, &mut out);
         self.quit_rule(&mut out);
@@ -406,26 +440,6 @@ impl AppState {
         let (mut config, given) = self.form.to_config();
         config.read.filters = self.read.rules_applied.clone();
         (config, given)
-    }
-
-    /// Opens the sheet; refused while a session prepares, runs, or finishes.
-    fn open_sheet(&mut self, out: &mut Outcome) {
-        if self.connection.is_active() {
-            debug!("the connection sheet stays closed: a session is starting, running, or ending");
-            out.changed = false;
-            return;
-        }
-        self.sheet_open = true;
-        self.refresh_profiles(out);
-    }
-
-    /// Closes the sheet and what belongs to it. The form keeps its values.
-    fn close_sheet(&mut self) {
-        self.sheet_open = false;
-        self.profile_picker_open = false;
-        self.profiles.set_note(None);
-        self.new_profile.close();
-        self.form.hide_password();
     }
 
     fn save_pressed(&mut self, out: &mut Outcome) {
@@ -501,8 +515,14 @@ impl AppState {
         if self.save_status.is_saving() {
             return Some("The data folder can change once the save finishes.");
         }
-        if self.read.export_running() {
+        if self.archive.bulk.is_running() {
+            return Some("The data folder can change once the bulk export ends.");
+        }
+        if self.read.export_running() || self.archive.inspector.export.is_running() {
             return Some("The data folder can change once the message export ends.");
+        }
+        if self.publish.run.is_running() {
+            return Some("The data folder can change once the publish ends.");
         }
         None
     }
@@ -528,8 +548,10 @@ impl AppState {
         self.switch_data_folder(out);
     }
 
-    /// Points the archive slot at the folder the form names now.
+    /// Points the archive slot at the folder the form names now; the search results of the old
+    /// one go.
     fn switch_data_folder(&mut self, out: &mut Outcome) {
+        self.archive.folder_changed();
         let paths = self.data_paths();
         info!(folder = ?paths.base(), "data folder changed");
         out.effects.push(Effect::SwitchDataFolder(paths));
@@ -547,6 +569,8 @@ impl AppState {
         self.close_sheet();
         self.notices.close_details();
         self.notices.fold_toasts();
+        self.archive.window_closed();
+        self.publish.run.request_cancel(CancelReason::WindowClosed);
         self.stop_for_close(out);
     }
 
@@ -562,6 +586,8 @@ impl AppState {
             | ConnectionState::Failed(_) => false,
         };
         out.changed |= self.read.tick(now, connected);
+        out.changed |= self.archive.tick(now);
+        out.changed |= self.publish.run.tick(now);
         if out.changed {
             out.motion = Motion::Animated;
         }
@@ -576,10 +602,15 @@ impl AppState {
         info!(dark, "using the system appearance");
     }
 
-    /// Toasts a session's failure while the still-finishing notice takes the Read content; any
-    /// other time the content shows the failure in place, and a toast would repeat it.
-    fn failure_toast(&mut self, text: String) {
-        if self.still_finishing_shows() {
+    /// Toasts a failure unless `shown_by`, the section whose content shows it in place, is the
+    /// one in view: a toast there would repeat it. The Read section shows no failure in place
+    /// while the still-finishing notice takes its content.
+    fn failure_toast(&mut self, shown_by: Section, text: String) {
+        let in_place = match shown_by {
+            Section::Read => !self.still_finishing_shows(),
+            Section::Export | Section::Publish => true,
+        };
+        if self.section != shown_by || !in_place {
             self.toast(ToastKind::Danger, text);
         }
     }
@@ -611,30 +642,6 @@ impl AppState {
             out.changed = true;
             out.motion = toast_motion(out.motion);
         }
-    }
-
-    /// The widths the sidebar and the inspector show at in a window `window` points wide.
-    pub fn pane_fit(&self, window: f32) -> PaneFit {
-        fit(window, &self.sidebar, Some(&self.read.inspector.pane))
-    }
-
-    /// The sidebar, its stored width first lowered to the width it shows at `window_width`, so a
-    /// drag on its edge starts from what the user sees.
-    pub fn held_pane(&mut self) -> &mut PaneState {
-        let shown = self
-            .window_width
-            .map(|window| self.pane_fit(window).sidebar);
-        hold_shown(&mut self.sidebar, shown);
-        &mut self.sidebar
-    }
-
-    /// The inspector, held like [`held_pane`](Self::held_pane) holds the sidebar.
-    pub fn held_inspector(&mut self) -> &mut PaneState {
-        let shown = self
-            .window_width
-            .and_then(|window| self.pane_fit(window).inspector);
-        hold_shown(&mut self.read.inspector.pane, shown);
-        &mut self.read.inspector.pane
     }
 }
 

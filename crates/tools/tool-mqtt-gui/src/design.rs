@@ -31,3 +31,13 @@ pub const TOPIC_END: usize = TOOLTIP_MAX_CHARS;
 /// The most characters of a topic that go into an accessible label. A topic can be 65,535 bytes,
 /// and a screen reader reads a label to its end.
 pub const LABEL_TEXT_CUT: usize = 200;
+
+/// The most characters of a topic in the Publish section's status line. At 960 x 600 the content
+/// is 696 wide, and the action row's insets, its gap, Cancel, and Publish leave about 480 for the
+/// status: about 70 characters of `TYPE_BODY`. The longest line around a topic, "Published
+/// 1,000,000 messages to", takes 32, which leaves 38.
+pub const STATUS_TOPIC_CUT: usize = 38;
+
+/// The most characters of a topic in a toast: about one line of the card, so the sentence around
+/// it stays under the 140 characters after which a toast is cut.
+pub const TOAST_TOPIC_CUT: usize = 60;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::Input;
+use crate::state::{Input, SheetPurpose};
 use crate::test_harness::builders::{
     HOME_BROKER, containing, home_open, launch_folder, profile, state, with_profiles,
 };
@@ -7,7 +7,7 @@ use rstest::rstest;
 
 /// The sheet open over a workspace, with the row open and `name` typed.
 fn row_open(mut s: AppState, name: &str) -> AppState {
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.apply(Input::NewProfileOpened);
     s.new_profile_row_mut().name_mut().replace_text(name);
     s
@@ -123,13 +123,13 @@ fn with_closed_sheet() -> AppState {
 
 fn without_workspace() -> AppState {
     let mut s = state();
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s
 }
 
 fn while_a_profile_loads() -> AppState {
     let mut s = home_open();
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.apply(Input::ProfilePicked(ConfigHome::CurrentFolder(
         launch_folder(),
     )));
@@ -138,7 +138,7 @@ fn while_a_profile_loads() -> AppState {
 
 fn while_saving() -> AppState {
     let mut s = home_open();
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.apply(Input::SavePressed);
     s
 }

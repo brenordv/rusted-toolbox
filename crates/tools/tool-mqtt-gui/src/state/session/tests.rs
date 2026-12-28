@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::{Input, Job};
+use crate::state::{Input, Job, SheetPurpose};
 use crate::test_harness::builders::{
     answered, at, broker_lost, broker_up, connect, delivery, done, home_open, message, prepare,
     state, stopped, summary, with_profiles,
@@ -126,7 +126,7 @@ fn connect_with_a_complete_form_prepares_the_next_attempt_and_closes_the_sheet(
     #[case] mut s: AppState,
     #[case] expected: u64,
 ) {
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
 
     let out = s.apply(Input::ConnectPressed);
 
@@ -135,7 +135,7 @@ fn connect_with_a_complete_form_prepares_the_next_attempt_and_closes_the_sheet(
     };
     assert_eq!(*attempt, expected);
     assert_eq!(request.config.target.host, "localhost");
-    assert!(!s.sheet_open);
+    assert!(s.sheet.is_none());
     assert!(lines(&s).is_empty());
     assert!(matches!(
         &s.connection,
@@ -168,13 +168,13 @@ fn connect_while_a_session_is_active_changes_nothing(#[case] mut s: AppState) {
 #[test]
 fn connect_with_a_blank_host_shows_the_issues_and_emits_nothing() {
     let mut s = state();
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.form.host.replace_text("");
 
     let out = s.apply(Input::ConnectPressed);
 
     assert!(out.effects.is_empty());
-    assert!(out.changed && s.show_issues && s.sheet_open);
+    assert!(out.changed && s.show_issues && s.sheet.is_some());
     assert!(matches!(s.connection, ConnectionState::Disconnected));
 }
 
@@ -226,7 +226,7 @@ fn save_profile_after_a_session_asks_for_the_password_instead_of_removing_the_st
 #[test]
 fn save_as_profile_after_a_session_makes_no_profile_without_the_password() {
     let mut s = after_a_session_with_a_typed_password(with_profiles(state()));
-    s.apply(Input::OpenSheet);
+    s.apply(Input::OpenSheet(SheetPurpose::Connect));
     s.apply(Input::NewProfileOpened);
     s.new_profile_row_mut().name_mut().replace_text("second");
 

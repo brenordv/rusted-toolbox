@@ -172,6 +172,9 @@ says whether the list follows its last row.
 - `Cut::Middle` keeps both ends of a value in view, and the value is then the tooltip. The tooltip
   shows 500 characters at most (`TOOLTIP_MAX_CHARS`). `views::whole_text_tooltip` makes the same
   tooltip for a text that is not in a list.
+- A list that leaves the window comes back at its top. To keep its position, return a `ScrollMemory`
+  from `ListHost::list_scroll`, and call `restore` with `ListSpec::scroll_key` when the list comes
+  back.
 
 ## The inspector
 
@@ -206,7 +209,9 @@ each `ArchiveInput` to `apply`, and run the effects that it returns:
 scrolls under a line, and the buttons stay in view. When the user types in a field or goes to it
 with Tab, the form also shows an issue of four lines or less under the field. A tool can add one
 field to the form (`extra`). Set `extra_ok` to `false` while that field has an issue. Refuse
-`SearchPressed` in the same state.
+`SearchPressed` in the same state. To keep the position of the form while the section is out of the
+window, return a `ScrollMemory` from `ArchiveHost::search_scroll`. The key of the form is
+`FORM_SCROLL_KEY`.
 
 ## The composer
 

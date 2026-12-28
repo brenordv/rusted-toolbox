@@ -18,8 +18,8 @@ const WORDS: ArchiveWords = ArchiveWords {
     empty_body: "Pick a time window or text and press Search.",
 };
 
-pub fn content(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-    export_content(s, k, dark, layer, &EXPORT_LIST, &WORDS)
+pub fn content(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
+    export_content(s, cx, k, dark, layer, &EXPORT_LIST, &WORDS)
 }
 
 pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {

@@ -10,7 +10,7 @@ use super::message_list::READ_LIST;
 use super::sections::topic_filters;
 use crate::app::dispatch;
 use crate::read::ReadInput;
-use crate::state::{AppState, Input, Section, Subscription};
+use crate::state::{AppState, Input, ListSection, Subscription};
 use common_gui_capture::list::LiveList;
 use common_gui_capture::search::SearchState;
 use common_gui_capture::views::list::message_list;
@@ -79,7 +79,14 @@ pub fn content(
     if waiting {
         return area.child(waiting_for_messages(k, subscription));
     }
-    area.child(message_list(s, k, dark, Section::Read, &READ_LIST, None))
+    area.child(message_list(
+        s,
+        k,
+        dark,
+        ListSection::Read,
+        &READ_LIST,
+        None,
+    ))
 }
 
 /// The caption that stays for as long as the broker refuses topic filters; `None` when it

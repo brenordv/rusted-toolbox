@@ -36,6 +36,8 @@ Modules:
   in a fixed-width column). The parts of a workspace window are here too; see
   [Workspace windows](#workspace-windows).
 - `panes`: `fit` (the widths that the side panes show beside a content area) and `hold_shown`.
+- `scroll`: `ScrollMemory`, which keeps the offset of a scroll viewport while the viewport is out of
+  the window, and puts it back.
 - `metrics`: the words of a stat tile (`count`, `rate`, `last_message`, `elapsed`,
   `short_duration`).
 - `text`: `breakable`, which puts a zero-width space between graphemes. A tooltip can then wrap a
