@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- The first connection error of an outage logs at `info`. It logged at `error`. The tool retries
+  the connection, so the line reports a retry and not a failure.
+- The reconnect delays and the connection error logging come from `mqtt-core`.
+
 ## 2.4.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/mqtt/logs` (they went to
   `~/.mqtt/logs`). The old folder is not moved, since another program may use that name;
