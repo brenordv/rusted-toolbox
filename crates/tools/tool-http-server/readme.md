@@ -95,7 +95,13 @@ https --host 0.0.0.0
 **Output:**
 ```
 Server running at http://0.0.0.0:4200
+Reachable at http://192.168.1.100:4200
 ```
+With `--host 0.0.0.0` or `--host ::`, the banner adds one `Reachable at` line for each address of
+the machine. The list holds the addresses of the network interfaces that are up, without loopback
+and link-local addresses. `--host 0.0.0.0` lists IPv4 addresses only, and `--host ::` lists IPv6
+addresses only. Virtual adapters (WSL, Docker, a VPN) are in the list too. A line shows
+an address of the machine: a firewall can still stop a different device.
 
 ### Specific host and port
 **Command:**

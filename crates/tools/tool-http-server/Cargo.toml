@@ -16,6 +16,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
 httpdate = { workspace = true }
+if-addrs = { workspace = true }
 mime_guess = { workspace = true }
 percent-encoding = { workspace = true }
 serde_urlencoded = { workspace = true }
