@@ -136,7 +136,7 @@ fn a_cut_lines_view_details_opens_the_whole_line_and_focus_returns_to_the_pill()
 #[test]
 fn a_log_line_that_left_the_log_opens_nothing_and_moves_no_focus() {
     let mut rt = open_over(&[long("only")], FileLogging::Off);
-    assert!(rt.accessibility_action("log-details-0", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("log-details-0", rune::rune_a11y::Action::Focus, None));
     settle(&mut rt);
     let focus_before = focused_key(&rt);
 

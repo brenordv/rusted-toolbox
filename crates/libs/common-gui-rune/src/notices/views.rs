@@ -2,11 +2,12 @@
 //! it, and the rules that keep keyboard focus on a card that takes it.
 
 use super::{Notices, ToastBody, ToastInput, ToastKind};
+use crate::keys::is_chord;
 use crate::motion;
 use crate::parts::{self, SheetFrame};
 use crate::toast::{
     TOAST_INSET_BOTTOM, TOAST_INSET_RIGHT, TOAST_WIDTH, ToastActions, ToastFace, card_key,
-    stack_extent, toast, toast_of_control, toast_presence, toast_size,
+    close_key, details_key, stack_extent, toast, toast_of_control, toast_presence, toast_size,
 };
 use crate::tokens::{DETAILS_WIDTH, SPACE_SM, SPACE_XL};
 use chrono::{DateTime, Utc};
@@ -82,7 +83,7 @@ pub fn details_sheet<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
             Button::new(if copied { "Copied" } else { "Copy error" })
                 .variant(ButtonVariant::Neutral)
                 .icon(if copied { k.glyph.check } else { k.glyph.copy })
-                .on_press_tx(copy_details::<S>)
+                .on_press(copy_details::<S>)
                 .build(k)
                 .key(COPY_KEY),
         )
@@ -90,7 +91,7 @@ pub fn details_sheet<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
         .child(
             Button::new("Done")
                 .variant(ButtonVariant::Submit)
-                .on_press_tx(close_details::<S>)
+                .on_press(close_details::<S>)
                 .build(k)
                 .key(DONE_KEY)
                 .default_button(),
@@ -134,7 +135,7 @@ pub fn details_button<S: 'static>(
 ) -> El {
     Button::new("View details")
         .variant(ButtonVariant::Ghost)
-        .on_press_tx(open)
+        .on_press(open)
         .build(k)
         .key(key)
 }
@@ -214,7 +215,8 @@ pub fn toast_stack<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
             s.notice(NoticeInput::Toast(ToastInput::Pointer(inside)));
             keep_toast_focus(s, tx);
         })
-        .on_key(fold_toasts_on_escape::<S>);
+        .modal_exempt(s.notices().details().is_none());
+    let mut controls = Vec::new();
     for face in &faces {
         // Faces come from the stack's own entries, so `place` finds each one; with
         // `MAX_TOASTS` equal to the kit's `VISIBLE`, every entry also shows.
@@ -225,9 +227,45 @@ pub fn toast_stack<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
         if !placement.visible {
             continue;
         }
+        if placement.content {
+            controls.extend(face.details.then(|| details_key(face.id)));
+            controls.push(close_key(face.id));
+        }
         region = region.child(card::<S>(k, face, placement));
     }
-    layer.push(region);
+    layer.push(
+        region.on_key(move |s: &mut S, pressed: &KeyEvent, tx: &mut Tx| {
+            fold_toasts_on_escape(s, pressed, tx) || step_between_controls(&controls, pressed, tx)
+        }),
+    );
+}
+
+/// Tab and Shift+Tab on one of `controls`, the stack's controls from the front card up: focus
+/// moves to the next or the previous one; false (the key passes on) past either end and for any
+/// other key. A modal under the stack keeps Rune's own Tab inside itself, so without this step
+/// Tab on the front card would skip the cards behind it.
+fn step_between_controls(controls: &[String], pressed: &KeyEvent, tx: &mut Tx) -> bool {
+    let back = is_chord("shift+tab", pressed, tx);
+    if !back && !is_chord("tab", pressed, tx) {
+        return false;
+    }
+    let focused = tx.focused();
+    let Some(at) = controls
+        .iter()
+        .position(|control| Some(control.as_str()) == focused)
+    else {
+        return false;
+    };
+    let to = if back {
+        at.checked_sub(1)
+    } else {
+        Some(at + 1)
+    };
+    let Some(control) = to.and_then(|to| controls.get(to)) else {
+        return false;
+    };
+    tx.focus(control.as_str(), true);
+    true
 }
 
 /// One card at `placement`, pinned to the stack's foot.

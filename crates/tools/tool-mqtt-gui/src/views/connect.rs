@@ -18,7 +18,8 @@ use common_gui_capture::views::display_path;
 use common_gui_rune::keys::type_newline;
 use common_gui_rune::notices::ToastKind;
 use common_gui_rune::parts::{
-    self, EditorHeight, EditorSpec, LabelSide, LineFieldSpec, SheetFrame, StatusLines, Tone,
+    self, EditorHeight, EditorSpec, KeepsFocus, LabelSide, LineFieldSpec, SheetFrame, StatusLines,
+    Tone,
 };
 use common_gui_rune::tokens::{
     ISSUE_ROOM, SHEET_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_MONO,
@@ -209,7 +210,8 @@ fn broker_field(
         spec,
         edit,
         access,
-        // No window shortcut works while the sheet is open.
+        // The field takes no shortcut itself: the one that works over the sheet, Alt+T, is the
+        // window's.
         |_: &mut AppState, _: &KeyEvent, _: &mut Tx| false,
         |s: &mut AppState, _: &mut Tx| s.form.broker_edited(),
     )
@@ -286,7 +288,7 @@ fn ca_file(k: &Kit, file: Option<&str>) -> El {
         .child(
             Button::new("Choose file…")
                 .variant(ButtonVariant::Outline)
-                .on_press_tx(choose_ca_file)
+                .on_press(choose_ca_file)
                 .build(k)
                 .key(CHOOSE_CA_KEY),
         );
@@ -342,7 +344,7 @@ fn no_password(k: &Kit) -> El {
     row().child(
         Button::new("No password")
             .variant(ButtonVariant::Outline)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 s.form.use_no_password();
                 let ring = tx.focus_visible();
                 tx.focus(typed_input_key(PASSWORD_KEY), ring);
@@ -500,15 +502,16 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
             Button::new("Save profile")
                 .variant(ButtonVariant::Outline)
                 .disabled(s.save_status.is_saving())
-                .on_press_tx(save_pressed)
+                .on_press(save_pressed)
                 .build(k)
-                .key(SAVE_PROFILE_KEY),
+                .key(SAVE_PROFILE_KEY)
+                .keep_focus_while(s.save_status.is_saving()),
         );
     }
     footer.child(match purpose {
         SheetPurpose::Connect => Button::new("Connect")
             .variant(ButtonVariant::Submit)
-            .on_press_tx(connect_pressed)
+            .on_press(connect_pressed)
             .build(k)
             .key(CONNECT_KEY)
             .default_button(),

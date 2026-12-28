@@ -206,6 +206,11 @@ and macOS the tool folders are created readable by you only.
 | netquality's database | `~/.rusted-toolbox/netquality/netquality.db` | `--db-path`, or `db_path` in its config file |
 | dep-check and dep-check-gui's rate-limit blocks (when each service may be asked again; nothing else) | `~/.rusted-toolbox/dep-check/rate-limits.json` | nothing |
 
+The desktop windows draw with Rune, which keeps a cache of compiled graphics code outside this
+folder. The cache is in `%LOCALAPPDATA%\rune\pipeline-cache` on Windows, and in
+`~/Library/Caches/rune/pipeline-cache` on macOS. On Linux it is in `rune/pipeline-cache` under
+`$XDG_CACHE_HOME` or `~/.cache`. It holds no data of yours.
+
 Older versions kept these elsewhere, and each tool moves what it finds in its old default place on
 its first start, logging a warning that names both places. A place you chose with `EH_WORKSPACE`,
 `--db-path`, or `db_path` is never a source.

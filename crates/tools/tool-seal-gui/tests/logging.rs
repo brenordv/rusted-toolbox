@@ -147,7 +147,7 @@ impl Window {
 
     /// Every accessible description in the window, joined.
     fn descriptions(&self) -> String {
-        let tree = self.rt.accessibility_json();
+        let tree = common_gui_rune::test_harness::a11y_json(&self.rt);
         a11y_nodes(&tree)
             .into_iter()
             .filter_map(|node| node["description"].as_str().map(str::to_owned))

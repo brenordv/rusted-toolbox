@@ -17,6 +17,7 @@ use common_gui_capture::views::compose::{
 };
 use common_gui_rune::keys::{is_chord, type_newline};
 use common_gui_rune::notices::{NoticeHost, NoticeInput, details_button};
+use common_gui_rune::parts::KeepsFocus;
 use common_gui_rune::tokens::{
     CAPTION_ROW_HEIGHT, ICON_SIZE, SPACE_LG, SPACE_SM, TYPE_BODY, TYPE_BODY_NUM, TYPE_CAPTION,
     TYPE_LABEL,
@@ -217,7 +218,8 @@ fn action_row(s: &AppState, k: &Kit, destination: &Destination) -> El {
                     dispatch(s, Input::Publish(PublishInput::CancelPressed));
                 })
                 .build(k)
-                .key(CANCEL_KEY),
+                .key(CANCEL_KEY)
+                .keep_focus_while(requested),
         );
     }
     if status.phase == Phase::Failed && error_preview(&status.phrase).cut {
@@ -227,9 +229,10 @@ fn action_row(s: &AppState, k: &Kit, destination: &Destination) -> El {
     let mut publish = Button::new("Publish")
         .variant(ButtonVariant::Submit)
         .disabled(run.is_running() || blocked)
-        .on_press_tx(press_publish)
+        .on_press(press_publish)
         .build(k)
-        .key(PUBLISH_KEY);
+        .key(PUBLISH_KEY)
+        .keep_focus_while(run.is_running());
     if blocked {
         publish = publish.description(PASSWORD_GONE);
     }

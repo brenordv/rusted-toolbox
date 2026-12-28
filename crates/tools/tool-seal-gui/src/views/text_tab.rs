@@ -12,7 +12,8 @@ use crate::state::text::TextInput;
 use crate::state::{AppState, Blocked, Input, Tab};
 use common_gui_rune::keys::type_newline;
 use common_gui_rune::parts::{
-    EditorHeight, EditorSpec, action_row, choice_switch, field_label, reveal, text_editor,
+    EditorHeight, EditorSpec, KeepsFocus, action_row, choice_switch, field_label, reveal,
+    text_editor,
 };
 use common_gui_rune::tokens::{CONTROL_HEIGHT, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TYPE_MONO};
 use rune::{Cx, El, KeyEvent, ScrollSpec, Tx, col, row, spacer};
@@ -176,7 +177,7 @@ fn output(s: &AppState, k: &Kit) -> El {
     let copy = Button::new("Copy output")
         .variant(ButtonVariant::Ghost)
         .disabled(s.text.output.is_empty() || s.running_on(Tab::Text))
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Text(TextInput::CopyPressed));
         })
         .build(k)
@@ -217,11 +218,12 @@ fn actions(s: &AppState, k: &Kit) -> El {
     let submit = Button::new(label)
         .variant(variant)
         .disabled(disabled)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Text(TextInput::StartPressed));
         })
         .build(k)
         .key(TEXT_SUBMIT_KEY)
+        .keep_focus_while(s.running_on(Tab::Text))
         .default_button();
     action_row(
         k,

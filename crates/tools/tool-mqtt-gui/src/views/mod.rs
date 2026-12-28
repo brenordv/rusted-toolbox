@@ -50,8 +50,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 /// Keys no focused control took: `mod+1` to `mod+3`, which show a section, `mod+enter`, which
 /// publishes while the Publish section shows, `mod+f`, which focuses the Read section's quick
 /// search, `alt+t`, which fans the toasts out and focuses the front card, and Escape, which folds
-/// them, else closes the open popover. None works while the sheet or the error details are open.
+/// them, else closes the open popover. Over the sheet only `alt+t` works, since Tab stays inside
+/// the sheet; over the error details none does.
 pub fn window_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if is_chord("alt+t", key, tx) {
+        return fan_out_toasts(s, tx);
+    }
     if s.sheet.is_some() || s.notices().details().is_some() {
         return false;
     }
@@ -61,9 +65,6 @@ pub fn window_key(s: &mut AppState, key: &KeyEvent, tx: &mut Tx) -> bool {
     if s.section == Section::Read && is_chord("mod+f", key, tx) {
         tx.focus(SEARCH_KEY, true);
         return true;
-    }
-    if is_chord("alt+t", key, tx) {
-        return fan_out_toasts(s, tx);
     }
     fold_toasts_on_escape(s, key, tx) || close_popover_on_escape(s, key)
 }

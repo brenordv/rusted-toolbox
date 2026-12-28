@@ -226,6 +226,19 @@ fn a_saved_profile_is_named_in_the_footer() {
 }
 
 #[test]
+fn save_profile_keeps_the_focus_while_it_saves_and_after_it() {
+    let mut h = home_sheet(WORKSPACE_SIZE);
+
+    h.press(SAVE_PROFILE_KEY);
+    let saving = (shared::is_disabled(&h.rt, SAVE_PROFILE_KEY), h.focused());
+    h.deliver(Input::ConfigSaved(Ok(())));
+    let saved = (shared::is_disabled(&h.rt, SAVE_PROFILE_KEY), h.focused());
+
+    let save = Some(SAVE_PROFILE_KEY.to_owned());
+    assert_eq!((saving, saved), ((true, save.clone()), (false, save)));
+}
+
+#[test]
 fn save_as_profile_by_keyboard_saves_the_typed_broker_and_opens_the_profile() {
     let mut h = first_sheet(WORKSPACE_SIZE);
     h.type_into(HOST_KEY, "typed.example");

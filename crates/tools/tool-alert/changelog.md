@@ -4,6 +4,8 @@
 - Dev-only demo mode (`--features demo`, binary `alert-demo`): the alert window with a fixed
   message and no sound, and Rune's agent flags in debug builds. Release builds leave it out.
   `cargo run -p alert` still starts alert (`default-run`).
+- When Rune cannot create the window, alert logs the reason and exits with code 1. It exited with
+  code 0 and logged nothing.
 
 ## 1.1.0
 - Log files go to `~/.rusted-toolbox/alert/logs` (they went to `~/.alert/logs`). The old

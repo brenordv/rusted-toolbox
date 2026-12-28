@@ -361,6 +361,10 @@ The notifications are at the bottom right of the window, with the newest one in 
 - At most three notifications show. A fourth one removes the oldest one.
 - A notification with information closes after 6 seconds. A failure stays until you close it.
 - Hold the pointer over the notifications to spread them. Escape folds them again.
+- Press Alt+T to go to the notifications with the keyboard. On macOS, press Option+T when no field has
+  the focus. In a field, Option+T types a character.
+- Tab and Shift+Tab then move between the buttons of the notifications. While the sheet is open, Tab
+  in the sheet does not go to the notifications.
 - When the same notification occurs again, the window does not add a second one.
 - While the details of a notification are open, new notifications wait.
 
@@ -377,16 +381,17 @@ The notifications are at the bottom right of the window, with the newest one in 
 | Down in Filter rows | Moves the focus to the message list. |
 | Up, Down, Home, End in a message list | Move the selection. |
 | Ctrl+C (Cmd+C on macOS) in a message list | Copies the body of the selected message. |
-| Alt+T | Spreads the notifications and moves the focus to the first one. |
+| Alt+T (Option+T on macOS, when no field has the focus) | Spreads the notifications and moves the focus to the front one, also while the sheet is open. |
 
-The shortcuts with Ctrl and Alt+T do nothing while the sheet or the error details are open.
+The shortcuts with Ctrl do nothing while the sheet or the error details are open. Alt+T does nothing
+while the error details are open.
 
 ## GPU
 
-mqtt-gui draws with the GPU: DirectX 12 on Windows, Vulkan on Linux, and Metal on macOS. A Windows
-machine without a GPU uses the WARP software renderer, which is slow. When mqtt-gui cannot open a
-window, it writes the reason to the log and exits with code 1. The [mqtt](../tool-mqtt/readme.md)
-command needs no GPU.
+mqtt-gui draws with the GPU: DirectX 12 on Windows, Vulkan on Linux, and Metal on macOS. On a
+machine without a hardware GPU, the CPU draws the window, and some effects are simpler. When mqtt-gui
+cannot create a window, it writes the reason to the terminal and quits. The
+[mqtt](../tool-mqtt/readme.md) command needs no window.
 
 ## Window
 
@@ -637,7 +642,7 @@ Screen reader:
 
 ## Credits
 
-- [Rune](https://github.com/anomalyco/rune) (MIT) draws the window. It contains the fonts Inter and
-  IBM Plex Mono (SIL Open Font License).
+- [Rune](https://github.com/anomalyco/rune) (MIT) draws the window. It contains the font Inter
+  (SIL Open Font License).
 - The icons are from Lucide. The readme of
   [common-gui-rune](../../libs/common-gui-rune/readme.md#credits) has their licenses.

@@ -55,8 +55,8 @@ use common_gui_capture::runtime::ShellApp;
 use common_gui_rune::test_harness as shared;
 use mqtt_core::models::MqttMessage;
 use mqtt_core::session::{SessionCommand, SessionEvent};
-use rune::accesskit::Action;
 use rune::clipboard::MemoryClipboard;
+use rune::rune_a11y::Action;
 use rune::{FileDialogKind, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 use services::{CallLog, ServiceCall};
@@ -334,7 +334,7 @@ impl Harness {
 
     /// The accessibility tree as JSON.
     pub fn a11y(&self) -> Value {
-        self.rt.accessibility_json()
+        common_gui_rune::test_harness::a11y_json(&self.rt)
     }
 
     /// The accessible name of the node keyed `key`.

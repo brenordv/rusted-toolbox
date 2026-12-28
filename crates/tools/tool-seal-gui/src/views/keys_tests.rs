@@ -8,8 +8,9 @@ use crate::worker::{JobEvent, JobOutcome, JobRequest};
 use common_cli::app_logger::FileLogging;
 use common_gui_rune::parts::list_height;
 use common_gui_rune::test_harness::{
-    self, a11y_node, a11y_nodes, answer_dialog, bottom, clipboard_text, focus_is_inside, has_text,
-    is_disabled, press, press_key, rect, runtime_with_keys, settle, use_memory_clipboard,
+    self, a11y_node, a11y_nodes, answer_dialog, bottom, clipboard_text, focus_is_inside,
+    focused_key, has_text, is_disabled, press, press_key, rect, runtime_with_keys, settle,
+    use_memory_clipboard, wheel_past_the_end,
 };
 use rune::{FileDialogKind, Key, Runtime};
 use seal_crypto::keys::{generate_identity, public_key_of};
@@ -38,7 +39,7 @@ fn deliver(rt: &mut Runtime<AppState>, input: Input) {
 }
 
 fn node(rt: &Runtime<AppState>, key: &str) -> Value {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_node(&tree, key)
         .cloned()
         .unwrap_or_else(|| panic!("no accessibility node keyed {key}"))
@@ -51,7 +52,7 @@ fn has_state(node: &Value, state: &str) -> bool {
 }
 
 fn live_keys(rt: &Runtime<AppState>) -> Vec<String> {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_nodes(&tree)
         .into_iter()
         .filter(|node| has_state(node, "live-polite"))
@@ -297,8 +298,8 @@ fn h6_a_label_from_the_config_shows_with_its_control_characters_as_spaces() {
     assert!(!has_text(&rt, "\u{1b}"));
 }
 
-/// Replace asks for focus on Generate too (state test C4), but while the keygen it starts runs,
-/// Generate is a Loading button, which takes no focus; the finished keygen lands it there.
+/// Replace asks for focus on Generate too (state test C4). A finished keygen lands it there even
+/// after the user moved it.
 #[test]
 fn h7_cancel_and_a_finished_keygen_land_on_generate() {
     let (mut rt, _) = keys_window(&[], WINDOW_SIZE);
@@ -313,6 +314,23 @@ fn h7_cancel_and_a_finished_keygen_land_on_generate() {
 
     assert!(after_cancel);
     assert!(focus_is_inside(&rt, GENERATE_KEY));
+}
+
+#[test]
+fn generate_keeps_the_focus_through_its_dialog_and_its_keygen() {
+    let (mut rt, _) = keys_window(&[], WINDOW_SIZE);
+
+    press(&mut rt, GENERATE_KEY);
+    let open = (is_disabled(&rt, GENERATE_KEY), focused_key(&rt));
+    answer_dialog(&mut rt, FileDialogKind::Save, Some(Path::new("laptop.txt")));
+    let running = (is_disabled(&rt, GENERATE_KEY), focused_key(&rt));
+    keygen_exists(&mut rt, "laptop.txt");
+    let confirming = (is_disabled(&rt, GENERATE_KEY), focused_key(&rt));
+
+    let busy = (true, Some(GENERATE_KEY.to_owned()));
+    for step in [open, running, confirming] {
+        assert_eq!(step, busy);
+    }
 }
 
 #[test]
@@ -425,4 +443,34 @@ fn the_generated_key_row_shows_the_key_and_its_copy_names_itself() {
 
     assert!(has_text(&rt, "age1shown"));
     assert_eq!(node(&rt, COPY_GENERATED_KEY)["name"], "Copy the public key");
+}
+
+/// Where the element whose text is `text` starts, top to bottom.
+fn top_of_text(rt: &Runtime<AppState>, text: &str) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(text))
+        .map(|element| element.rect[1])
+        .unwrap_or_else(|| panic!("no element reads {text}"))
+}
+
+#[test]
+fn the_wheel_at_the_end_of_the_generated_key_leaves_the_tab_where_it_is() {
+    let folder_taller_than_the_window = PathBuf::from("logs".repeat(1_000));
+    let mut state = state_with_book(&["Alice"]);
+    state.file_logging = FileLogging::Writing(folder_taller_than_the_window.join("seal-gui.log"));
+    let (mut rt, _) = keys_window_of(state, WINDOW_MIN);
+    let key = fresh_key();
+    keygen_done(&mut rt, &key, "laptop.txt");
+    settle(&mut rt);
+    let box_top = rect(&rt, GENERATED_KEY)[1];
+    let key_top = top_of_text(&rt, &key);
+
+    wheel_past_the_end(&mut rt, GENERATED_KEY);
+    let box_top_after = rect(&rt, GENERATED_KEY)[1];
+    let key_top_after = top_of_text(&rt, &key);
+
+    assert!(key_top_after < key_top, "the key did not scroll");
+    assert_eq!(box_top_after, box_top, "the tab scrolled");
+    assert!(body_scrolls(&mut rt), "the tab has nothing to scroll");
 }

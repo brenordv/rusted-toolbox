@@ -5,6 +5,9 @@
   in a temporary folder, with services that call no server and play nothing; scenarios chosen
   with `SPEAK_DEMO` (`first-run`, `configured`), and Rune's agent flags in debug builds. Release
   builds leave it out. `cargo run -p speak` still starts speak (`default-run`).
+- When Rune cannot create the window, `speak --gui` logs the reason and exits with code 1. It
+  exited with code 0 and logged nothing.
+- Generate and Save keep the keyboard focus while they work. The focus used to leave the button.
 
 ## 2.0.0
 - Settings live in `~/.rusted-toolbox/speak/config.json` (they lived in

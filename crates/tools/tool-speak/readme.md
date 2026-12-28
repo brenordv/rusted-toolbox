@@ -205,5 +205,4 @@ again.
 
 speak plays sound through ALSA, so building it needs the ALSA development files
 (`sudo apt-get install -y libasound2-dev` on Debian and Ubuntu). Windows and macOS need
-nothing extra. The window needs a GPU with Vulkan on Linux, DirectX 12 on Windows, or Metal
-on macOS.
+nothing extra. A GPU is optional: the CPU draws the window when there is none.

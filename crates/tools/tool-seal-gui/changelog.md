@@ -2,6 +2,11 @@
 
 ## Unreleased
 - Internal: `breakable` now comes from common-gui-rune.
+- The file list takes dropped files on Linux with Wayland too.
+- When Rune cannot create the window, seal-gui logs the reason and exits with code 1. It exited with
+  code 0 and logged nothing.
+- A button that opens a dialog or starts a job keeps the keyboard focus until the dialog or the job
+  ends. The focus used to leave the button.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,

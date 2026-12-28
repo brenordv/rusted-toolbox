@@ -47,6 +47,23 @@
   same profiles. A live list shows the messages, with a quick search, an inspector, statistics, and
   read rules. It also searches the archive, exports the matches to txt, csv, or json files, and
   publishes messages. Its readme has a recorded demo, which `.demos/record.sh gui` records.
+- The six windowed tools, `common-gui-rune`, and `common-gui-capture` build on a newer version of
+  Rune: rev `e21fa62461c44817237c911f565ca0e07113b33e` of the fork `brenordv/rune` (branch
+  `fe9b5cf-fixes`, tag `fe9b5cf-fixes-1`). It is the official rev `fe9b5cfd` plus one commit, which
+  makes `TextEdit::is_pristine` false after an edit of plain text. The other fixes of the old fork
+  are in the official version now.
+- Rune is the only git source of the workspace, and the root `Cargo.toml` patches no crates.
+  `Cargo.lock` holds 878 packages, where it held 1,017.
+- The workspace turns off the default features of `rune` and lists the ones that the tools use. A
+  comment in the root `Cargo.toml` gives the reason for each part that stays off.
+- `deny.toml` allows the font license OFL-1.1 for the crate `rune-text-fonts` only. It no longer
+  allows `anomalyco/rune` as a git source. Its comment lists the three checks of a Rune update.
+- The new Rune keeps a cache of compiled graphics code outside `~/.rusted-toolbox`. The root readme
+  names the folders. The cache holds no data of the user.
+- `alert`, `speak`, `seal-gui`, and `dep-check-gui` log the reason and exit with code 1 when Rune
+  cannot create their window. They exited with code 0 and logged nothing.
+- `seal-gui` takes files that you drop on its list on Linux with Wayland.
+- In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
   file open for a moment. The tool tries for half a second to replace the file. This applies to
   each tool that saves through `common-file-utils`.

@@ -46,3 +46,6 @@
   tool gives the word for the unit that it sends (`ComposeWords`).
 - `views::compose`: the count and pacing fields, the Template switch with its placeholder list, and
   the sample. The text fields give each key to the tool first, so its shortcuts work in them.
+- Search, Export…, the Cancel of the export bar, and Save profile keep the focus while their own work
+  or dialog goes on.
+- The views build on Rune at `e21fa624` of the fork `brenordv/rune`.

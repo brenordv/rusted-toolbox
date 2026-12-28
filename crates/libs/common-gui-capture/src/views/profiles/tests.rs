@@ -328,7 +328,7 @@ fn a_pick_starts_one_load_and_the_picker_names_where_it_heads() {
         rt.state.picks
     );
     assert!(!rt.state.picker_open);
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let trigger = a11y_node(&tree, TRIGGER).unwrap();
     assert!(trigger.to_string().contains(ORDERS), "{trigger}");
     assert!(has_text(&rt, &launch), "a load moves no home");
@@ -350,7 +350,7 @@ fn the_lock_disables_the_picker_and_both_saves_with_its_reason() {
 
     press(&mut rt, NEW_PROFILE_CANCEL_KEY);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let button = a11y_node(&tree, NEW_PROFILE_KEY).unwrap();
     assert!(is_disabled(&rt, NEW_PROFILE_KEY));
     assert_eq!(button["description"], LOCK);
@@ -427,7 +427,7 @@ fn return_asks_to_confirm_then_only_moves_focus_to_save_anyway() {
         rt.state.presses
     );
     assert_eq!(focused_key(&rt).as_deref(), Some(NEW_PROFILE_SAVE_KEY));
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let save = a11y_node(&tree, NEW_PROFILE_SAVE_KEY).unwrap();
     assert_eq!(save["name"], "Save anyway");
     assert_eq!(save["description"], CONFIRM);
@@ -459,6 +459,29 @@ fn while_a_profile_saves_both_buttons_are_disabled_and_escape_keeps_the_row() {
 }
 
 #[test]
+fn save_profile_keeps_the_focus_while_the_profile_saves() {
+    let mut rt = named_row(listed(SAVING_WORDS));
+    press(&mut rt, NEW_PROFILE_SAVE_KEY);
+    deliver(&mut rt, |host, _| {
+        host.creating = true;
+        host.lock = Some(LOCK);
+        true
+    });
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let saving = (is_disabled(&rt, NEW_PROFILE_SAVE_KEY), focused_key(&rt));
+    deliver(&mut rt, |host, _| {
+        host.creating = false;
+        host.lock = None;
+        true
+    });
+    let failed = (is_disabled(&rt, NEW_PROFILE_SAVE_KEY), focused_key(&rt));
+
+    let save = Some(NEW_PROFILE_SAVE_KEY.to_owned());
+    assert_eq!(rt.state.presses.len(), 1);
+    assert_eq!((saving, failed), ((true, save.clone()), (false, save)));
+}
+
+#[test]
 fn a_long_note_is_cut_with_the_whole_text_in_its_details_and_its_name() {
     let mut host = listed(SAVING_WORDS);
     let note = ProfileNote::LoadFailed {
@@ -469,7 +492,7 @@ fn a_long_note_is_cut_with_the_whole_text_in_its_details_and_its_name() {
     host.profiles.set_note(Some(note));
     let mut rt = show(host);
     let shown_whole = has_text(&rt, &whole);
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let live = a11y_node(&tree, NOTE_KEY).unwrap().clone();
 
     press(&mut rt, NOTE_DETAILS_KEY);

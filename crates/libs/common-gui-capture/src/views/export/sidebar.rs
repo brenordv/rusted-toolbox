@@ -5,7 +5,7 @@ use crate::archive::ArchiveInput;
 use crate::list::ListRecord;
 use crate::rules::RulesForm;
 use crate::views::rules::{RulesSlot, rules_fields};
-use common_gui_rune::parts::{self, FormPaneKeys, form_pane};
+use common_gui_rune::parts::{self, FormPaneKeys, KeepsFocus, form_pane};
 use common_gui_rune::tokens::SPACE_SM;
 use rune::{Cx, El, col, row};
 use rune_kit::{Button, ButtonVariant, Kit};
@@ -61,7 +61,8 @@ pub fn export_sidebar<S: ArchiveHost<R>, R: ListRecord>(
         .disabled(!(archive.searchable() && extra_ok))
         .on_press(|s: &mut S| s.archive_input(ArchiveInput::SearchPressed))
         .build(k)
-        .key("archive-search-button");
+        .key("archive-search-button")
+        .keep_focus_while(archive.fetch_in_flight());
     let clear = Button::new("Clear")
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut S| s.archive_input(ArchiveInput::ClearForm))

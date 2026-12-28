@@ -21,8 +21,8 @@ use crate::tokens::{
 use crate::{Surface, surface};
 use common_utils::string_utils::{display_line, error_preview};
 use rune::{
-    Color, El, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col, el, row,
-    spacer, text, text_input,
+    Color, El, KeyEvent, LiveRegion, OverscrollBehavior, ScrollSpec, TextEdit, TextStyle,
+    Transition, Tx, col, el, row, spacer, text, text_input,
 };
 use rune_kit::{Kit, ScrollBar, SegmentedControl, State, TextInput};
 
@@ -107,6 +107,26 @@ pub fn action_row(k: &Kit, key: &str, status: Option<El>, buttons: Vec<El>) -> E
             .child(status)
             .child(row().gap(SPACE_SM).center_y().children(buttons)),
     )
+}
+
+/// A button that can keep the keyboard focus when its own press makes it unavailable: while the
+/// work or the dialog the press started goes on, or because the press left it nothing to do.
+pub trait KeepsFocus {
+    /// Lets this built button, which the kit draws as disabled or `Loading`, hold the focus while
+    /// `unavailable`. It still ignores every press and reads as disabled. Without this, the focus
+    /// of a button that becomes disabled moves to the control next to it, where the next key goes.
+    #[must_use]
+    fn keep_focus_while(self, unavailable: bool) -> Self;
+}
+
+impl KeepsFocus for El {
+    fn keep_focus_while(self, unavailable: bool) -> Self {
+        if unavailable {
+            self.disabled(false).focusable(true).aria_disabled(true)
+        } else {
+            self
+        }
+    }
 }
 
 /// A segmented choice keyed `key` over `labels`, named `label` for assistive technology, with
@@ -331,6 +351,7 @@ pub fn text_editor<S: 'static>(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .overscroll_behavior_y(OverscrollBehavior::Contain)
             .scroll_bar(k);
     }
     let mut shell = col()
@@ -430,6 +451,7 @@ pub fn list_box(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .overscroll_behavior_y(OverscrollBehavior::Contain)
             .child(column)
             .scroll_bar(k),
     };
@@ -515,6 +537,8 @@ pub fn badge(k: &Kit, label: &str, tone: BadgeTone, width: f32) -> El {
         .a11y_hidden()
 }
 
+#[cfg(test)]
+mod focus_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]

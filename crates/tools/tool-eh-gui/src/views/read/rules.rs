@@ -6,7 +6,7 @@ use crate::read::{ReadInput, rules_editable};
 use crate::state::{AppState, ConnectionState, Input};
 use common_gui_capture::rules::{RulesForm, rule_count};
 use common_gui_capture::views::rules::{RulesSlot, rules_fields};
-use common_gui_rune::parts::{self, FormPaneKeys, form_pane};
+use common_gui_rune::parts::{self, FormPaneKeys, KeepsFocus, form_pane};
 use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
 use rune::{Cx, El, col, row};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Kit};
@@ -62,7 +62,8 @@ pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) ->
                 .disabled(!applicable)
                 .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ApplyRules)))
                 .build(k)
-                .key("apply-rules"),
+                .key("apply-rules")
+                .keep_focus_while(clearable && !applicable),
         )
         .child(
             Button::new("Clear")
