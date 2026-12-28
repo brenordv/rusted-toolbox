@@ -3,8 +3,8 @@
 //! `config.json` and, beside it, the data folder that config names.
 
 use crate::config::{CONFIG_FILE_NAME, ConfigLoad, ToolConfig, read_config};
-use crate::paths::{DataPaths, plain_relative};
 use anyhow::{Context, bail};
+use common_capture_store::paths::{DataPaths, plain_relative};
 use common_file_utils::adoption::{Adoption, Shape, adopt};
 use common_file_utils::permissions::create_dir_all_owner_only;
 use common_utils::file_system::{get_user_home_folder, toolbox_home_with};

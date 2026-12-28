@@ -2,9 +2,10 @@
 
 Everything the EventHub tools keep on disk: the message archive, search over
 it, the txt/csv/json exporters, the disk-write modes, and `config.json` with a
-local secrets store. Built on [redb](https://github.com/cberner/redb) 5.0.0
-and `eh-core`'s message model; the GUI and CLI never open redb
-themselves.
+local secrets store. Built on `common-capture-store` (the data folder, the
+archive, search, export, and the disk-write modes over
+[redb](https://github.com/cberner/redb) 5.0.0) and `eh-core`'s message model;
+the GUI and CLI never open redb themselves.
 
 ## Data folder
 
@@ -16,7 +17,8 @@ themselves.
 └── <received_msg_path>/<YYYY-MM-DD>/...   # disk-write dumps
 ```
 
-`DataPaths` is the only code that knows this layout; `inbound_dir` and
+`common-capture-store`'s `DataPaths` is the only code that knows this layout,
+with the file names from `EH_TOOL`; `inbound_dir` and
 `export_dir` place a configured folder in it (an absolute one as given). On
 Unix the folder is created 0o700 and both redb files and every dump file
 0o600 (an existing file is tightened when opened). On Windows the files
@@ -99,7 +101,7 @@ reopen a failed archive. Reads keep working on a handle whose writes failed.
 The `test-support` feature (dev-only) makes `store::test_support` public:
 `failing_store`, an in-memory archive whose writes fail on a flag, and
 `store_with_dead_writer`, an archive whose writer thread dies on its first
-batch.
+batch. It turns on the same feature of `common-capture-store`.
 
 ### Opening and closing
 
@@ -158,8 +160,9 @@ is not touched).
 
 ### Disk-write modes
 
-`WritingSink` wraps the store as the engine's sink and writes newly stored
-messages that pass the current capture filters to
+`WritingSink` wraps the store as the engine's sink and, through
+`common-capture-store`'s `DiskWriter`, writes newly stored messages that pass
+the current capture filters to
 `<inbound>/<YYYY-MM-DD>/<time>--<partition>-<sequence>.txt`:
 
 - `Immediate`: as each message is stored. A write failure fails that store, so

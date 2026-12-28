@@ -2,9 +2,10 @@
 //! name to its value. It keeps connection strings and client secrets out of
 //! `config.json` and out of git; it is not encrypted.
 
-use crate::paths::DataPaths;
-use crate::store::open_database;
+use crate::EH_TOOL;
 use anyhow::Context;
+use common_capture_store::database::open_database;
+use common_capture_store::paths::DataPaths;
 use common_utils::string_utils::SecretString;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use std::path::PathBuf;
@@ -34,9 +35,9 @@ impl SecretsStore {
     /// Fails when the folder or file cannot be created, or another process has
     /// the file open.
     pub fn open(paths: &DataPaths) -> anyhow::Result<Self> {
-        paths.ensure_base()?;
-        let path = paths.secrets_db();
-        let database = open_database(&path, "secrets file")?;
+        paths.ensure_base(&EH_TOOL)?;
+        let path = paths.secrets_db(&EH_TOOL);
+        let database = open_database(&path, "secrets file", &EH_TOOL)?;
         let transaction = database.begin_write().with_context(|| {
             format!("Failed to initialize the secrets file '{}'", path.display())
         })?;

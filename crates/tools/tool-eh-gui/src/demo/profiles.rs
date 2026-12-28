@@ -5,12 +5,12 @@ use super::DEMO_CONNECTION_STRING;
 use crate::services::{listed_profiles, open_secrets};
 use crate::state::{AppState, Effect, Input, SheetPurpose};
 use anyhow::Context;
+use common_capture_store::paths::DataPaths;
 use common_utils::string_utils::SecretString;
 use eh_persistence::config::{
     AuthMethodConfig, CONFIG_FILE_NAME, CredentialKindConfig, SensitiveValues, StoredSecret,
     TargetConfig, ToolConfig, save_config,
 };
-use eh_persistence::paths::DataPaths;
 use eh_persistence::workspace::Workspace;
 use std::path::Path;
 use tokio::runtime::Handle;

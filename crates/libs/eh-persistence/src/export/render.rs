@@ -1,15 +1,13 @@
-//! How a captured message is written out: the full details block, the
-//! csv/json rows, and the file-safe timestamps used in export paths.
+//! How a captured message is written out: the full details block and the
+//! csv/json row with metadata.
 
 use anyhow::Context;
-use chrono::{DateTime, Local, Utc};
+use common_capture_store::export::{TIMESTAMP_FORMAT, details_frame, one_line};
 use eh_core::models::{BodyKind, CapturedMessage};
 use serde::Serialize;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-/// Timestamp format of the details block and the csv/json `timestamp` field.
-pub(crate) const TIMESTAMP_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9fZ";
 const UNAVAILABLE: &str = "[unavailable]";
 
 /// Renders `message` as the details block: broker metadata, the content
@@ -36,9 +34,8 @@ pub fn format_full_message(message: &CapturedMessage) -> String {
         }
     };
 
-    format!(
-        "---| DETAILS      |----------------------------------------------------------\n\
-         id: {sequence}\n\
+    let fields = format!(
+        "id: {sequence}\n\
          partition key: {partition_key}\n\
          added to queue at: {enqueued}\n\
          partition id: {partition}\n\
@@ -48,11 +45,7 @@ pub fn format_full_message(message: &CapturedMessage) -> String {
          content type: {content_type}\n\
          correlation id: {correlation_id}\n\
          {properties}\
-         {body_note}\
-         \n\
-         ---| MESSAGE BODY |----------------------------------------------------------\n\
-         {body}\n\
-         ---|          EOF |----------------------------------------------------------\n",
+         {body_note}",
         sequence = message.key.sequence_number,
         partition_key = message.partition_key.as_deref().unwrap_or(UNAVAILABLE),
         partition = message.key.partition_id,
@@ -61,36 +54,14 @@ pub fn format_full_message(message: &CapturedMessage) -> String {
         content_type = one_line_or_unavailable(message.content_type.as_deref()),
         correlation_id = one_line_or_unavailable(message.correlation_id.as_deref()),
         properties = properties_lines(&message.properties),
-        body = message.body,
-    )
+    );
+
+    details_frame(&fields, &message.body)
 }
 
 /// `value` on one line, or `[unavailable]` when there is none.
 fn one_line_or_unavailable(value: Option<&str>) -> Cow<'_, str> {
     value.map_or(Cow::Borrowed(UNAVAILABLE), one_line)
-}
-
-/// `text` on one line: a line feed is written as `\n`, a carriage return as
-/// `\r`, and the line separators U+0085, U+2028, and U+2029 as `\u{85}`,
-/// `\u{2028}`, and `\u{2029}`. A backslash is written as `\\`, so a typed
-/// backslash followed by `n` reads differently from a line feed.
-fn one_line(text: &str) -> Cow<'_, str> {
-    if !text.contains(['\\', '\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
-        return Cow::Borrowed(text);
-    }
-    let mut line = String::with_capacity(text.len() + 1);
-    for character in text.chars() {
-        match character {
-            '\\' => line.push_str("\\\\"),
-            '\n' => line.push_str("\\n"),
-            '\r' => line.push_str("\\r"),
-            '\u{85}' => line.push_str("\\u{85}"),
-            '\u{2028}' => line.push_str("\\u{2028}"),
-            '\u{2029}' => line.push_str("\\u{2029}"),
-            other => line.push(other),
-        }
-    }
-    Cow::Owned(line)
 }
 
 /// The details block's properties lines: `properties:` and one indented
@@ -170,40 +141,11 @@ pub(crate) const METADATA_HEADER: [&str; 8] = [
     "properties",
     "message_content",
 ];
-pub(crate) const CONTENT_HEADER: [&str; 1] = ["message_content"];
-
-/// The csv/json row of a message without metadata.
-#[derive(Serialize)]
-pub(crate) struct ContentRow<'a> {
-    pub(crate) message_content: &'a str,
-}
-
-/// `at` in UTC or local time, formatted with `format`.
-fn format_at(at: DateTime<Utc>, use_local_time: bool, format: &str) -> String {
-    if use_local_time {
-        at.with_timezone(&Local).format(format).to_string()
-    } else {
-        at.format(format).to_string()
-    }
-}
-
-/// The `YYYY-MM` folder and `DD` subfolder of an export path.
-pub(crate) fn month_and_day(at: DateTime<Utc>, use_local_time: bool) -> (String, String) {
-    (
-        format_at(at, use_local_time, "%Y-%m"),
-        format_at(at, use_local_time, "%d"),
-    )
-}
-
-/// The timestamp that starts an individual export file's name.
-pub(crate) fn file_timestamp(at: DateTime<Utc>, use_local_time: bool) -> String {
-    format_at(at, use_local_time, "%Y-%m-%d-T-%H-%M-%S-%f")
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::schema::test_messages::{instant, message};
+    use crate::store::schema::test_messages::message;
     use rstest::rstest;
 
     #[test]
@@ -370,16 +312,5 @@ mod tests {
                 "payload"
             ]
         );
-    }
-
-    #[test]
-    fn utc_paths_use_utc_dates() {
-        let at = instant(23, 59, 1);
-
-        assert_eq!(
-            month_and_day(at, false),
-            ("2026-07".to_owned(), "02".to_owned())
-        );
-        assert_eq!(file_timestamp(at, false), "2026-07-02-T-23-59-01-000000000");
     }
 }

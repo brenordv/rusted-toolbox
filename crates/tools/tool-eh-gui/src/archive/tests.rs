@@ -2,8 +2,8 @@ use super::test_support::{cursor, messages, page};
 use super::*;
 use crate::read::inspector::{ExportPhase, FeedbackKind};
 use crate::read::rules::{TextMode, TimeMode};
+use common_capture_store::export::ExportFormat;
 use eh_core::models::MessageKey;
-use eh_persistence::export::ExportFormat;
 use rune::TextEdit;
 
 fn paths() -> DataPaths {
@@ -27,7 +27,7 @@ impl ArchiveState {
         page_request(&out).generation
     }
 
-    fn land_page(&mut self, generation: u64, page: SearchPage) -> ArchiveOutcome {
+    fn land_page(&mut self, generation: u64, page: SearchPage<CapturedMessage>) -> ArchiveOutcome {
         self.act(ArchiveInput::PageLoaded {
             generation,
             elapsed_ms: 1,

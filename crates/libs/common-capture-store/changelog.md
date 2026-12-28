@@ -1,0 +1,8 @@
+# Changelog
+
+## 1.0.0
+- Initial release: the data folder with its `.gitignore` guard and per-tool file names;
+  `open_database`; `Archive<R: CaptureRecord>` with the group-commit writer thread and
+  `Archive::write` for a tool's own writes; search with a caller predicate; txt/csv/json export
+  through `ExportLayout`, the export log, `export_one`; `DiskWriter`. Lifted from
+  `eh-persistence`.

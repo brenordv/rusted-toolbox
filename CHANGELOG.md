@@ -12,6 +12,9 @@
   cancel wait, and send pacing that `eh-core` had. `eh-core` is 2.0.0 and builds on it.
 - New tool-owned lib `mqtt-core` 1.0.0 holds the MQTT broker target, the message model, the
   subscriber session, and the publisher. `mqtt` takes its reconnect backoff from it.
+- New general lib `common-capture-store` 1.0.0 holds the data folder, the record archive with
+  its search and export, and the disk-write modes that `eh-persistence` had. `eh-persistence`
+  is 3.0.0 and builds on it.
 
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):

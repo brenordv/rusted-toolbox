@@ -1,7 +1,12 @@
+use super::schema::encode_created_on;
 use super::schema::test_messages::{checkpoint_for, instant, message};
-use super::schema::{BY_TIME, MESSAGES, NO_ENQUEUED_TIME, encode_created_on};
 use super::*;
+use common_capture_store::test_support::raw::{
+    self, BY_TIME, BatchWrite, MESSAGES, META, NO_TIME as NO_ENQUEUED_TIME,
+};
+use redb::{Database, ReadableDatabase, TableHandle};
 use std::collections::BTreeSet;
+use std::path::Path;
 
 /// When the test event hub was created: before every test message's enqueue time.
 fn orders_created_on() -> DateTime<Utc> {
@@ -304,10 +309,12 @@ async fn a_store_whose_caller_stops_waiting_still_commits() {
     let root = tempfile::tempdir().unwrap();
     let store = bound_store(&root).await;
     let abandoned = message("0", 1, "abandoned");
-    let (request, reply) = WriteRequest::store(abandoned.clone(), checkpoint_for(&abandoned), true);
 
-    store.inner.writer.submit(request).unwrap();
-    drop(reply);
+    tokio::select! {
+        biased;
+        _ = store_one(&store, &abandoned, true) => {}
+        () = std::future::ready(()) => {}
+    }
     store_one(&store, &message("0", 2, "after"), true)
         .await
         .unwrap();
@@ -490,13 +497,12 @@ async fn an_archive_bound_without_a_time_records_the_reported_one() {
     assert_eq!(store.binding().unwrap(), Some(orders_hub()));
 }
 
-fn bind_outcome(request: &WriteRequest) -> Result<(), String> {
-    match request {
-        WriteRequest::Bind { outcome, .. } => {
-            outcome.as_ref().map(|_| ()).map_err(|e| e.to_string())
-        }
-        WriteRequest::Store { .. } => panic!("expected a bind request"),
-    }
+fn bind_write(hub: EventHubIdentity) -> BatchWrite<CapturedMessage, ()> {
+    Box::new(move |txn| eh_writes::bind(txn, &hub))
+}
+
+fn bind_outcome(outcome: &anyhow::Result<()>) -> Result<(), String> {
+    outcome.as_ref().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tokio::test]
@@ -504,12 +510,9 @@ async fn binds_in_one_batch_compare_against_a_time_recorded_in_that_batch() {
     let root = tempfile::tempdir().unwrap();
     let store = bound_without_a_time(&root).await;
     let later = orders_hub_created(Some(orders_created_on() + chrono::Duration::seconds(30)));
-    let mut batch = [
-        WriteRequest::bind(orders_hub()).0,
-        WriteRequest::bind(later).0,
-    ];
+    let writes = vec![bind_write(orders_hub()), bind_write(later)];
 
-    writer::apply_batch(store.database(), &mut batch).unwrap();
+    let batch = raw::write_in_one_batch(store.archive(), writes).unwrap();
 
     assert_eq!(bind_outcome(&batch[0]), Ok(()));
     assert!(
@@ -674,8 +677,8 @@ fn write_raw_database(path: &Path, table: &str, key: &str, value: &str) {
 fn an_archive_with_an_unknown_schema_version_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path());
-    paths.ensure_base().unwrap();
-    write_raw_database(&paths.archive_db(), "meta", "schema_version", "99");
+    paths.ensure_base(&EH_TOOL).unwrap();
+    write_raw_database(&paths.archive_db(&EH_TOOL), "meta", "schema_version", "99");
 
     let error = MessageStore::open(&paths).err().unwrap();
 
@@ -686,8 +689,8 @@ fn an_archive_with_an_unknown_schema_version_is_refused() {
 fn a_meta_table_without_a_schema_version_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path());
-    paths.ensure_base().unwrap();
-    write_raw_database(&paths.archive_db(), "meta", "something", "else");
+    paths.ensure_base(&EH_TOOL).unwrap();
+    write_raw_database(&paths.archive_db(&EH_TOOL), "meta", "something", "else");
 
     let error = MessageStore::open(&paths).err().unwrap();
 
@@ -698,13 +701,13 @@ fn a_meta_table_without_a_schema_version_is_refused() {
 fn a_foreign_redb_file_is_refused_and_not_stamped() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path());
-    paths.ensure_base().unwrap();
-    write_raw_database(&paths.archive_db(), "other", "key", "value");
+    paths.ensure_base(&EH_TOOL).unwrap();
+    write_raw_database(&paths.archive_db(&EH_TOOL), "other", "key", "value");
 
     let error = MessageStore::open(&paths).err().unwrap();
 
     assert!(error.to_string().contains("not an eh archive"), "{error:#}");
-    let database = Database::open(paths.archive_db()).unwrap();
+    let database = Database::open(paths.archive_db(&EH_TOOL)).unwrap();
     let tables: Vec<String> = database
         .begin_read()
         .unwrap()
@@ -719,11 +722,11 @@ fn a_foreign_redb_file_is_refused_and_not_stamped() {
 fn a_redb_file_holding_only_multimap_tables_is_refused_and_not_stamped() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path());
-    paths.ensure_base().unwrap();
+    paths.ensure_base(&EH_TOOL).unwrap();
     let definition: redb::MultimapTableDefinition<&str, &str> =
         redb::MultimapTableDefinition::new("other");
     {
-        let database = Database::create(paths.archive_db()).unwrap();
+        let database = Database::create(paths.archive_db(&EH_TOOL)).unwrap();
         let transaction = database.begin_write().unwrap();
         transaction
             .open_multimap_table(definition)
@@ -736,7 +739,7 @@ fn a_redb_file_holding_only_multimap_tables_is_refused_and_not_stamped() {
     let error = MessageStore::open(&paths).err().unwrap();
 
     assert!(error.to_string().contains("not an eh archive"), "{error:#}");
-    let database = Database::open(paths.archive_db()).unwrap();
+    let database = Database::open(paths.archive_db(&EH_TOOL)).unwrap();
     assert_eq!(
         database
             .begin_read()
@@ -753,7 +756,7 @@ async fn closing_while_a_read_still_holds_the_database_succeeds_and_the_lock_fol
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path().join("data"));
     let store = MessageStore::open(&paths).unwrap();
-    let reader = Arc::clone(&store.inner.database);
+    let reader = store.database();
 
     store.close().await.unwrap();
     let while_held = MessageStore::open(&paths).err();
@@ -768,9 +771,9 @@ async fn closing_while_a_read_still_holds_the_database_succeeds_and_the_lock_fol
 fn a_file_that_is_not_a_redb_database_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path());
-    paths.ensure_base().unwrap();
+    paths.ensure_base(&EH_TOOL).unwrap();
     std::fs::write(
-        paths.archive_db(),
+        paths.archive_db(&EH_TOOL),
         b"definitely not a database, but long enough to look like one at first glance......",
     )
     .unwrap();
@@ -791,15 +794,19 @@ fn a_new_archive_is_owner_only_and_a_wide_one_is_tightened() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path().join("data"));
     drop(MessageStore::open(&paths).unwrap());
-    let fresh = std::fs::metadata(paths.archive_db())
+    let fresh = std::fs::metadata(paths.archive_db(&EH_TOOL))
         .unwrap()
         .permissions()
         .mode();
-    std::fs::set_permissions(paths.archive_db(), std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(
+        paths.archive_db(&EH_TOOL),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
 
     drop(MessageStore::open(&paths).unwrap());
 
-    let tightened = std::fs::metadata(paths.archive_db())
+    let tightened = std::fs::metadata(paths.archive_db(&EH_TOOL))
         .unwrap()
         .permissions()
         .mode();

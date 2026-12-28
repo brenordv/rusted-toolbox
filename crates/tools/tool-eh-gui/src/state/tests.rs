@@ -5,9 +5,9 @@ use crate::bridge::test_support::detached_session;
 use crate::form::SecretSource;
 use crate::read::inspector::ExportPhase;
 use common_capture::stats::{StatsSnapshot, StatsTracker};
+use common_capture_store::export::ExportOutcome;
 use eh_core::engine::{EngineCommand, PartitionEnd};
 use eh_core::models::MessageKey;
-use eh_persistence::export::ExportOutcome;
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
 

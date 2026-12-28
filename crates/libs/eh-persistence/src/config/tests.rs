@@ -1,5 +1,5 @@
 use super::*;
-use crate::paths::DataPaths;
+use common_capture_store::paths::DataPaths;
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0LWtleQ==";
 const CLIENT_SECRET: &str = "client-secret-value-never-on-disk";

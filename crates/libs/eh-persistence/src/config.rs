@@ -3,12 +3,13 @@
 //! strings and client secrets go to the data folder's secrets file, and the
 //! config only says where to find them.
 
-use crate::export::{DiskWriteConfig, DiskWriteMode, ExportFormat};
-use crate::paths::{DEFAULT_DATA_FOLDER, DataPaths};
+use crate::DEFAULT_DATA_FOLDER;
 use crate::secrets::{CONNECTION_STRING_SECRET, SecretsStore, client_secret_name};
 use anyhow::Context;
 use common_azure::auth::{AuthMethod, CredentialKind};
 use common_capture::filters::CaptureFilters;
+use common_capture_store::export::{DiskWriteConfig, DiskWriteMode, ExportFormat};
+use common_capture_store::paths::DataPaths;
 use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, EventHubTarget, target_names};

@@ -8,8 +8,8 @@ use super::inspector::{
 use super::rows::key_string;
 use crate::state::{ListSection, ToastKind};
 use chrono::{DateTime, Utc};
+use common_capture_store::paths::DataPaths;
 use eh_core::models::MessageKey;
-use eh_persistence::paths::DataPaths;
 use std::path::PathBuf;
 use tracing::{debug, info, warn};
 

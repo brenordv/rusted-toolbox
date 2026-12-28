@@ -1,16 +1,12 @@
 //! The disk layout of a data folder.
 
+use crate::names::ToolNames;
 use anyhow::Context;
 use common_file_utils::atomic_write::write_via_temp;
 use common_file_utils::permissions::create_dir_all_owner_only;
 use std::path::{Component, Path, PathBuf};
 use tracing::info;
 
-/// The data folder a config names unless told otherwise, relative to the folder its
-/// `config.json` is in.
-pub const DEFAULT_DATA_FOLDER: &str = ".eh-data";
-const ARCHIVE_FILE_NAME: &str = "archive.redb";
-const SECRETS_FILE_NAME: &str = "secrets.redb";
 const GITIGNORE_FILE_NAME: &str = ".gitignore";
 /// Ignores everything, the ignore file included: the folder holds the message
 /// archive and the secrets file, neither of which may ever be committed.
@@ -31,14 +27,14 @@ impl DataPaths {
         &self.base
     }
 
-    /// `<base>/archive.redb`: messages, time index, checkpoints, export log.
-    pub fn archive_db(&self) -> PathBuf {
-        self.base.join(ARCHIVE_FILE_NAME)
+    /// `<base>/<tool.archive_file>`: the tool's archive.
+    pub fn archive_db(&self, tool: &ToolNames) -> PathBuf {
+        self.base.join(tool.archive_file)
     }
 
-    /// `<base>/secrets.redb`: the stored connection string and client secrets.
-    pub fn secrets_db(&self) -> PathBuf {
-        self.base.join(SECRETS_FILE_NAME)
+    /// `<base>/<tool.secrets_file>`: the tool's stored secrets.
+    pub fn secrets_db(&self, tool: &ToolNames) -> PathBuf {
+        self.base.join(tool.secrets_file)
     }
 
     /// The folder disk-write dumps go to: `received_msg_path` relative to the
@@ -58,12 +54,13 @@ impl DataPaths {
     /// folder that already holds files must carry that same `.gitignore`, so
     /// the archive and the secrets file never land where git would pick them
     /// up (a repository root, or a source folder with its own `.gitignore`).
+    /// `tool` names the tool in the refusal.
     ///
     /// # Errors
     /// Fails when the folder cannot be created or listed, when the
     /// `.gitignore` cannot be read or written, and when the folder already
-    /// holds files but its `.gitignore` is missing or is not eh's own.
-    pub fn ensure_base(&self) -> anyhow::Result<()> {
+    /// holds files but its `.gitignore` is missing or is not a data folder's.
+    pub fn ensure_base(&self, tool: &ToolNames) -> anyhow::Result<()> {
         create_dir_all_owner_only(&self.base).with_context(|| {
             format!("Failed to create the data folder '{}'", self.base.display())
         })?;
@@ -83,12 +80,13 @@ impl DataPaths {
             return Ok(());
         }
 
-        if !Self::has_eh_gitignore(&gitignore)? {
+        if !Self::has_data_folder_gitignore(&gitignore)? {
             anyhow::bail!(
-                "The data folder '{}' already holds files and is not an eh data folder (its \
-                 .gitignore must contain only '*'); eh keeps its archive and secrets only in a \
+                "The data folder '{}' already holds files and is not an {cli} data folder (its \
+                 .gitignore must contain only '*'); {cli} keeps its archive and secrets only in a \
                  folder git ignores. Use a new or empty folder.",
-                self.base.display()
+                self.base.display(),
+                cli = tool.cli
             );
         }
         Ok(())
@@ -96,7 +94,7 @@ impl DataPaths {
 
     /// Whether `gitignore` exists and holds exactly [`GITIGNORE_CONTENT`],
     /// ignoring surrounding whitespace.
-    fn has_eh_gitignore(gitignore: &Path) -> anyhow::Result<bool> {
+    fn has_data_folder_gitignore(gitignore: &Path) -> anyhow::Result<bool> {
         match std::fs::read(gitignore) {
             Ok(content) => Ok(String::from_utf8_lossy(&content).trim() == GITIGNORE_CONTENT.trim()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -131,6 +129,13 @@ pub fn plain_relative(folder: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const EH_NAMES_FOR_TEST: ToolNames = ToolNames {
+        cli: "eh",
+        gui: "eh-gui",
+        archive_file: "archive.redb",
+        secrets_file: "secrets.redb",
+    };
 
     #[rstest::rstest]
     #[case::default_folder(".eh-data")]
@@ -171,8 +176,14 @@ mod tests {
     fn paths_sit_inside_the_base_folder() {
         let paths = DataPaths::new("data");
 
-        assert_eq!(paths.archive_db(), Path::new("data").join("archive.redb"));
-        assert_eq!(paths.secrets_db(), Path::new("data").join("secrets.redb"));
+        assert_eq!(
+            paths.archive_db(&EH_NAMES_FOR_TEST),
+            Path::new("data").join("archive.redb")
+        );
+        assert_eq!(
+            paths.secrets_db(&EH_NAMES_FOR_TEST),
+            Path::new("data").join("secrets.redb")
+        );
         assert_eq!(
             paths.inbound_dir("inbound"),
             Path::new("data").join("inbound")
@@ -214,7 +225,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = DataPaths::new(root.path().join("nested").join(".eh-data"));
 
-        paths.ensure_base().unwrap();
+        paths.ensure_base(&EH_NAMES_FOR_TEST).unwrap();
 
         let gitignore = std::fs::read_to_string(paths.base().join(".gitignore")).unwrap();
         assert_eq!(gitignore, "*\n");
@@ -227,7 +238,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = DataPaths::new(root.path());
 
-        paths.ensure_base().unwrap();
+        paths.ensure_base(&EH_NAMES_FOR_TEST).unwrap();
 
         assert!(root.path().join(".gitignore").exists());
     }
@@ -238,7 +249,7 @@ mod tests {
         std::fs::write(root.path().join("notes.txt"), "mine").unwrap();
         let paths = DataPaths::new(root.path());
 
-        let error = paths.ensure_base().unwrap_err();
+        let error = paths.ensure_base(&EH_NAMES_FOR_TEST).unwrap_err();
 
         assert!(
             error.to_string().contains("not an eh data folder"),
@@ -253,7 +264,9 @@ mod tests {
         std::fs::write(root.path().join(".gitignore"), "target/\n").unwrap();
         std::fs::write(root.path().join("Cargo.toml"), "[package]").unwrap();
 
-        let error = DataPaths::new(root.path()).ensure_base().unwrap_err();
+        let error = DataPaths::new(root.path())
+            .ensure_base(&EH_NAMES_FOR_TEST)
+            .unwrap_err();
 
         assert!(
             error.to_string().contains("not an eh data folder"),
@@ -269,7 +282,9 @@ mod tests {
         std::fs::write(root.path().join(".gitignore"), gitignore).unwrap();
         std::fs::write(root.path().join("archive.redb"), "").unwrap();
 
-        DataPaths::new(root.path()).ensure_base().unwrap();
+        DataPaths::new(root.path())
+            .ensure_base(&EH_NAMES_FOR_TEST)
+            .unwrap();
     }
 
     #[test]
@@ -277,7 +292,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join(".gitignore")).unwrap();
 
-        let error = DataPaths::new(root.path()).ensure_base().unwrap_err();
+        let error = DataPaths::new(root.path())
+            .ensure_base(&EH_NAMES_FOR_TEST)
+            .unwrap_err();
 
         assert!(error.to_string().contains("Failed to read"), "{error:#}");
     }
@@ -288,7 +305,9 @@ mod tests {
         let file = root.path().join("not-a-folder");
         std::fs::write(&file, "x").unwrap();
 
-        let error = DataPaths::new(&file).ensure_base().unwrap_err();
+        let error = DataPaths::new(&file)
+            .ensure_base(&EH_NAMES_FOR_TEST)
+            .unwrap_err();
 
         assert!(
             error
@@ -306,7 +325,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = DataPaths::new(root.path().join("data"));
 
-        paths.ensure_base().unwrap();
+        paths.ensure_base(&EH_NAMES_FOR_TEST).unwrap();
 
         let mode = std::fs::metadata(paths.base())
             .unwrap()

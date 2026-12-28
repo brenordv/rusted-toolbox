@@ -3,12 +3,12 @@
 //! The form holds no validation rules of its own: names go through the engine's validators, and
 //! required fields follow the config model (which fields each auth method reads).
 
+use common_capture_store::export::DiskWriteMode;
 use common_utils::string_utils::{SecretString, non_blank};
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, validated_event_hub_name, validated_namespace};
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, StoredSecret, TargetConfig, ToolConfig,
 };
-use eh_persistence::export::DiskWriteMode;
 use rune::TextEdit;
 
 /// How the app authenticates to the event hub.

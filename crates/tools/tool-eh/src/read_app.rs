@@ -7,8 +7,9 @@ use crate::progress::{
 };
 use crate::target_setup::{TargetSetup, prepare_target};
 use anyhow::anyhow;
+use common_capture_store::export::{DiskWriteMode, ExportOutcome};
 use eh_core::engine::{CaptureEngine, RunEnd};
-use eh_persistence::export::{DiskWriteMode, ExportOutcome, WritingSink};
+use eh_persistence::export::WritingSink;
 use eh_persistence::store::MessageStore;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};

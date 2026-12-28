@@ -67,9 +67,9 @@ impl Services for NoServices {
 fn bulk_request(folder: PathBuf, paths: DataPaths) -> BulkRequest {
     BulkRequest {
         export: 1,
-        query: eh_persistence::search::SearchQuery::default(),
+        query: common_capture_store::search::SearchQuery::default(),
         options: ExportOptions {
-            format: eh_persistence::export::ExportFormat::Txt,
+            format: common_capture_store::export::ExportFormat::Txt,
             include_metadata: true,
             condense_output: false,
             use_local_time: false,
@@ -205,7 +205,7 @@ fn seeding_fills_the_demo_archive_past_the_export_cap() {
 
     let store = rt.block_on(slot.acquire(&data_paths(root.path()))).unwrap();
     let page = store
-        .search(&eh_persistence::search::SearchQuery::default())
+        .search(&common_capture_store::search::SearchQuery::default())
         .unwrap();
     assert!(page.items.len() > crate::read::rows::ROW_CAP);
 }

@@ -15,9 +15,9 @@ use crate::test_harness::{
     runtime_at, settle, text_visible,
 };
 use common_capture::stats::StatsSnapshot;
+use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
 use eh_core::engine::EngineEvent;
-use eh_persistence::export::ExportOutcome;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 const MARKER: &str = "SharedAccessKey=marker-55219";

@@ -1,8 +1,10 @@
 use super::*;
-use crate::paths::DataPaths;
 use crate::store::schema::test_messages::{checkpoint_for, message};
+use common_capture_store::export::ExportFormat;
+use common_capture_store::paths::DataPaths;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::MessageSink;
+use std::sync::atomic::Ordering;
 
 async fn archive(count: i64) -> (tempfile::TempDir, MessageStore, Vec<CapturedMessage>) {
     let root = tempfile::tempdir().unwrap();

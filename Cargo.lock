@@ -1436,6 +1436,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "common-capture-store"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "common-capture",
+ "common-file-utils",
+ "csv",
+ "redb",
+ "rstest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "common-cli"
 version = "1.9.0"
 dependencies = [
@@ -2408,6 +2426,7 @@ dependencies = [
  "clap",
  "common-azure",
  "common-capture",
+ "common-capture-store",
  "common-cli",
  "common-mock-data",
  "common-signal-monitor",
@@ -2452,6 +2471,7 @@ dependencies = [
  "clap",
  "common-azure",
  "common-capture",
+ "common-capture-store",
  "common-cli",
  "common-gui-rune",
  "common-mock-data",
@@ -2472,12 +2492,13 @@ dependencies = [
 
 [[package]]
 name = "eh-persistence"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "chrono",
  "common-azure",
  "common-capture",
+ "common-capture-store",
  "common-file-utils",
  "common-utils",
  "csv",
