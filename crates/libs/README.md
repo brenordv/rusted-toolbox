@@ -45,8 +45,8 @@ lib belongs to that tool.
 
 ## The libs today
 
-General: `common-audio`, `common-azure`, `common-capture`, `common-capture-store`, `common-cli`,
-`common-file-utils`, `common-gui-rune`, `common-logging-otel`, `common-mock-data`, `common-serialization-utils`,
+General: `common-audio`, `common-azure`, `common-capture`, `common-capture-cli`,
+`common-capture-store`, `common-cli`, `common-file-utils`, `common-gui-rune`, `common-logging-otel`, `common-mock-data`, `common-serialization-utils`,
 `common-signal-monitor`, `common-utils`, `common-utils-ext`.
 
 Tool-owned:

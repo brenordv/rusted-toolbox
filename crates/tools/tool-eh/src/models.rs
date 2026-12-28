@@ -1,16 +1,15 @@
-//! Resolved run settings, the secrets taken from the environment, and run
-//! outcomes.
+//! Resolved run settings and the secrets taken from the environment.
 
-use common_capture::filters::CaptureFilters;
-use common_capture_store::config_file::ExportSettings;
+use common_capture_cli::body::BodySource;
+use common_capture_cli::dry_run::DryRunJob;
+use common_capture_cli::export::ExportJob;
+use common_capture_cli::outcome::{ConfigSource, env_secret};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_mock_data::template::Template;
 use common_utils::string_utils::SecretString;
 use eh_core::producer::{OutgoingEvent, SendPlan};
 use eh_persistence::config::{SensitiveValues, ToolConfig};
-use std::env::VarError;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Environment variable holding the event hub connection string.
@@ -35,36 +34,10 @@ impl Environment {
     /// Unicode.
     pub fn from_process() -> anyhow::Result<Self> {
         Ok(Self {
-            connection_string: secret_from(
-                CONNECTION_STRING_ENV,
-                std::env::var(CONNECTION_STRING_ENV),
-            )?,
-            client_secret: secret_from(CLIENT_SECRET_ENV, std::env::var(CLIENT_SECRET_ENV))?,
+            connection_string: env_secret(CONNECTION_STRING_ENV)?,
+            client_secret: env_secret(CLIENT_SECRET_ENV)?,
         })
     }
-}
-
-fn secret_from(
-    name: &str,
-    value: Result<String, VarError>,
-) -> anyhow::Result<Option<SecretString>> {
-    match value {
-        Ok(value) if value.trim().is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value.into())),
-        Err(VarError::NotPresent) => Ok(None),
-        Err(VarError::NotUnicode(_)) => anyhow::bail!("{name} is set but is not valid Unicode"),
-    }
-}
-
-/// What happened to `config.json` for this run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfigSource {
-    /// `--no-config` was given; the file was not read.
-    Disabled,
-    Missing,
-    /// A `config.json` that belongs to another tool; it was ignored.
-    Foreign,
-    Loaded,
 }
 
 /// The subcommand to run, with its settings resolved.
@@ -91,17 +64,6 @@ impl EhCommand {
     }
 }
 
-/// Where the body of `eh send` came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BodySource {
-    /// `--body`.
-    Inline,
-    /// `--body-file <path>`.
-    File(PathBuf),
-    /// `--body-file -`.
-    Stdin,
-}
-
 /// A send run: the merged configuration, the secrets given for it, and what
 /// to send. `Debug` never shows the body or a secret.
 #[derive(Clone, Debug)]
@@ -125,17 +87,6 @@ pub struct SendJob {
     pub body_source: BodySource,
 }
 
-/// A dry run: `count` renders of a template, printed instead of sent.
-/// `Debug` never shows the template's text.
-#[derive(Clone, Debug)]
-pub struct DryRunJob {
-    pub template: Arc<Template>,
-    pub count: u64,
-    pub body_source: BodySource,
-    /// The template source's size in bytes.
-    pub body_len: usize,
-}
-
 /// A capture run: the merged configuration (flags over `config.json` over
 /// defaults) and the secrets given for it.
 #[derive(Clone, Debug)]
@@ -153,58 +104,9 @@ pub struct ReadJob {
     pub config_source: ConfigSource,
 }
 
-/// An export run over a data folder's archive.
-#[derive(Clone, Debug)]
-pub struct ExportJob {
-    /// Where `config.json` was read.
-    pub home: ConfigHome,
-    /// The data folder, resolved from `home`.
-    pub paths: DataPaths,
-    pub export: ExportSettings,
-    pub filters: CaptureFilters,
-    pub config_source: ConfigSource,
-}
-
-/// How a run ended when it did not fail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunOutcome {
-    Completed,
-    Interrupted,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsString;
-
-    #[test]
-    fn a_set_variable_becomes_a_secret() {
-        let secret = secret_from("X", Ok("value".to_owned())).unwrap();
-
-        assert_eq!(secret.unwrap().expose(), "value");
-    }
-
-    #[rstest::rstest]
-    #[case::unset(Err(VarError::NotPresent))]
-    #[case::empty(Ok(String::new()))]
-    #[case::whitespace(Ok("  \t".to_owned()))]
-    fn an_unset_or_blank_variable_is_absent(#[case] value: Result<String, VarError>) {
-        assert!(secret_from("X", value).unwrap().is_none());
-    }
-
-    #[test]
-    fn a_variable_that_is_not_unicode_fails_naming_it() {
-        let error = secret_from(
-            CONNECTION_STRING_ENV,
-            Err(VarError::NotUnicode(OsString::from("x"))),
-        )
-        .unwrap_err();
-
-        assert!(
-            error.to_string().contains(CONNECTION_STRING_ENV),
-            "{error:#}"
-        );
-    }
 
     #[test]
     fn debug_of_the_environment_redacts_both_secrets() {

@@ -11,6 +11,7 @@ license.workspace = true
 # Internal
 common-azure = { workspace = true }
 common-capture = { workspace = true }
+common-capture-cli = { workspace = true }
 common-capture-store = { workspace = true }
 common-cli = { workspace = true }
 common-mock-data = { workspace = true }
@@ -22,13 +23,15 @@ eh-persistence = { workspace = true }
 # External
 anyhow = { workspace = true }
 chrono = { workspace = true }
-clap = { workspace = true }
-crossterm = { workspace = true }
+# `wrap_help` wraps help text at the terminal's width. A workspace build has it on through
+# another member, so it is named here to give a build of eh alone the same help text.
+clap = { workspace = true, features = ["wrap_help"] }
 inquire = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+common-capture-cli = { workspace = true, features = ["test-support"] }
 rstest = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

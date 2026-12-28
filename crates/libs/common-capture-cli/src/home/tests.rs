@@ -1,4 +1,6 @@
 use super::*;
+use crate::test_fixtures::{EH_WORDS, TestConfig};
+use common_capture_store::config_file;
 use rstest::rstest;
 use std::path::Path;
 
@@ -37,20 +39,36 @@ impl Fixture {
         profile: Option<&str>,
         saving: Saving,
         read_config: bool,
-    ) -> Result<LoadedHome> {
-        let data = DataArgs {
-            profile: profile.map(str::to_owned),
-            ..DataArgs::default()
-        };
+    ) -> Result<LoadedHome<TestConfig>> {
         let root = self.workspace();
-        load_home(&data, saving, read_config, self.here(), || {
+        load_from(profile, saving, read_config, self.here(), || {
             Ok(Workspace::at(root))
         })
         .await
     }
 }
 
-fn event_hub(recalled: Option<&ToolConfig>) -> Option<&str> {
+/// `load_home` with the test config's reader and eh's words.
+async fn load_from(
+    profile: Option<&str>,
+    saving: Saving,
+    read_config: bool,
+    current_folder: PathBuf,
+    locate: impl FnOnce() -> Result<Workspace>,
+) -> Result<LoadedHome<TestConfig>> {
+    load_home(
+        profile,
+        saving,
+        read_config,
+        current_folder,
+        locate,
+        async |home: &ConfigHome| config_file::read_config::<TestConfig>(home.dir()).await,
+        &EH_WORDS,
+    )
+    .await
+}
+
+fn event_hub(recalled: Option<&TestConfig>) -> Option<&str> {
     recalled.and_then(|config| config.target.event_hub.as_deref())
 }
 
@@ -218,12 +236,8 @@ async fn a_bad_profile_name_fails_before_the_workspace_is_looked_up(
     #[case] expected: &str,
 ) {
     let fixture = Fixture::new();
-    let data = DataArgs {
-        profile: Some(name.to_owned()),
-        ..DataArgs::default()
-    };
 
-    let error = load_home(&data, Saving::Yes, true, fixture.here(), || {
+    let error = load_from(Some(name), Saving::Yes, true, fixture.here(), || {
         anyhow::bail!("the workspace was looked up")
     })
     .await
@@ -236,12 +250,8 @@ async fn a_bad_profile_name_fails_before_the_workspace_is_looked_up(
 #[tokio::test]
 async fn a_workspace_that_cannot_be_located_fails_the_profile_run() {
     let fixture = Fixture::new();
-    let data = DataArgs {
-        profile: Some("orders".to_owned()),
-        ..DataArgs::default()
-    };
 
-    let error = load_home(&data, Saving::No, true, fixture.here(), || {
+    let error = load_from(Some("orders"), Saving::No, true, fixture.here(), || {
         anyhow::bail!("EH_WORKSPACE must be an absolute folder path")
     })
     .await

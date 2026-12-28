@@ -1,8 +1,9 @@
 //! The read run's event loop: renders engine events and statistics, and
 //! turns Ctrl-C into a graceful stop.
 
-use crate::progress::Renderer;
+use crate::progress::{progress_line, render_engine_event};
 use common_capture::cancel::CANCEL_POLL;
+use common_capture_cli::render::Renderer;
 use eh_core::engine::{EngineChannels, EngineCommand, EngineEvent, RunSummary};
 use std::future::Future;
 use std::io::Write;
@@ -78,11 +79,11 @@ where
             }
             Some(event) = channels.events.recv() => {
                 started |= matches!(event, EngineEvent::Started { .. });
-                renderer.engine_event(&event);
+                render_engine_event(renderer, &event);
             }
             Ok(()) = channels.stats.changed() => {
                 let snapshot = channels.stats.borrow_and_update().clone();
-                renderer.progress(&snapshot);
+                renderer.status(&progress_line(&snapshot));
             }
             _ = poll.tick() => {}
         }
@@ -94,7 +95,7 @@ fn drain<O: Write, E: Write>(channels: &mut EngineChannels, renderer: &mut Rende
     let mut started = false;
     while let Ok(event) = channels.events.try_recv() {
         started |= matches!(event, EngineEvent::Started { .. });
-        renderer.engine_event(&event);
+        render_engine_event(renderer, &event);
     }
     started
 }

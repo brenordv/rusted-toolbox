@@ -1,0 +1,5 @@
+error: the argument '--profile <NAME>' cannot be used with '--base-data-folder <PATH>'
+
+Usage: eh read --profile <NAME>
+
+For more information, try '--help'.

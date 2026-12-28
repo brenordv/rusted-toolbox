@@ -1,31 +1,71 @@
-use crate::home::{LoadedHome, Saving, load_home};
 use crate::interactive::{self, Start};
-use crate::models::{ConfigSource, DryRunJob, EhCommand, Environment, ExportJob, ReadJob};
-use crate::profile_app::{ProfileArgs, ProfileCommand, profile_header};
-use crate::progress::{
-    describe_auth, describe_text_filter, describe_time_filter, display, target_label,
-};
-use crate::send_cli::{
-    SendArgs, compile_template, dry_run_header, load_body, send_header, template_help,
-};
-use crate::settings::{export_job, parse_regex, read_job, send_job};
+use crate::models::{EhCommand, Environment, ReadJob};
+use crate::progress::{describe_auth, target_label};
+use crate::send_cli::{EH_BODY_FLAGS, MAX_BODY_BYTES, SendArgs, dry_run_header, send_header};
+use crate::settings::{read_job, send_job};
 use anyhow::Result;
-use chrono::{DateTime, Utc};
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use common_capture::filters::{
-    TextFilter, TimeWindow, parse_time, parse_time_with_granularity, parse_window,
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use common_capture_cli::args::{
+    BaseDataFolderArg, DiskArgs, ExportFlags, ProfileFlag, TextFilterArgs, TimeFilterArgs, worded,
 };
-use common_capture_store::export::{DiskWriteMode, ExportFormat};
+use common_capture_cli::body::{compile_template, load_body, template_help};
+use common_capture_cli::dry_run::DryRunJob;
+use common_capture_cli::export::ExportJob;
+use common_capture_cli::home::{LoadedHome, Saving, load_home};
+use common_capture_cli::outcome::ConfigSource;
+use common_capture_cli::profiles::{ProfileArgs, ProfileCommand, profile_header};
+use common_capture_cli::render::{
+    command_lines, config_source_name, describe_text_filter, describe_time_filter, disk_mode_name,
+    display, item,
+};
+use common_capture_cli::settings::export_job;
+use common_capture_cli::tool::ToolWords;
 use common_capture_store::workspace::{ConfigHome, ProfilesAdoption, Workspace};
 use common_cli::common_tool_args::CommonToolArgs;
 use common_cli::header_format::format_config_item;
 use common_utils::file_system::get_current_dir;
-use common_utils::string_utils::{SecretString, escape_for_terminal_display};
+use common_utils::string_utils::SecretString;
 use eh_persistence::EH_WORKSPACE;
-use eh_persistence::config::ToolConfig;
-use std::fmt::Display;
+use eh_persistence::config::{ToolConfig, load_config};
 use std::sync::Arc;
 use tracing::info;
+
+/// The words eh's shared flags and messages use.
+pub(crate) const EH_WORDS: ToolWords = ToolWords {
+    name: "eh",
+    read_command: "eh read",
+    save_flags: "<target flags>",
+    unit: "event",
+    time_verb: "enqueued",
+    units: "events",
+    data_folder: ".eh-data",
+    profile_help: "Use the saved profile NAME (its config.json and data folder) instead of this \
+                   folder's config.json; with --save-config, save to it, creating it if needed",
+};
+
+/// eh's command line, with the shared flags worded for eh.
+pub(crate) fn command() -> clap::Command {
+    worded(CliArgs::command(), &EH_WORDS)
+}
+
+/// Parses the process's command line. On a usage error, `--help`, or
+/// `--version`, prints what clap prints and exits as clap does.
+pub(crate) fn parse_process_args() -> CliArgs {
+    try_parse_from(std::env::args_os()).unwrap_or_else(|error| error.exit())
+}
+
+/// Parses `tokens` (the program name first) as eh's command line.
+///
+/// # Errors
+/// Fails with clap's error for a usage error, `--help`, or `--version`.
+pub(crate) fn try_parse_from<I, T>(tokens: I) -> Result<CliArgs, clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let mut matches = command().try_get_matches_from(tokens)?;
+    CliArgs::from_arg_matches_mut(&mut matches).map_err(|error| error.format(&mut command()))
+}
 
 /// Azure Event Hubs CLI: captures events into a local archive, exports them,
 /// and sends test events.
@@ -173,76 +213,15 @@ impl AuthArg {
 /// The data folder and which `config.json` to read.
 #[derive(Args, Debug, Default)]
 pub(crate) struct DataArgs {
-    /// Data folder holding the archive and the secrets file [default: .eh-data]
-    #[arg(short = 'b', long = "base-data-folder", value_name = "PATH")]
-    pub base_data_folder: Option<String>,
+    #[command(flatten)]
+    pub base: BaseDataFolderArg,
 
     /// Ignore config.json in the current folder
-    #[arg(long = "no-config")]
+    #[arg(long = "no-config", conflicts_with = "profile")]
     pub no_config: bool,
 
-    /// Use the saved profile NAME (its config.json and data folder) instead
-    /// of this folder's config.json; with --save-config, save to it,
-    /// creating it if needed
-    // A plain String: the name rules are checked after clap, because a clap
-    // value-parser error prints the raw value unescaped.
-    #[arg(
-        long = "profile",
-        value_name = "NAME",
-        conflicts_with_all = ["base_data_folder", "no_config"]
-    )]
-    pub profile: Option<String>,
-}
-
-/// Body text conditions.
-#[derive(Args, Debug, Default)]
-pub(crate) struct TextFilterArgs {
-    /// Comma-separated keywords; a message matches when its body contains any
-    /// of them, ignoring case. Spaces around a keyword and empty items are
-    /// ignored
-    #[arg(long = "dump-filter", value_name = "KEYWORDS", value_delimiter = ',')]
-    pub dump_filter: Option<Vec<String>>,
-
-    /// Regular expression matched against the body, ignoring case unless the
-    /// pattern starts with (?-i)
-    #[arg(
-        long = "filter-regex",
-        value_name = "PATTERN",
-        value_parser = parse_regex,
-        conflicts_with = "dump_filter"
-    )]
-    pub filter_regex: Option<TextFilter>,
-}
-
-/// Enqueue-time conditions; at most one per run.
-#[derive(Args, Debug, Default)]
-#[group(id = "time_filter", multiple = false)]
-pub(crate) struct TimeFilterArgs {
-    /// Only events enqueued before TIME
-    #[arg(long = "older-than", value_name = "TIME", value_parser = parse_time)]
-    pub older_than: Option<DateTime<Utc>>,
-
-    /// Only events enqueued at or before TIME
-    #[arg(long = "older-or-equal", value_name = "TIME", value_parser = parse_time)]
-    pub older_or_equal: Option<DateTime<Utc>>,
-
-    /// Only events enqueued after TIME
-    #[arg(long = "newer-than", value_name = "TIME", value_parser = parse_time)]
-    pub newer_than: Option<DateTime<Utc>>,
-
-    /// Only events enqueued at or after TIME
-    #[arg(long = "newer-or-equal", value_name = "TIME", value_parser = parse_time)]
-    pub newer_or_equal: Option<DateTime<Utc>>,
-
-    /// Only events enqueued during the hour, minute, or second TIME names
-    /// (12:00:00 is the hour, 12:34:00 the minute, 12:34:56 the second); a
-    /// full timestamp is required
-    #[arg(long = "during", value_name = "TIME", value_parser = parse_time_with_granularity)]
-    pub during: Option<DateTime<Utc>>,
-
-    /// Only events enqueued from START to END, both included
-    #[arg(long = "between", value_name = "START..END", value_parser = parse_window)]
-    pub between: Option<TimeWindow>,
+    #[command(flatten)]
+    pub profile: ProfileFlag,
 }
 
 /// `eh read` arguments.
@@ -281,19 +260,8 @@ pub(crate) struct ReadArgs {
     #[command(flatten)]
     pub time: TimeFilterArgs,
 
-    /// Also write matching messages to files: as they arrive, or when the run
-    /// ends [default: off]
-    #[arg(long = "disk-mode", value_enum, value_name = "MODE")]
-    pub disk_mode: Option<DiskModeArg>,
-
-    /// Folder for message files, relative to the data folder unless absolute
-    /// [default: inbound]
-    #[arg(short = 'r', long = "received-msg-path", value_name = "PATH")]
-    pub received_msg_path: Option<String>,
-
-    /// Write only the message body to message files
-    #[arg(long = "dump-content-only")]
-    pub dump_content_only: bool,
+    #[command(flatten)]
+    pub disk: DiskArgs,
 }
 
 /// `eh export` arguments.
@@ -302,73 +270,14 @@ pub(crate) struct ExportArgs {
     #[command(flatten)]
     pub data: DataArgs,
 
-    /// File format [default: txt]
-    #[arg(short = 'f', long = "export-format", value_enum, value_name = "FORMAT")]
-    pub format: Option<FormatArg>,
-
-    /// Folder for exported files, relative to the data folder unless absolute
-    /// [default: exports]
-    #[arg(long = "export-folder", value_name = "PATH")]
-    pub export_folder: Option<String>,
-
-    /// One file per month instead of one file per message
-    #[arg(long = "condense-output")]
-    pub condense_output: bool,
-
-    /// Write the details (txt) or metadata columns (csv, json) with the body
-    /// [default: true]
-    #[arg(long = "include-metadata", value_name = "BOOL")]
-    pub include_metadata: Option<bool>,
-
-    /// Date folders and file names in local time instead of UTC
-    #[arg(long = "use-local-time")]
-    pub use_local_time: bool,
-
-    /// Export messages again even when the export log says they were exported
-    #[arg(short = 'i', long = "ignore-export-log")]
-    pub ignore_export_log: bool,
+    #[command(flatten)]
+    pub flags: ExportFlags,
 
     #[command(flatten)]
     pub text: TextFilterArgs,
 
     #[command(flatten)]
     pub time: TimeFilterArgs,
-}
-
-/// `--disk-mode` values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub(crate) enum DiskModeArg {
-    Off,
-    Immediate,
-    AtEnd,
-}
-
-impl From<DiskModeArg> for DiskWriteMode {
-    fn from(mode: DiskModeArg) -> Self {
-        match mode {
-            DiskModeArg::Off => Self::Off,
-            DiskModeArg::Immediate => Self::Immediate,
-            DiskModeArg::AtEnd => Self::AtEnd,
-        }
-    }
-}
-
-/// `--export-format` values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub(crate) enum FormatArg {
-    Txt,
-    Csv,
-    Json,
-}
-
-impl From<FormatArg> for ExportFormat {
-    fn from(format: FormatArg) -> Self {
-        match format {
-            FormatArg::Txt => Self::Txt,
-            FormatArg::Csv => Self::Csv,
-            FormatArg::Json => Self::Json,
-        }
-    }
 }
 
 /// Parses the command line (for a bare `eh` in a terminal, the one the menu
@@ -481,8 +390,17 @@ async fn resolve(
             )
             .await;
             with_home(loaded, |home, recalled, source| {
-                export_job(*args, recalled, home, source)
-                    .map(|job| EhCommand::Export(Box::new(job)))
+                let args = *args;
+                export_job(
+                    args.data.base.base_data_folder,
+                    args.flags,
+                    &args.text,
+                    &args.time,
+                    recalled.map(|config| &config.storage),
+                    home,
+                    source,
+                )
+                .map(|job| EhCommand::Export(Box::new(job)))
             })
         }
         Commands::Send(args) => {
@@ -520,20 +438,22 @@ async fn home_for(
     saving: Saving,
     read_config: bool,
     adoption: &mut Option<ProfilesAdoption>,
-) -> Result<LoadedHome> {
+) -> Result<LoadedHome<ToolConfig>> {
     load_home(
-        data,
+        data.profile.profile.as_deref(),
         saving,
         read_config,
         get_current_dir(),
         keeping_adoption(|| Workspace::locate(&EH_WORKSPACE), adoption),
+        async |home: &ConfigHome| load_config(home.dir()).await,
+        &EH_WORDS,
     )
     .await
 }
 
 /// The config notice and the command `build` makes from a loaded home.
 fn with_home(
-    loaded: Result<LoadedHome>,
+    loaded: Result<LoadedHome<ToolConfig>>,
     build: impl FnOnce(ConfigHome, Option<&ToolConfig>, ConfigSource) -> Result<EhCommand>,
 ) -> (Option<String>, Result<EhCommand>) {
     match loaded {
@@ -555,7 +475,12 @@ fn send_command(
     home: ConfigHome,
     source: ConfigSource,
 ) -> Result<EhCommand> {
-    let body = load_body(&args)?;
+    let body = load_body(
+        args.body.as_ref(),
+        args.body_file.as_deref(),
+        MAX_BODY_BYTES,
+        &EH_BODY_FLAGS,
+    )?;
     let template = if args.template {
         Some(Arc::new(compile_template(&body.0)?))
     } else {
@@ -589,45 +514,21 @@ pub(crate) fn config_notice(
     recalled: Option<&ToolConfig>,
     home: &ConfigHome,
 ) -> Option<String> {
-    let config = match (source, recalled) {
-        (ConfigSource::Foreign, _) => {
-            return Some("config.json here is not an eh config; ignored".to_owned());
-        }
-        (ConfigSource::Loaded, Some(config)) => config,
-        (ConfigSource::Loaded, None) | (ConfigSource::Disabled | ConfigSource::Missing, _) => {
-            return None;
-        }
-    };
-    let storage = &config.storage;
-    let settings = format!(
-        "{}, auth {}, consumer group {}",
-        target_label(&config.target),
-        describe_auth(&config.target.auth),
-        display(&config.target.consumer_group),
-    );
-    Some(match home.profile_name() {
-        None => format!(
-            "Using config.json: {settings}, data folder {}, dump folder {} (flags override \
-             these)",
-            display(&storage.base_data_folder),
-            display(&storage.disk_write.received_msg_path),
-        ),
-        Some(name) => {
-            let paths = home.data_paths(&storage.base_data_folder);
-            format!(
-                "Using profile {}: {settings}, data folder '{}', dump folder '{}' (flags \
-                 override these)",
-                display(name),
-                display(paths.base().display().to_string()),
-                display(
-                    paths
-                        .inbound_dir(&storage.disk_write.received_msg_path)
-                        .display()
-                        .to_string()
-                ),
-            )
-        }
-    })
+    let settings = recalled.map(|config| {
+        format!(
+            "{}, auth {}, consumer group {}",
+            target_label(&config.target),
+            describe_auth(&config.target.auth),
+            display(&config.target.consumer_group),
+        )
+    });
+    common_capture_cli::render::config_notice(
+        source,
+        settings.as_deref(),
+        recalled.map(|config| &config.storage),
+        home,
+        &EH_WORDS,
+    )
 }
 
 /// Prints the tool's runtime configuration under `--app-header`. Secrets
@@ -643,18 +544,6 @@ fn print_header(command: &EhCommand) {
     for line in lines {
         println!("{line}");
     }
-}
-
-pub(crate) fn item(label: &str, value: impl Display) -> String {
-    format_config_item(label, escape_for_terminal_display(&value.to_string()))
-}
-
-/// The header's "Command" line, followed by a "Profile" line when the run
-/// uses one.
-pub(crate) fn command_lines(command: &str, home: &ConfigHome) -> Vec<String> {
-    let mut lines = vec![item("Command", command)];
-    lines.extend(home.profile_name().map(|name| item("Profile", name)));
-    lines
 }
 
 pub(crate) fn read_header(job: &ReadJob) -> Vec<String> {
@@ -694,61 +583,23 @@ pub(crate) fn read_header(job: &ReadJob) -> Vec<String> {
         ),
         item("Dump content only", disk_write.content_only),
         item("Save config", job.save_config),
-        item("config.json", config_source_name(job.config_source)),
-    ]);
-    lines
-}
-
-pub(crate) fn export_header(job: &ExportJob) -> Vec<String> {
-    let export = &job.export;
-    let mut lines = command_lines("export", &job.home);
-    lines.extend([
-        item("Data folder", job.paths.base().display()),
         item(
-            "Export folder",
-            job.paths.export_dir(&export.export_folder).display(),
+            "config.json",
+            config_source_name(job.config_source, &EH_WORDS),
         ),
-        item("Format", format_name(export.format)),
-        item("Include metadata", export.include_metadata),
-        item("Condense output", export.condense_output),
-        item("Use local time", export.use_local_time),
-        item("Skip already exported", export.skip_already_exported),
-        format_config_item(
-            "Time filter",
-            describe_time_filter(job.filters.time.as_ref()),
-        ),
-        format_config_item(
-            "Text filter",
-            describe_text_filter(job.filters.text.as_ref()),
-        ),
-        item("config.json", config_source_name(job.config_source)),
     ]);
     lines
 }
 
-fn disk_mode_name(mode: DiskWriteMode) -> &'static str {
-    match mode {
-        DiskWriteMode::Off => "off",
-        DiskWriteMode::Immediate => "immediate",
-        DiskWriteMode::AtEnd => "at-end",
-    }
-}
-
-pub(crate) fn format_name(format: ExportFormat) -> &'static str {
-    match format {
-        ExportFormat::Txt => "txt",
-        ExportFormat::Csv => "csv",
-        ExportFormat::Json => "json",
-    }
-}
-
-pub(crate) fn config_source_name(source: ConfigSource) -> &'static str {
-    match source {
-        ConfigSource::Disabled => "not read (--no-config)",
-        ConfigSource::Missing => "none",
-        ConfigSource::Foreign => "ignored (not an eh config)",
-        ConfigSource::Loaded => "used",
-    }
+/// The `--app-header` lines for `export`: the shared lines, then what
+/// happened to `config.json`.
+pub(crate) fn export_header(job: &ExportJob) -> Vec<String> {
+    let mut lines = common_capture_cli::render::export_header(job);
+    lines.push(item(
+        "config.json",
+        config_source_name(job.config_source, &EH_WORDS),
+    ));
+    lines
 }
 
 #[cfg(test)]
