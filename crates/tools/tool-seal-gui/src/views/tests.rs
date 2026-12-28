@@ -6,10 +6,11 @@ use crate::test_support::{Recording, recording_state, state_with_book};
 use crate::worker::{JobEvent, JobOutcome, JobRequest};
 use common_gui_rune::test_harness::{
     self, a11y_node, a11y_nodes, answer_dialog, bottom, clipboard_text, command, command_mods,
-    focus_is_inside, has_key, has_text, is_disabled, press, press_key, rect, runtime_with_keys,
-    settle, type_into, use_memory_clipboard,
+    focus_is_inside, focused_key, has_key, has_text, is_disabled, press, press_key, rect,
+    runtime_with_keys, settle, type_into, use_memory_clipboard,
 };
 use common_gui_rune::tokens::TYPE_MONO;
+use rstest::rstest;
 use rune::{FileDialogKind, Key, KeyEvent, Runtime};
 use seal_crypto::Direction;
 use serde_json::Value;
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 const ARMOR: &str = "-----BEGIN AGE ENCRYPTED FILE-----\nYWdl\n-----END AGE ENCRYPTED FILE-----";
+const MAXIMIZED: (f32, f32) = (1920.0, 1080.0);
 
 fn window_at(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
     runtime_with_keys(state, view, window_key, size)
@@ -36,7 +38,7 @@ fn first_id(rt: &Runtime<AppState>) -> EntryId {
 }
 
 fn node(rt: &Runtime<AppState>, key: &str) -> Value {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_node(&tree, key)
         .cloned()
         .unwrap_or_else(|| panic!("no accessibility node keyed {key}"))
@@ -61,6 +63,12 @@ fn body_scrolls(rt: &mut Runtime<AppState>) -> bool {
     rt.wheel(x + width / 2.0, y + 4.0, -240.0);
     settle(rt);
     rect(rt, INPUT_KEY)[1] < before
+}
+
+/// The left and the right edge of the element keyed `key`.
+fn edges(rt: &Runtime<AppState>, key: &str) -> [f32; 2] {
+    let [x, _, width, _] = rect(rt, key);
+    [x, x + width]
 }
 
 fn mono_lines(lines: f32) -> f32 {
@@ -140,7 +148,7 @@ fn v4_while_a_job_runs_the_seal_button_is_busy_and_a_second_start_asks_nothing()
         Work::Running(RunningJob::Text(Direction::Encrypt))
     );
     assert!(is_disabled(&rt, TEXT_SUBMIT_KEY));
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let segments: Vec<&Value> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| node["name"] == "Seal" || node["name"] == "Unseal")
@@ -163,7 +171,7 @@ fn v5_a_press_with_a_blank_input_marks_it_and_moves_focus_to_it() {
     assert!(!is_disabled(&rt, TEXT_SUBMIT_KEY));
     assert!(focus_is_inside(&rt, INPUT_KEY));
     assert!(has_text(&rt, "Enter some text first."));
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let input = a11y_nodes(&tree)
         .into_iter()
         .find(|node| node["name"] == "Input")
@@ -204,12 +212,69 @@ fn v6_choose_identity_file_opens_one_dialog_and_its_answer_sets_the_row() {
 }
 
 #[test]
+fn choose_identity_file_keeps_the_focus_while_its_dialog_is_open_and_after_it() {
+    let (mut rt, _) = window(&["Alice"], WINDOW_SIZE);
+    deliver(
+        &mut rt,
+        Input::Text(crate::state::text::TextInput::DirectionPicked(
+            Direction::Decrypt,
+        )),
+    );
+
+    press(&mut rt, CHOOSE_IDENTITY_KEY);
+    let open = (is_disabled(&rt, CHOOSE_IDENTITY_KEY), focused_key(&rt));
+    answer_dialog(&mut rt, FileDialogKind::Open, None);
+    let answered = (is_disabled(&rt, CHOOSE_IDENTITY_KEY), focused_key(&rt));
+
+    let choose = Some(CHOOSE_IDENTITY_KEY.to_owned());
+    assert_eq!((open, answered), ((true, choose.clone()), (false, choose)));
+}
+
+#[test]
+fn the_text_job_button_keeps_the_focus_while_its_job_runs_and_after_it() {
+    let (mut rt, services) = window(&["Alice"], WINDOW_SIZE);
+    type_into(&mut rt, INPUT_KEY, "hello");
+    let alice = first_id(&rt);
+    press(&mut rt, &recipient_key(Picker::Text, alice));
+
+    press(&mut rt, TEXT_SUBMIT_KEY);
+    press_key(&mut rt, Key::Text(" ".to_owned()));
+    let running = (is_disabled(&rt, TEXT_SUBMIT_KEY), focused_key(&rt));
+    deliver(
+        &mut rt,
+        Input::Job(JobEvent::Finished(JobOutcome::Text(ARMOR.to_owned()))),
+    );
+    let ended = (is_disabled(&rt, TEXT_SUBMIT_KEY), focused_key(&rt));
+
+    let submit = Some(TEXT_SUBMIT_KEY.to_owned());
+    assert_eq!(services.run_count(), 1);
+    assert_eq!((running, ended), ((true, submit.clone()), (false, submit)));
+}
+
+#[test]
+fn a_running_text_job_leaves_the_focus_where_the_user_moves_it() {
+    let (mut rt, _) = window(&["Alice"], WINDOW_SIZE);
+    type_into(&mut rt, INPUT_KEY, "hello");
+    let alice = first_id(&rt);
+    press(&mut rt, &recipient_key(Picker::Text, alice));
+    press(&mut rt, TEXT_SUBMIT_KEY);
+
+    press(&mut rt, INPUT_KEY);
+    deliver(
+        &mut rt,
+        Input::Job(JobEvent::Finished(JobOutcome::Text(ARMOR.to_owned()))),
+    );
+
+    assert!(focus_is_inside(&rt, INPUT_KEY));
+}
+
+#[test]
 fn v7_every_focusable_node_has_a_name() {
     let (mut rt, _) = window(&["Alice", "Bea"], WINDOW_SIZE);
     rt.state.text.output = ARMOR.to_owned();
     settle(&mut rt);
 
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(&rt);
     let unnamed: Vec<&Value> = a11y_nodes(&tree)
         .into_iter()
         .filter(|node| {
@@ -393,6 +458,40 @@ fn a_held_tab_chord_switches_nothing() {
     assert!(has_key(&rt, TEXT_TAB_KEY));
 }
 
+#[rstest]
+#[case::at_the_smallest_window(WINDOW_MIN, SPACE_LG)]
+#[case::at_the_opening_window(WINDOW_SIZE, SPACE_LG)]
+#[case::in_a_maximized_window(MAXIMIZED, (MAXIMIZED.0 - FORM_MAX_WIDTH) / 2.0)]
+fn the_form_of_every_tab_and_its_action_row_share_their_edges(
+    #[case] size: (f32, f32),
+    #[case] margin: f32,
+) {
+    let (mut rt, _) = window(&["Alice"], size);
+    let form = [margin, size.0 - margin];
+
+    let text = (edges(&rt, OUTPUT_KEY), edges(&rt, TEXT_SUBMIT_KEY)[1]);
+    command(&mut rt, Key::Command('2'));
+    let files = (edges(&rt, FILE_LIST_KEY), edges(&rt, FILES_SUBMIT_KEY)[1]);
+    command(&mut rt, Key::Command('3'));
+    let keys = (edges(&rt, BOOK_KEY), edges(&rt, KEYS_ACTIONS_KEY));
+
+    assert_eq!(text, (form, form[1]));
+    assert_eq!(files, (form, form[1]));
+    assert_eq!(keys, (form, [form[0] - SPACE_LG, form[1] + SPACE_LG]));
+}
+
+#[test]
+fn a_status_line_starts_at_the_edge_of_the_form() {
+    let (mut rt, _) = window(&["Alice"], MAXIMIZED);
+
+    press(&mut rt, TEXT_SUBMIT_KEY);
+
+    assert_eq!(
+        edges(&rt, TEXT_STATUS_KEY)[0],
+        (MAXIMIZED.0 - FORM_MAX_WIDTH) / 2.0
+    );
+}
+
 #[test]
 fn an_empty_book_says_where_recipients_come_from() {
     let (rt, _) = window(&[], WINDOW_SIZE);
@@ -410,6 +509,41 @@ fn a_bad_other_key_shows_its_issue_under_the_field() {
     type_into(&mut rt, OTHER_KEY_KEY, "not-a-key");
 
     assert!(has_key(&rt, &format!("{OTHER_KEY_KEY}-issue")));
+}
+
+#[test]
+fn an_x25519_other_key_is_refused_with_the_kind_of_key_to_use_instead() {
+    let (mut rt, _) = window(&[], WINDOW_MIN);
+
+    // The public key of age's own X25519 tests.
+    type_into(
+        &mut rt,
+        OTHER_KEY_KEY,
+        "age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa",
+    );
+
+    let issue = node(&rt, &format!("{OTHER_KEY_KEY}-issue"));
+    assert_eq!(
+        issue["name"],
+        "Not a post-quantum age public key (expected age1pq1...; older age1... keys are refused)."
+    );
+}
+
+#[rstest]
+#[case::text_tab('1', "Other key")]
+#[case::files_tab('2', "Other key")]
+#[case::keys_tab('3', "Public key")]
+fn an_empty_key_field_hints_at_a_post_quantum_key(#[case] tab: char, #[case] field: &str) {
+    let (mut rt, _) = window(&[], WINDOW_SIZE);
+
+    command(&mut rt, Key::Command(tab));
+
+    let tree = test_harness::a11y_json(&rt);
+    let input = a11y_nodes(&tree)
+        .into_iter()
+        .find(|node| node["name"] == field)
+        .unwrap();
+    assert_eq!(input["placeholder"], "age1pq1…", "{input}");
 }
 
 #[test]

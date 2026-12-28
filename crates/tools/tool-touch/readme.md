@@ -46,7 +46,7 @@ Shared flags (available in every tool of the toolbox):
 - `--log-level <LEVEL>`: Set the log level (long-only flag, case insensitive; defaults to `warn`)
 - `--log-to-console`: Log to stdout instead of the default stderr
 - `--log-to-file`: Also write logs to a file
-- `--rotate-log-file-by-day`: Rotate the log file daily
+- `--rotate-log-file-by-day`: Add the start date to the log file name, for one file per day
 
 ## Examples
 ### Basic Usage - Update to Current Time

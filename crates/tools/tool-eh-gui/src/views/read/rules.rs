@@ -2,16 +2,37 @@
 //! message files hold.
 
 use crate::app::dispatch;
-use crate::design::parts;
-use crate::design::tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
-use crate::read::rules::rule_count;
 use crate::read::{ReadInput, rules_editable};
-use crate::state::{AppState, ConnectionState, Input, ListSection};
-use crate::views::rules_form;
-use rune::{El, col, row};
+use crate::state::{AppState, ConnectionState, Input};
+use common_gui_capture::rules::{RulesForm, rule_count};
+use common_gui_capture::views::rules::{RulesSlot, rules_fields};
+use common_gui_rune::parts::{self, FormPaneKeys, KeepsFocus, form_pane};
+use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
+use rune::{Cx, El, col, row};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Kit};
 
-pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
+/// The capture rules' draft.
+struct ReadRules;
+
+impl RulesSlot<AppState> for ReadRules {
+    fn form(s: &AppState) -> &RulesForm {
+        &s.read.rules
+    }
+
+    fn form_mut(s: &mut AppState) -> &mut RulesForm {
+        &mut s.read.rules
+    }
+}
+
+/// The viewport the capture rules scroll in.
+pub const SCROLL_KEY: &str = "capture-rules-scroll";
+
+const FORM_KEYS: FormPaneKeys = FormPaneKeys {
+    form: "capture-rules",
+    scroll: SCROLL_KEY,
+};
+
+pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
     let parsed = s.read.rules.parsed();
     let issues = parsed.as_ref().err().cloned().unwrap_or_default();
     let editable = rules_editable(&s.connection);
@@ -31,39 +52,36 @@ pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .mt(SPACE_LG),
         );
-    let form = col()
-        .key("capture-rules")
-        .gap(SPACE_MD)
-        .px(SPACE_LG)
-        .child(header)
-        .child(parts::caption(
-            k,
-            "Rules apply to messages captured from now on. Rows already in the list stay.",
-        ));
-    let mut form = rules_form::fields(s, k, layer, ListSection::Read, &issues, form).child(
-        row()
-            .gap(SPACE_SM)
-            .child(
-                Button::new("Apply rules")
-                    .variant(ButtonVariant::Submit)
-                    .disabled(!applicable)
-                    .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ApplyRules)))
-                    .build(k)
-                    .key("apply-rules"),
-            )
-            .child(
-                Button::new("Clear")
-                    .variant(ButtonVariant::Ghost)
-                    .disabled(!clearable)
-                    .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ClearRules)))
-                    .build(k)
-                    .key("clear-rules"),
-            ),
-    );
+    let form = col().child(header).child(parts::caption(
+        k,
+        "Rules apply to messages captured from now on. Rows already in the list stay.",
+    ));
+    let form = rules_fields::<_, ReadRules>(s, k, layer, &issues, form);
+    let buttons = row()
+        .gap(SPACE_SM)
+        .child(
+            Button::new("Apply rules")
+                .variant(ButtonVariant::Submit)
+                .disabled(!applicable)
+                .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ApplyRules)))
+                .build(k)
+                .key("apply-rules")
+                .keep_focus_while(clearable && !applicable),
+        )
+        .child(
+            Button::new("Clear")
+                .variant(ButtonVariant::Ghost)
+                .disabled(!clearable)
+                .on_press(|s: &mut AppState| dispatch(s, Input::Read(ReadInput::ClearRules)))
+                .build(k)
+                .key("clear-rules"),
+        );
+    let mut actions = vec![buttons];
     if let Some(note) = connection_note(&s.connection) {
-        form = form.child(parts::caption(k, note));
+        actions.push(parts::caption(k, note));
     }
-    form
+    let scroll = &s.scroll.rules_form;
+    form_pane(cx, k, FORM_KEYS, form, actions, Some(scroll))
 }
 
 /// Where applied rules go, when that is not the running session.

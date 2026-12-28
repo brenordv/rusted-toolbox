@@ -1,14 +1,15 @@
 //! `eh read`: captures events into the data folder's archive.
 
 use crate::event_loop::{self, LoopEnd};
-use crate::models::{ReadJob, RunOutcome};
-use crate::progress::{
-    ExportProgressLine, Renderer, connecting_notice, display, read_summary_block,
-};
+use crate::models::ReadJob;
+use crate::progress::{connecting_notice, read_summary_block};
 use crate::target_setup::{TargetSetup, prepare_target};
 use anyhow::anyhow;
+use common_capture_cli::outcome::RunOutcome;
+use common_capture_cli::render::{ExportProgressLine, Renderer, display};
+use common_capture_store::export::{DiskWriteMode, ExportOutcome};
 use eh_core::engine::{CaptureEngine, RunEnd};
-use eh_persistence::export::{DiskWriteMode, ExportOutcome, WritingSink};
+use eh_persistence::export::WritingSink;
 use eh_persistence::store::MessageStore;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -118,8 +119,13 @@ pub(crate) fn run_outcome(
                 RunEnd::Stopped => {
                     interrupted = true;
                     if !failed.is_empty() {
+                        let noun = if failed.len() == 1 {
+                            "Partition"
+                        } else {
+                            "Partitions"
+                        };
                         errors.push(anyhow!(
-                            "Partitions {} failed before the stop",
+                            "{noun} {} failed before the stop",
                             display(failed.join(", "))
                         ));
                     }

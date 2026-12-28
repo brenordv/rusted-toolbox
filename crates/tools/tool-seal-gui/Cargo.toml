@@ -18,6 +18,11 @@ name = "seal-gui-demo"
 path = "src/bin/seal_gui_demo.rs"
 required-features = ["demo"]
 
+[[test]]
+name = "close_during_job"
+path = "tests/close_during_job.rs"
+harness = false
+
 [dependencies]
 # Internal
 common-cli = { workspace = true }
@@ -35,7 +40,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true, optional = true }
 tracing = { workspace = true }
-unicode-segmentation = { workspace = true }
 
 [dev-dependencies]
 common-gui-rune = { workspace = true, features = ["test-harness"] }

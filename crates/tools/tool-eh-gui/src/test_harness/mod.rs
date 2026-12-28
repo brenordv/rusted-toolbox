@@ -12,11 +12,15 @@ pub mod services;
 #[cfg(test)]
 mod a11y_tests;
 #[cfg(test)]
+mod area_tests;
+#[cfg(test)]
 mod details_tests;
 #[cfg(test)]
 mod hint_tests;
 #[cfg(test)]
 mod journey_tests;
+#[cfg(test)]
+mod key_tests;
 #[cfg(test)]
 mod metadata_tests;
 #[cfg(test)]
@@ -25,6 +29,8 @@ mod pane_tests;
 mod profile_tests;
 #[cfg(test)]
 mod sequence_tests;
+#[cfg(test)]
+mod small_window_tests;
 #[cfg(test)]
 mod sweep_tests;
 #[cfg(test)]
@@ -35,23 +41,24 @@ mod toast_tests;
 mod worst_cases;
 
 use crate::bridge::UiDelivery;
-use crate::bridge::test_support::detached_session;
-use crate::read::ReadInput;
-use crate::read::search::{RebuildRequest, Rebuilt};
-use crate::services::apply_input;
+use crate::read::{ReadInput, RebuildRequest};
 use crate::state::{AppState, Input};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture::stats::StatsSnapshot;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::runtime::ShellApp;
+use common_gui_capture::search::Rebuilt;
 pub use common_gui_rune::test_harness::{
     FRAME, SETTLE_FRAMES, a11y_node, a11y_nodes, command, command_mods, element, focus_is_inside,
-    focused_key, has_key, has_text, label_of, press, press_key, rect, settle, text_visible,
+    focused_key, has_key, has_text, inside_window, label_of, press, press_key, rect, settle,
+    text_visible,
 };
 use common_gui_rune::test_harness::{clipboard_text, type_into, use_memory_clipboard};
 use eh_core::engine::{EngineCommand, EngineEvent};
 use eh_core::models::CapturedMessage;
-use eh_core::stats::StatsSnapshot;
-use rune::accesskit::{Action, Role};
 use rune::clipboard::MemoryClipboard;
+use rune::rune_a11y::{Action, Role};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 use services::{CallLog, ServiceCall};
@@ -60,7 +67,7 @@ use tokio::sync::mpsc;
 
 /// A runtime over `state` at the default window size, settled.
 pub fn runtime(state: AppState) -> Runtime<AppState> {
-    runtime_at(state, crate::design::tokens::WINDOW_SIZE)
+    runtime_at(state, common_gui_rune::tokens::WORKSPACE_SIZE)
 }
 
 /// A runtime over `state` at `size`, settled.
@@ -112,7 +119,7 @@ pub fn lists(node: &Value, field: &str, word: &str) -> bool {
 /// The app's view in a headless runtime with recording services and a virtual clock. Inputs a
 /// background task would post go through [`Harness::deliver`]; nothing waits on the wall clock.
 pub struct Harness {
-    pub rt: Runtime<AppState>,
+    pub rt: Box<Runtime<AppState>>,
     pub calls: CallLog,
     /// Frames each action runs after it; [`SETTLE_FRAMES`] unless a test needs fewer.
     pub settle_frames: usize,
@@ -126,7 +133,7 @@ impl Harness {
     /// in-memory clipboard.
     pub fn new(mut state: AppState, size: (f32, f32)) -> Self {
         let calls = builders::record(&mut state);
-        let mut rt = runtime_at(state, size);
+        let mut rt = Box::new(runtime_at(state, size));
         rt.on_key = Some(window_key);
         let clipboard = use_memory_clipboard(&mut rt);
         Self {
@@ -328,7 +335,7 @@ impl Harness {
     /// What a background task posts: applied, its motion and effects run, then a settle.
     pub fn deliver(&mut self, input: Input) {
         self.rt
-            .update_if(move |state, tx| apply_input(state, tx, input));
+            .update_if(move |state, tx| state.apply_input(tx, input));
         self.settle();
     }
 
@@ -413,7 +420,7 @@ impl Harness {
 
     /// The accessibility tree as JSON (see [`a11y_nodes`]).
     pub fn a11y(&self) -> Value {
-        self.rt.accessibility_json()
+        common_gui_rune::test_harness::a11y_json(&self.rt)
     }
 
     /// Whether an element keyed `key` is mounted.

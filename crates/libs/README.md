@@ -45,9 +45,10 @@ lib belongs to that tool.
 
 ## The libs today
 
-General: `common-audio`, `common-azure`, `common-cli`, `common-file-utils`, `common-gui-rune`,
-`common-logging-otel`, `common-mock-data`, `common-serialization-utils`, `common-signal-monitor`,
-`common-utils`, `common-utils-ext`.
+General: `common-audio`, `common-azure`, `common-capture`, `common-capture-cli`,
+`common-capture-store`, `common-cli`, `common-file-utils`, `common-gui-capture`,
+`common-gui-rune`, `common-logging-otel`, `common-mock-data`, `common-serialization-utils`,
+`common-signal-monitor`, `common-utils`, `common-utils-ext`.
 
 Tool-owned:
 
@@ -57,6 +58,7 @@ Tool-owned:
 | `eh-core`        | eh, eh-gui               |
 | `eh-persistence` | eh, eh-gui               |
 | `head-tail-core` | head, tail               |
+| `mqtt-core`      | mqtt, mqtt-gui           |
 | `seal-crypto`    | seal, seal-gui           |
 
 What each lib holds is listed in `CONTRIBUTING.md` under "Project structure", and each crate's

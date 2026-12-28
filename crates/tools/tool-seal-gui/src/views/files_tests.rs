@@ -1,6 +1,6 @@
 use super::*;
 use crate::design::{FILES_MIN_ROWS, WINDOW_MIN, WINDOW_SIZE};
-use crate::state::files::{PathKind, RowStatus};
+use crate::state::files::{OutputChoice, PathKind, RowStatus};
 use crate::state::recipients::Picker;
 use crate::test_support::{Recording, recording_state, state_with_book};
 use crate::worker::{FileResult, JobEvent, JobOutcome, JobRequest};
@@ -41,7 +41,7 @@ fn centre(rt: &Runtime<AppState>, key: &str) -> (f32, f32) {
 }
 
 fn node(rt: &Runtime<AppState>, key: &str) -> Value {
-    let tree = rt.accessibility_json();
+    let tree = common_gui_rune::test_harness::a11y_json(rt);
     a11y_node(&tree, key)
         .cloned()
         .unwrap_or_else(|| panic!("no accessibility node keyed {key}"))
@@ -139,6 +139,60 @@ fn g2_add_files_opens_one_dialog_and_its_answer_is_inspected() {
     assert!(services.take_checks().is_empty());
     assert_eq!(row_paths(&rt), ["a.txt"]);
     assert!(!is_disabled(&rt, ADD_FILES_KEY));
+}
+
+#[rstest]
+#[case::picked(Some("a.txt"))]
+#[case::cancelled(None)]
+fn add_files_keeps_the_focus_while_its_dialog_is_open_and_after_it(#[case] answer: Option<&str>) {
+    let (mut rt, _) = files_window(&[], WINDOW_SIZE);
+    let picked = answer.map(PathBuf::from);
+
+    press(&mut rt, ADD_FILES_KEY);
+    let open = (is_disabled(&rt, ADD_FILES_KEY), focused_key(&rt));
+    answer_dialog(&mut rt, FileDialogKind::Open, picked.as_deref());
+    let answered = (is_disabled(&rt, ADD_FILES_KEY), focused_key(&rt));
+
+    let add = Some(ADD_FILES_KEY.to_owned());
+    assert_eq!((open, answered), ((true, add.clone()), (false, add)));
+}
+
+#[test]
+fn choose_folder_keeps_the_focus_while_its_dialog_is_open_and_after_it() {
+    let (mut rt, _) = files_window(&[], WINDOW_SIZE);
+    deliver(
+        &mut rt,
+        Input::Files(FilesInput::OutputPicked(OutputChoice::Folder)),
+    );
+
+    press(&mut rt, CHOOSE_FOLDER_KEY);
+    let open = (is_disabled(&rt, CHOOSE_FOLDER_KEY), focused_key(&rt));
+    answer_dialog(
+        &mut rt,
+        FileDialogKind::Folder,
+        Some(&PathBuf::from("safe")),
+    );
+    let answered = (is_disabled(&rt, CHOOSE_FOLDER_KEY), focused_key(&rt));
+
+    let choose = Some(CHOOSE_FOLDER_KEY.to_owned());
+    assert_eq!((open, answered), ((true, choose.clone()), (false, choose)));
+}
+
+#[test]
+fn the_files_job_button_keeps_the_focus_while_its_job_runs_and_after_it() {
+    let (mut rt, services) = files_window(&["Alice"], WINDOW_SIZE);
+    add_rows(&mut rt, &["a.txt"]);
+    let alice = rt.state.book.entries()[0].id;
+    press(&mut rt, &recipient_key(Picker::Files, alice));
+
+    press(&mut rt, FILES_SUBMIT_KEY);
+    let running = (is_disabled(&rt, FILES_SUBMIT_KEY), focused_key(&rt));
+    deliver(&mut rt, finished_files(1));
+    let ended = (is_disabled(&rt, FILES_SUBMIT_KEY), focused_key(&rt));
+
+    let submit = Some(FILES_SUBMIT_KEY.to_owned());
+    assert_eq!(services.run_count(), 1);
+    assert_eq!((running, ended), ((true, submit.clone()), (false, submit)));
 }
 
 #[test]
@@ -277,6 +331,21 @@ fn g6_rows_remove_buttons_the_list_and_the_summary_are_named_for_assistive_techn
             .as_array()
             .is_some_and(|states| states.iter().any(|state| state == "live-polite"))
     );
+}
+
+#[test]
+fn the_output_choice_shows_one_title_and_is_named_for_assistive_technology() {
+    let (rt, _) = files_window(&[], WINDOW_SIZE);
+
+    let titles = rt
+        .elements()
+        .iter()
+        .filter(|element| element.text.as_deref() == Some("Output"))
+        .count();
+    let choice = node(&rt, OUTPUT_CHOICE_KEY);
+
+    assert_eq!(choice["name"], "Output");
+    assert_eq!(titles, 1);
 }
 
 #[test]
@@ -425,16 +494,6 @@ fn the_tooltip_of_a_long_path_of_any_shape_stays_inside_the_window(#[case] name:
 
     assert!(x >= 0.0 && x + width <= WINDOW_MIN.0, "{x} + {width}");
     assert!(y >= 0.0 && y + height <= WINDOW_MIN.1, "{y} + {height}");
-}
-
-#[rstest]
-#[case::letters("abc", "a\u{200B}b\u{200B}c")]
-#[case::one_letter("a", "a")]
-#[case::empty("", "")]
-#[case::combining_mark("e\u{301}x", "e\u{301}\u{200B}x")]
-#[case::emoji_sequence("\u{1F468}\u{200D}\u{1F469}a", "\u{1F468}\u{200D}\u{1F469}\u{200B}a")]
-fn breakable_puts_a_zero_width_space_between_graphemes(#[case] text: &str, #[case] expected: &str) {
-    assert_eq!(files_tab::breakable(text), expected);
 }
 
 #[test]

@@ -7,23 +7,24 @@ use super::services::ServiceCall;
 use super::toast_tests::toasted;
 use super::worst_cases::{WORST, long_connect_failure, long_text};
 use super::{Harness, a11y_node, a11y_nodes, lists};
-use crate::archive::ArchiveInput;
-use crate::archive::results::Results;
 use crate::archive::test_support::{messages, page};
-use crate::design::tokens::{
-    CONTENT_MIN, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM, TOOLBAR_HEIGHT, WINDOW_MIN,
-    WINDOW_SIZE,
-};
+use crate::archive::{ArchiveInput, Results};
 use crate::form::{AuthChoice, CredentialChoice};
 use crate::read::test_support::captured;
 use crate::send::SendInput;
-use crate::state::{AppState, Input, SaveStatus, SheetPurpose, ToastInput, ToastKind};
-use crate::views::details::{COPY_KEY, DONE_KEY, FAILURE_KEY};
+use crate::state::{AppState, Input, SaveStatus, SheetPurpose};
+use crate::views::details::FAILURE_KEY;
 use crate::views::{READ_METADATA_KEY, SAVE_STATUS_KEY, SEND_BUTTON_KEY};
+use common_capture_store::export::ExportOutcome;
+use common_gui_rune::notices::{COPY_KEY, DONE_KEY};
+use common_gui_rune::notices::{ToastInput, ToastKind};
+use common_gui_rune::tokens::{
+    CONTENT_MIN, INSPECTOR_MIN, LIST_ROW_HEIGHT, SIDEBAR_MIN, SPACE_SM, TOOLBAR_HEIGHT,
+    WORKSPACE_MIN, WORKSPACE_SIZE,
+};
 use eh_core::producer::{SendEnd, SendSummary};
-use eh_persistence::export::ExportOutcome;
 use rune::Runtime;
-use rune::accesskit::Action;
+use rune::rune_a11y::Action;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -168,7 +169,7 @@ pub(super) fn send_idle(size: (f32, f32)) -> Harness {
 
 fn send_issues(size: (f32, f32)) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.count.replace_text("0");
+    s.send.composer.common.count.replace_text("0");
     let mut h = Harness::new(s, size);
     h.press(SEND_BUTTON_KEY);
     h
@@ -229,8 +230,8 @@ fn send_failed(size: (f32, f32)) -> Harness {
 
 fn template(size: (f32, f32), body: &str) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.body.replace_text(body);
-    s.send.composer.set_template(true);
+    s.send.composer.common.body.replace_text(body);
+    s.send.composer.common.set_template(true);
     Harness::new(s, size)
 }
 
@@ -463,7 +464,7 @@ const ROWS: &[Row] = &[
         build: profiles_sheet,
         reachable: &[
             "profile-picker-trigger",
-            crate::views::NEW_PROFILE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_KEY,
             "sheet-connect",
             "save-config",
             "cancel",
@@ -475,8 +476,8 @@ const ROWS: &[Row] = &[
         name: "the Save as profile row with a name issue and the confirm",
         build: new_profile_issues,
         reachable: &[
-            crate::views::NEW_PROFILE_CANCEL_KEY,
-            crate::views::NEW_PROFILE_SAVE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_CANCEL_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_SAVE_KEY,
             "sheet-connect",
             "save-config",
             "cancel",
@@ -501,7 +502,7 @@ const ROWS: &[Row] = &[
         reachable: &["sheet-connect", "save-config", "cancel"],
         disabled: &[
             "profile-picker-trigger",
-            crate::views::NEW_PROFILE_KEY,
+            common_gui_capture::views::profiles::NEW_PROFILE_KEY,
             "change-folder",
         ],
         covered: &["empty-connect", "connect"],
@@ -793,7 +794,7 @@ fn shard<'a>(rows: impl Iterator<Item = &'a Row>, shard: usize) -> impl Iterator
 fn every_state_names_its_controls_and_marks_what_it_disables(#[values(0, 1, 2, 3)] part: usize) {
     let mut problems = Vec::new();
     for row in shard(ROWS.iter(), part) {
-        let mut h = (row.build)(WINDOW_SIZE);
+        let mut h = (row.build)(WORKSPACE_SIZE);
         for problem in accessibility_problems(row, &mut h) {
             problems.push(format!("{}: {problem}", row.name));
         }
@@ -803,8 +804,8 @@ fn every_state_names_its_controls_and_marks_what_it_disables(#[values(0, 1, 2, 3
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn a_long_connect_failure_keeps_connect_reachable(#[case] size: (f32, f32)) {
     let row = Row {
         name: "a long connect failure",
@@ -821,8 +822,8 @@ fn a_long_connect_failure_keeps_connect_reachable(#[case] size: (f32, f32)) {
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn every_state_keeps_its_actions_on_screen_and_uncovered(
     #[case] size: (f32, f32),
     #[values(0, 1, 2, 3)] part: usize,

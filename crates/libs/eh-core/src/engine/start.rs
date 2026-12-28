@@ -2,9 +2,9 @@
 //! anything to read. Pure functions over the partition snapshot.
 
 use crate::engine::Checkpoint;
-use crate::filters::CaptureFilters;
 use azure_messaging_eventhubs::{StartLocation, StartPosition};
 use chrono::{DateTime, SubsecRound, Utc};
+use common_capture::filters::CaptureFilters;
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The source of a partition's start position.
@@ -27,6 +27,17 @@ pub(crate) struct PartitionSnapshot {
     pub(crate) taken_at: DateTime<Utc>,
 }
 
+impl PartitionSnapshot {
+    /// Whether a window that ends at `upper_bound` is closed: the bound lies
+    /// before the partition's last enqueue time (broker time proves it) or is
+    /// not after the snapshot's local time.
+    fn closes_window(&self, upper_bound: DateTime<Utc>) -> bool {
+        self.last_enqueued_time
+            .is_some_and(|last| upper_bound < last)
+            || upper_bound <= self.taken_at
+    }
+}
+
 /// What a partition task does after its snapshot.
 #[derive(Debug, PartialEq)]
 pub(crate) enum StartDecision {
@@ -36,6 +47,33 @@ pub(crate) enum StartDecision {
     /// Open the receiver. With `tail` set, the window is closed and the task
     /// ends once it has processed the event at or past that sequence number.
     Consume { tail: Option<i64> },
+}
+
+/// Where a partition with a closed time window ends, and what that was decided
+/// from, because the filters can change while the partition is read.
+#[derive(Clone, Debug)]
+pub(crate) struct WindowTail {
+    /// The last sequence number of the partition when it was decided.
+    pub(crate) sequence_number: i64,
+    /// The upper bound it was decided for.
+    pub(crate) upper_bound: Option<DateTime<Utc>>,
+    pub(crate) snapshot: PartitionSnapshot,
+}
+
+impl WindowTail {
+    /// Whether the partition ends with the event `sequence_number`, while
+    /// `upper_bound` is the one of the filters. The tail counts for the bound
+    /// it was decided for, and for any other bound that closes the window: with
+    /// an open window, the partition has more to read after its tail.
+    pub(crate) fn is_reached(
+        &self,
+        sequence_number: i64,
+        upper_bound: Option<DateTime<Utc>>,
+    ) -> bool {
+        let counts = upper_bound == self.upper_bound
+            || upper_bound.is_some_and(|bound| self.snapshot.closes_window(bound));
+        counts && sequence_number >= self.sequence_number
+    }
 }
 
 /// Picks the start: a checkpoint (unless ignored) beats the filter's lower
@@ -99,24 +137,17 @@ fn earliest() -> StartPosition {
 
 /// Decides whether a bounded window leaves the partition anything to read.
 ///
-/// The window counts as closed when its upper bound lies before the
-/// partition's last enqueue time (broker time proves it) or is not after the
-/// snapshot's local time. Only then can the task end: immediately when the
-/// partition is empty or the start is already past its tail, otherwise once
-/// it reaches the tail's sequence number. Sequence numbers rise within a
-/// partition, so every event that existed at snapshot time is seen first.
+/// Only a closed window ([`PartitionSnapshot::closes_window`]) can end the
+/// task: immediately when the partition is empty or the start is already past
+/// its tail, otherwise once it reaches the tail's sequence number. Sequence
+/// numbers rise within a partition, so every event that existed at snapshot
+/// time is seen first.
 pub(crate) fn decide(
     choice: &StartChoice,
     snapshot: &PartitionSnapshot,
     upper_bound: Option<DateTime<Utc>>,
 ) -> StartDecision {
-    let Some(upper_bound) = upper_bound else {
-        return StartDecision::Consume { tail: None };
-    };
-    let closed_by_broker_time = snapshot
-        .last_enqueued_time
-        .is_some_and(|last| upper_bound < last);
-    if !closed_by_broker_time && upper_bound > snapshot.taken_at {
+    if !upper_bound.is_some_and(|bound| snapshot.closes_window(bound)) {
         return StartDecision::Consume { tail: None };
     }
 
@@ -286,8 +317,8 @@ pub(crate) fn window_before_checkpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::filters::TimeFilter;
     use chrono::TimeZone;
+    use common_capture::filters::TimeFilter;
     use rstest::rstest;
 
     fn at(hour: u32, minute: u32) -> DateTime<Utc> {
@@ -615,6 +646,30 @@ mod tests {
         let decision = decide(&StartChoice::Earliest, &snapshot(true, 0), None);
 
         assert_eq!(decision, StartDecision::Consume { tail: None });
+    }
+
+    #[rstest]
+    #[case::the_same_bound(Some(at(13, 0)), Some(at(13, 0)), 50, true)]
+    #[case::the_same_bound_before_the_tail(Some(at(13, 0)), Some(at(13, 0)), 49, false)]
+    #[case::no_bound_then_and_now(None, None, 50, true)]
+    #[case::removed(Some(at(13, 0)), None, 50, false)]
+    #[case::raised_past_the_snapshot(Some(at(13, 0)), Some(at(15, 0)), 50, false)]
+    #[case::raised_to_a_past_time(Some(at(13, 0)), Some(at(13, 30)), 50, true)]
+    #[case::raised_to_the_snapshot_time(Some(at(13, 0)), Some(at(14, 0)), 50, true)]
+    #[case::lowered(Some(at(13, 0)), Some(at(11, 0)), 50, true)]
+    fn a_tail_counts_only_while_its_window_is_closed(
+        #[case] decided_for: Option<DateTime<Utc>>,
+        #[case] current: Option<DateTime<Utc>>,
+        #[case] sequence_number: i64,
+        #[case] expected: bool,
+    ) {
+        let tail = WindowTail {
+            sequence_number: 50,
+            upper_bound: decided_for,
+            snapshot: snapshot(false, 50),
+        };
+
+        assert_eq!(tail.is_reached(sequence_number, current), expected);
     }
 
     #[rstest]

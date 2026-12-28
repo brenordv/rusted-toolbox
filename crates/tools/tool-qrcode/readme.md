@@ -34,7 +34,7 @@ quick sharing of information, WiFi credentials, URLs, or any text data that need
 - `--log-level <LEVEL>`: Log level: trace | debug | info | warn | error | disabled (case insensitive; default: warn)
 - `--log-to-console`: Log to stdout instead of the default stderr
 - `--log-to-file`: Also write logs to a file
-- `--rotate-log-file-by-day`: Rotate the log file by day
+- `--rotate-log-file-by-day`: Add the start date to the log file name, for one file per day
 
 ## Examples
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0
+- Added `string_utils::sentence`: the text with its first letter capitalized. Moved from eh-gui.
+- Added `string_utils::cut_at_char_boundary`: the longest start of a text that fits a byte limit
+  and splits no character. Moved from eh-gui.
+
 ## 3.0.0
 - Breaking: `get_app_folder` returns `~/.rusted-toolbox/<app_name>` where it returned
   `~/.<app_name>`, and `<current folder>/.rusted-toolbox/<app_name>` when there is no home

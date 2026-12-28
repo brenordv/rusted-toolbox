@@ -5,21 +5,23 @@ use super::builders::{
 use super::journeys::{open_listed_sheet, pick_with_pointer};
 use super::services::ServiceCall;
 use super::{Harness, a11y_node, a11y_nodes, element, focused_key, lists};
-use crate::design::tokens::{TYPE_CAPTION, WINDOW_MIN, WINDOW_SIZE};
 use crate::services::CreateRequest;
-use crate::state::{AppState, Input, NO_PROFILES, NewProfileRow, RECALLED_FIELD, recalled};
-use crate::views::{
-    NAME_ISSUE_KEY, NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY,
-    NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY, PROFILE_NOTE_KEY,
-    ROW_ISSUE_KEY, SAVE_STATUS_KEY, SAVE_STATUS_LINES,
+use crate::state::{AppState, Input, RECALLED_FIELD, recalled};
+use crate::views::{SAVE_STATUS_KEY, SAVE_STATUS_LINES};
+use common_capture_store::config_file::{CONFIG_FILE_NAME, ConfigLoad, StoredSecret};
+use common_capture_store::export::DiskWriteMode;
+use common_capture_store::workspace::{ConfigHome, ProfileEntry};
+use common_gui_capture::new_profile::RowState;
+use common_gui_capture::profiles::NO_PROFILES;
+use common_gui_capture::views::profiles::{
+    GROUP_KEY as PROFILE_GROUP_KEY, NAME_ISSUE_KEY, NEW_PROFILE_CANCEL_KEY, NEW_PROFILE_KEY,
+    NEW_PROFILE_NAME_KEY, NEW_PROFILE_ROW_KEY, NEW_PROFILE_SAVE_KEY, NOTE_KEY as PROFILE_NOTE_KEY,
+    PICKER_KEY, ROW_ISSUE_KEY,
 };
-use eh_persistence::config::{
-    AuthMethodConfig, CONFIG_FILE_NAME, ConfigLoad, CredentialKindConfig, StoredSecret,
-    TargetConfig, ToolConfig,
-};
-use eh_persistence::export::DiskWriteMode;
-use eh_persistence::workspace::{ConfigHome, ProfileEntry};
-use rune::accesskit::Action;
+use common_gui_rune::test_harness::is_disabled;
+use common_gui_rune::tokens::{TYPE_CAPTION, WORKSPACE_MIN, WORKSPACE_SIZE};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
+use rune::rune_a11y::Action;
 use rune::text::{RichLayoutOptions, measure_with};
 use rune::{Key, KeyEvent, Mods};
 
@@ -84,7 +86,7 @@ fn focus(h: &mut Harness, key: &str) {
 
 #[test]
 fn a_profile_picked_with_the_keyboard_takes_the_saves_and_the_connect() {
-    let mut h = profiles_sheet(WINDOW_SIZE);
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
     focus(&mut h, TRIGGER);
 
     h.key(Key::Text(" ".into()));
@@ -92,8 +94,8 @@ fn a_profile_picked_with_the_keyboard_takes_the_saves_and_the_connect() {
     h.key(Key::Down);
     h.key(Key::Text(" ".into()));
     let request = match h.take_calls().as_slice() {
-        [ServiceCall::LoadProfile { request, dir }] => {
-            assert_eq!(dir, profile_home(ORDERS_DEV).dir());
+        [ServiceCall::LoadProfile { request, home }] => {
+            assert_eq!(home.dir(), profile_home(ORDERS_DEV).dir());
             *request
         }
         other => panic!("expected one LoadProfile, got {other:?}"),
@@ -134,7 +136,7 @@ fn a_profile_picked_with_the_keyboard_takes_the_saves_and_the_connect() {
 
 #[test]
 fn the_profile_group_is_a_named_group_with_a_named_picker() {
-    let h = profiles_sheet(WINDOW_SIZE);
+    let h = profiles_sheet(WORKSPACE_SIZE);
 
     let tree = h.a11y();
 
@@ -152,7 +154,7 @@ fn the_sheet_shows_the_caption_for_folders_the_launch_config_named_outside_it() 
     let caption = "config.json names a data folder outside this folder; it was not used.";
     let mut s = orders_form();
     s.folders_caption = Some(caption.to_owned());
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
 
     open_listed_sheet(&mut h);
 
@@ -160,8 +162,8 @@ fn the_sheet_shows_the_caption_for_folders_the_launch_config_named_outside_it() 
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn the_footer_fits_the_whole_refusal_of_a_received_message_path_outside_the_launch_folder(
     #[case] size: (f32, f32),
 ) {
@@ -200,7 +202,7 @@ fn the_footer_fits_the_whole_refusal_of_a_received_message_path_outside_the_laun
 
 #[test]
 fn the_picker_lists_the_launch_folder_and_the_profiles_that_load() {
-    let h = picker_open(WINDOW_SIZE);
+    let h = picker_open(WORKSPACE_SIZE);
 
     let content = h.path_of(&format!("{PICKER_KEY}-content"));
     let options: Vec<String> =
@@ -216,7 +218,7 @@ fn the_picker_lists_the_launch_folder_and_the_profiles_that_load() {
 
 #[test]
 fn under_the_lock_the_picker_reads_as_disabled_with_the_reason_under_it() {
-    let h = picker_locked(WINDOW_SIZE);
+    let h = picker_locked(WORKSPACE_SIZE);
 
     let tree = h.a11y();
     let picker = a11y_node(&tree, TRIGGER).unwrap();
@@ -228,7 +230,7 @@ fn under_the_lock_the_picker_reads_as_disabled_with_the_reason_under_it() {
 
 #[test]
 fn the_note_is_a_polite_live_region_carrying_the_whole_note() {
-    let h = load_failed_note(WINDOW_SIZE);
+    let h = load_failed_note(WORKSPACE_SIZE);
 
     let tree = h.a11y();
     let note = a11y_node(&tree, PROFILE_NOTE_KEY).unwrap();
@@ -249,7 +251,7 @@ fn the_note_is_a_polite_live_region_carrying_the_whole_note() {
 
 #[test]
 fn a_cut_note_opens_whole_in_the_details() {
-    let mut h = load_failed_note(WINDOW_SIZE);
+    let mut h = load_failed_note(WORKSPACE_SIZE);
 
     h.press("profile-note-details");
 
@@ -261,8 +263,8 @@ fn a_cut_note_opens_whole_in_the_details() {
 }
 
 #[rstest::rstest]
-#[case::smallest(WINDOW_MIN)]
-#[case::default_size(WINDOW_SIZE)]
+#[case::smallest(WORKSPACE_MIN)]
+#[case::default_size(WORKSPACE_SIZE)]
 fn the_open_list_draws_over_the_sheet_inside_the_window(#[case] size: (f32, f32)) {
     let h = picker_open(size);
 
@@ -289,12 +291,12 @@ fn the_open_list_draws_over_the_sheet_inside_the_window(#[case] size: (f32, f32)
 }
 
 /// The sheet opened over a workspace that lists as `listed` (`None`: no workspace at all).
-fn sheet_listing(listed: Option<Result<Vec<ProfileEntry>, String>>) -> Harness {
+fn sheet_listing(listed: Option<Result<Vec<ProfileEntry<ToolConfig>>, String>>) -> Harness {
     let mut s = orders_form();
     if listed.is_none() {
         s.set_launch(launch_folder(), Err("No home folder was found".to_owned()));
     }
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.press("connect");
     let request = h.take_calls().into_iter().find_map(|call| match call {
         ServiceCall::ListProfiles { request, .. } => Some(request),
@@ -318,7 +320,7 @@ fn sheet_listing(listed: Option<Result<Vec<ProfileEntry>, String>>) -> Harness {
     "2 profiles can't load; eh profile list shows why."
 )]
 fn the_listing_caption_says_what_the_workspace_holds(
-    #[case] listed: Option<Result<Vec<ProfileEntry>, String>>,
+    #[case] listed: Option<Result<Vec<ProfileEntry<ToolConfig>>, String>>,
     #[case] caption: &str,
 ) {
     let h = sheet_listing(listed);
@@ -329,7 +331,7 @@ fn the_listing_caption_says_what_the_workspace_holds(
 
 #[test]
 fn a_home_the_listing_no_longer_shows_stays_in_the_picker() {
-    let mut h = profiles_sheet(WINDOW_SIZE);
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
     let request = pick_with_pointer(&mut h, ORDERS_DEV);
     h.deliver(Input::ProfileLoaded {
         request,
@@ -361,7 +363,7 @@ fn a_home_the_listing_no_longer_shows_stays_in_the_picker() {
 
 #[test]
 fn choosing_the_current_home_starts_no_load() {
-    let mut h = profiles_sheet(WINDOW_SIZE);
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
 
     h.press(TRIGGER);
     h.press_named(&format!("{PICKER_KEY}-content"), "Launch folder");
@@ -372,7 +374,7 @@ fn choosing_the_current_home_starts_no_load() {
 
 /// The sheet open over a workspace with no profiles yet, with a typed connection string.
 fn empty_workspace_sheet() -> Harness {
-    let mut h = Harness::new(orders_form(), WINDOW_SIZE);
+    let mut h = Harness::new(orders_form(), WORKSPACE_SIZE);
     h.press("connect");
     let request = match h.take_calls().as_slice() {
         [ServiceCall::ListProfiles { request, .. }] => *request,
@@ -406,9 +408,9 @@ pub(super) fn texts_within(h: &Harness, key: &str) -> Vec<String> {
 }
 
 fn row_open(h: &Harness) -> bool {
-    match h.state().new_profile_row() {
-        NewProfileRow::Open { .. } => true,
-        NewProfileRow::Closed => false,
+    match h.state().new_profile_row().state() {
+        RowState::Open { .. } => true,
+        RowState::Closed => false,
     }
 }
 
@@ -417,7 +419,7 @@ fn a_profile_saved_with_return_opens_and_focus_comes_back_to_save_as_profile() {
     let mut h = empty_workspace_sheet();
 
     h.press(NEW_PROFILE_KEY);
-    let field_focused = h.state().new_profile_name.focused;
+    let field_focused = h.state().new_profile_row().name().focused;
     h.rt.paste(NEW);
     h.settle();
     h.key(Key::Enter);
@@ -430,9 +432,9 @@ fn a_profile_saved_with_return_opens_and_focus_comes_back_to_save_as_profile() {
     let load = match h.take_calls().as_slice() {
         [
             ServiceCall::ListProfiles { .. },
-            ServiceCall::LoadProfile { request, dir },
+            ServiceCall::LoadProfile { request, home },
         ] => {
-            assert_eq!(dir, profile(NEW).dir());
+            assert_eq!(home.dir(), profile(NEW).dir());
             *request
         }
         other => panic!("expected a ListProfiles and a LoadProfile, got {other:?}"),
@@ -453,7 +455,7 @@ fn a_profile_saved_with_return_opens_and_focus_comes_back_to_save_as_profile() {
 
 #[test]
 fn with_no_picker_the_lock_reason_shows_once_and_save_as_profile_is_disabled() {
-    let mut h = Harness::new(orders_form(), WINDOW_SIZE);
+    let mut h = Harness::new(orders_form(), WORKSPACE_SIZE);
     h.deliver(Input::ConnectPressed);
     h.deliver(Input::DisconnectPressed);
     h.take_calls();
@@ -506,7 +508,7 @@ fn a_second_escape_closes_the_sheet() {
 
 #[test]
 fn tab_walks_from_the_picker_to_save_as_profile_and_through_the_open_row() {
-    let mut h = profiles_sheet(WINDOW_SIZE);
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
     focus(&mut h, TRIGGER);
     h.key(Key::Tab);
     let after_picker = focused_key(&h.rt);
@@ -529,7 +531,7 @@ fn a_refused_name_focuses_the_field_again() {
 
     h.press(NEW_PROFILE_SAVE_KEY);
 
-    assert!(h.state().new_profile_name.focused);
+    assert!(h.state().new_profile_row().name().focused);
     assert!(h.has_key(NAME_ISSUE_KEY));
     assert!(h.take_calls().is_empty());
 }
@@ -562,7 +564,7 @@ pub(super) fn recalled_from(config: ToolConfig, size: (f32, f32)) -> Harness {
 
 /// The sheet launched in a folder whose `config.json` names a hub.
 fn recalled_sheet() -> Harness {
-    recalled_from(named_config(), WINDOW_SIZE)
+    recalled_from(named_config(), WORKSPACE_SIZE)
 }
 
 /// What the launch folder's `config.json` holds: a stored connection string for the `orders`
@@ -614,6 +616,85 @@ fn recalled_names_survive_focus_caret_moves_a_method_switch_a_save_and_a_reopen(
     assert!(form.recalled_fields().namespace && form.recalled_fields().event_hub);
 }
 
+#[test]
+fn save_config_keeps_the_focus_while_it_saves_and_after_it() {
+    let mut h = recalled_sheet();
+
+    h.press("save-config");
+    let saving = (is_disabled(&h.rt, "save-config"), focused_key(&h.rt));
+    h.deliver(Input::ConfigSaved(Ok(())));
+    let saved = (is_disabled(&h.rt, "save-config"), focused_key(&h.rt));
+
+    let save = Some("save-config".to_owned());
+    assert_eq!((saving, saved), ((true, save.clone()), (false, save)));
+}
+
+fn type_a_namespace(h: &mut Harness) {
+    h.press_named("connect-form", "Namespace (optional)");
+    h.rt.paste("typed");
+    h.settle();
+}
+
+fn pick_another_sign_in_method(h: &mut Harness) {
+    h.press_named("connect-form", "Key Vault");
+}
+
+fn type_another_connection_string(h: &mut Harness) {
+    h.rt.state
+        .form
+        .connection_string
+        .edit_mut()
+        .replace_text("marker-new");
+    h.rt.invalidate();
+    h.settle();
+}
+
+#[test]
+fn a_saved_config_is_named_in_the_footer_while_focus_moves_through_the_sheet() {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+    h.deliver(Input::ConfigSaved(Ok(())));
+
+    h.press_named("connect-form", "Namespace (optional)");
+    h.key(Key::Tab);
+    h.key(Key::End);
+
+    assert!(h.has_text("Saved config.json"));
+}
+
+#[test]
+fn replace_on_a_saved_secret_ends_the_saved_caption() {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+    h.deliver(Input::ConfigSaved(Ok(())));
+
+    h.press_named("connection-string", "Replace");
+
+    assert!(!h.has_text("Saved config.json"));
+}
+
+#[rstest::rstest]
+#[case::namespace(type_a_namespace)]
+#[case::sign_in_method(pick_another_sign_in_method)]
+#[case::secret(type_another_connection_string)]
+fn the_footer_calls_the_config_saved_only_while_the_sheet_holds_what_was_saved(
+    #[case] edit: fn(&mut Harness),
+    #[values(false, true)] while_saving: bool,
+) {
+    let mut h = profiles_sheet(WORKSPACE_SIZE);
+    h.press("save-config");
+
+    if while_saving {
+        edit(&mut h);
+        h.deliver(Input::ConfigSaved(Ok(())));
+    } else {
+        h.deliver(Input::ConfigSaved(Ok(())));
+        edit(&mut h);
+    }
+
+    assert!(!h.has_text("Saved config.json"));
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Edit {
     Typed,
@@ -651,7 +732,7 @@ fn an_edit_of_a_recalled_name_makes_it_typed(#[case] edit: Edit) {
 
 #[test]
 fn under_the_lock_save_as_profile_reads_as_disabled_with_the_reason() {
-    let h = picker_locked(WINDOW_SIZE);
+    let h = picker_locked(WORKSPACE_SIZE);
 
     let tree = h.a11y();
     let button = a11y_node(&tree, NEW_PROFILE_KEY).unwrap();
@@ -676,7 +757,7 @@ pub(super) fn new_profile_issues(size: (f32, f32)) -> Harness {
 
 #[test]
 fn the_row_is_a_named_group_and_its_lines_are_polite_live_regions() {
-    let h = new_profile_issues(WINDOW_SIZE);
+    let h = new_profile_issues(WORKSPACE_SIZE);
 
     let tree = h.a11y();
 
@@ -707,7 +788,7 @@ fn creates(h: &mut Harness) -> Vec<ServiceCall> {
 
 #[test]
 fn recalled_names_are_marked_when_the_row_opens_and_save_anyway_saves_them() {
-    let mut h = recalled_from(named_string_config(), WINDOW_SIZE);
+    let mut h = recalled_from(named_string_config(), WORKSPACE_SIZE);
 
     h.press(NEW_PROFILE_KEY);
     let marks = texts_within(&h, "connect-form")
@@ -746,7 +827,7 @@ fn recalled_names_are_marked_when_the_row_opens_and_save_anyway_saves_them() {
 
 /// [`recalled_from`] the string config with the row open and [`NEW`] typed into its name.
 fn confirm_by_keyboard() -> Harness {
-    let mut h = recalled_from(named_string_config(), WINDOW_SIZE);
+    let mut h = recalled_from(named_string_config(), WORKSPACE_SIZE);
     h.press(NEW_PROFILE_KEY);
     h.rt.paste(NEW);
     h.settle();
@@ -758,7 +839,7 @@ fn two_returns_in_the_name_field_leave_the_confirm_up_and_focus_on_save_anyway()
     let mut h = confirm_by_keyboard();
 
     h.key(Key::Enter);
-    let field_kept_focus = h.state().new_profile_name.focused;
+    let field_kept_focus = h.state().new_profile_row().name().focused;
     h.key(Key::Enter);
 
     assert!(

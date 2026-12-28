@@ -3,19 +3,18 @@
 
 pub mod compose;
 pub mod run;
-pub mod template;
 
-use crate::archive::bulk::CancelReason;
 use crate::form::ConnectForm;
 use crate::services::ConnectRequest;
-use crate::state::ToastKind;
 use chrono::{DateTime, Utc};
+use common_capture_store::paths::DataPaths;
+use common_gui_capture::archive::CancelReason;
+use common_gui_rune::notices::ToastKind;
 use common_mock_data::template::Template;
 use compose::{Composed, Composer, SendField, SendIssues};
 use eh_core::connection::target_names;
 use eh_core::producer::{OutgoingEvent, SendEnd, SendPlan, SendSummary};
 use eh_persistence::config::{AuthMethodConfig, resolve_target_with};
-use eh_persistence::paths::DataPaths;
 use run::{Names, SendRun, ended_failed};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -154,7 +153,8 @@ pub struct PressContext<'a> {
 #[derive(Debug, Default)]
 pub struct SendState {
     pub composer: Composer,
-    /// Set by the first Send press with issues, so an untouched composer shows none.
+    /// Set by a Send press with issues and cleared when a run starts, so an untouched composer
+    /// shows none, and fields edited during a run do not hide how it ended.
     pub show_issues: bool,
     /// What the connection form names, recomputed only when the form may have changed.
     pub destination: Destination,
@@ -170,7 +170,8 @@ impl SendState {
         self.destination = Destination::of(form);
     }
 
-    /// The composer's issues as they show now: none until the first press with issues.
+    /// The composer's issues as they show now: none unless the last press that was not ignored
+    /// had issues.
     pub fn shown_issues(&self) -> SendIssues {
         if self.show_issues {
             self.composer.issues(self.destination.is_ready())
@@ -200,7 +201,8 @@ impl SendState {
     }
 
     fn press(&mut self, cx: PressContext<'_>) -> SendOutcome {
-        let closed_placeholders = std::mem::replace(&mut self.composer.placeholders_open, false);
+        let closed_placeholders =
+            std::mem::replace(&mut self.composer.common.placeholders_open, false);
         if cx.sheet_open || cx.window_closed || self.run.is_running() {
             debug!(
                 sheet_open = cx.sheet_open,
@@ -229,10 +231,11 @@ impl SendState {
                 return SendOutcome::changed();
             }
         };
+        self.show_issues = false;
         self.next_run += 1;
         let run = self.next_run;
         let cancel = Arc::new(AtomicBool::new(false));
-        let sequence = Arc::clone(self.composer.sequence());
+        let sequence = Arc::clone(self.composer.common.sequence());
         let sequence_from = sequence_from(template.as_deref(), &sequence);
         info!(
             run,
@@ -366,11 +369,22 @@ impl SendState {
             | SendRun::Preparing { .. }
             | SendRun::Sending { .. }
             | SendRun::Done { .. } => {
-                debug!(run, "the end of a send nothing waits for was dropped");
+                info!(
+                    run,
+                    sent = summary.sent,
+                    batches = summary.batches,
+                    end = end_name(&summary),
+                    close_error = ?close_error,
+                    "a send nothing waits for ended"
+                );
+                if ended_failed(&summary, close_error.as_deref()) {
+                    let error = failure_text(&summary, close_error.as_deref());
+                    warn!(run, sent = summary.sent, error = %error, "a send nothing waits for failed");
+                }
                 return SendOutcome::default();
             }
         };
-        self.composer.resample_sequence();
+        self.composer.common.resample_sequence();
         let failed = ended_failed(&summary, close_error.as_deref());
         info!(
             run,
@@ -382,12 +396,7 @@ impl SendState {
             "send ended"
         );
         if failed {
-            let error = match &summary.end {
-                SendEnd::Failed(reason) => reason.as_str(),
-                SendEnd::Completed | SendEnd::Cancelled => {
-                    close_error.as_deref().unwrap_or_default()
-                }
-            };
+            let error = failure_text(&summary, close_error.as_deref());
             warn!(run, sent = summary.sent, requested, error = %error, "the send failed");
         }
         self.run = SendRun::Done {
@@ -418,6 +427,15 @@ fn end_name(summary: &SendSummary) -> &'static str {
         SendEnd::Completed => "completed",
         SendEnd::Cancelled => "cancelled",
         SendEnd::Failed(_) => "failed",
+    }
+}
+
+/// Why a run that [`ended_failed`] did: the send's own error, or the one of closing the
+/// connection.
+fn failure_text<'a>(summary: &'a SendSummary, close_error: Option<&'a str>) -> &'a str {
+    match &summary.end {
+        SendEnd::Failed(reason) => reason,
+        SendEnd::Completed | SendEnd::Cancelled => close_error.unwrap_or_default(),
     }
 }
 

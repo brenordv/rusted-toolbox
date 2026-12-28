@@ -1,23 +1,23 @@
 use super::*;
-use crate::archive::bulk::BulkExport;
-use crate::archive::results::Results;
-use crate::bridge::test_support::detached_session;
+use crate::archive::Results;
 use crate::form::{AuthChoice, SecretSource};
 use crate::read::LogKind;
-use crate::read::inspector::ExportPhase;
 use crate::send::Destination;
 use crate::send::run::SendRun;
-use crate::state::{Failure, Input, SheetPurpose};
+use crate::state::{Failure, Input, SheetPurpose, ToastKind};
 use crate::test_harness::builders::{
     BILLING, ORDERS, ORDERS_DEV, ORDERS_KEYWORD, billing_config, connected, launch_folder, listing,
     orders_config, profile_home, state, test_workspace, with_profiles,
 };
 use chrono::Utc;
-use eh_core::filters::TextFilter;
+use common_capture::filters::TextFilter;
+use common_capture::pacing::Pacing;
+use common_capture_store::export::{DiskWriteMode, ExportFormat, ExportOutcome};
+use common_gui_capture::archive::BulkExport;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::ExportPhase;
 use eh_core::models::MessageKey;
-use eh_core::producer::Pacing;
 use eh_persistence::config::ToolConfig;
-use eh_persistence::export::{DiskWriteMode, ExportFormat, ExportOutcome};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -27,7 +27,7 @@ fn launch_home() -> ConfigHome {
     ConfigHome::CurrentFolder(launch_folder())
 }
 
-fn loaded(config: ToolConfig) -> Result<ConfigLoad, String> {
+fn loaded(config: ToolConfig) -> Result<ConfigLoad<ToolConfig>, String> {
     Ok(ConfigLoad::Loaded(Box::new(config)))
 }
 
@@ -42,7 +42,7 @@ fn list_request(out: &Outcome) -> u64 {
 /// The one load `out` asks for: its request and folder.
 fn load_request(out: &Outcome) -> (u64, PathBuf) {
     match out.effects.as_slice() {
-        [Effect::LoadProfile { request, dir }] => (*request, dir.clone()),
+        [Effect::LoadProfile { request, home }] => (*request, home.dir().to_path_buf()),
         other => panic!("expected LoadProfile, got {other:?}"),
     }
 }
@@ -68,7 +68,11 @@ fn pick(s: &mut AppState, home: ConfigHome) -> u64 {
 }
 
 /// Picks `home` and answers its load with `result`; returns the answer's outcome.
-fn switch(s: &mut AppState, home: ConfigHome, result: Result<ConfigLoad, String>) -> Outcome {
+fn switch(
+    s: &mut AppState,
+    home: ConfigHome,
+    result: Result<ConfigLoad<ToolConfig>, String>,
+) -> Outcome {
     let request = pick(s, home);
     s.apply(Input::ProfileLoaded { request, result })
 }
@@ -136,7 +140,6 @@ fn held(holder: Holder, rt: &tokio::runtime::Runtime) -> AppState {
                     partition_id: "0".to_owned(),
                     sequence_number: 1,
                 },
-                key_str: "p0-s1".to_owned(),
             };
         }
         Holder::Sending => {
@@ -188,6 +191,7 @@ fn a_loaded_profile_replaces_the_form_rules_and_export_options_and_moves_the_dat
     s.show_issues = true;
     s.save_status = SaveStatus::Saved;
     s.read
+        .log
         .log(Utc::now(), LogKind::Error, None, "boom".to_owned(), false);
     s.archive.results = Results::Loading { generation: 1 };
 
@@ -213,7 +217,7 @@ fn a_loaded_profile_replaces_the_form_rules_and_export_options_and_moves_the_dat
     assert_eq!(s.save_status, SaveStatus::Idle);
     assert!(matches!(s.connection, ConnectionState::Disconnected));
     assert!(!s.show_issues);
-    assert_eq!(s.read.session_log.len(), 1);
+    assert_eq!(s.read.log.lines().len(), 1);
     assert!(
         s.config_caption
             .as_deref()
@@ -357,7 +361,7 @@ fn an_answer_while_the_data_folder_is_held_leaves_a_note_and_nothing_else() {
 #[case::gone(Ok(ConfigLoad::Missing))]
 #[case::foreign(Ok(ConfigLoad::Foreign))]
 fn a_profile_that_cannot_be_opened_leaves_the_home_and_says_why(
-    #[case] result: Result<ConfigLoad, String>,
+    #[case] result: Result<ConfigLoad<ToolConfig>, String>,
 ) {
     let mut s = listed();
 
@@ -459,7 +463,10 @@ fn a_sheet_close_drops_the_note() {
 
 /// [`listed`] with its sheet closed before the answer to a pick of `orders-dev` lands with
 /// `result`.
-fn answered_with_the_sheet_closed(result: Result<ConfigLoad, String>, held: bool) -> AppState {
+fn answered_with_the_sheet_closed(
+    result: Result<ConfigLoad<ToolConfig>, String>,
+    held: bool,
+) -> AppState {
     let mut s = listed();
     let request = pick(&mut s, profile_home(ORDERS_DEV));
     s.apply(Input::CloseSheet);
@@ -485,7 +492,7 @@ fn answered_with_the_sheet_closed(result: Result<ConfigLoad, String>, held: bool
     Some("Profile switched")
 )]
 fn a_note_that_lands_with_the_sheet_closed_toasts_instead(
-    #[case] result: Result<ConfigLoad, String>,
+    #[case] result: Result<ConfigLoad<ToolConfig>, String>,
     #[case] held: bool,
     #[case] kind: ToastKind,
     #[case] title: Option<&str>,

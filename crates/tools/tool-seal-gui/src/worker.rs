@@ -2,10 +2,11 @@
 //! event through a `post` callback. It never reads window state; a job carries everything it
 //! needs.
 
-use anyhow::{Context as _, anyhow};
+use anyhow::{Context as _, anyhow, bail};
 use common_file_utils::atomic_write::write_via_temp;
 use seal_crypto::{Direction, Recipient, engine, keys, output_name_for};
 use std::any::Any;
+use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write as _};
@@ -585,18 +586,22 @@ struct BatchSpec {
 }
 
 /// Runs every file of the batch, posting a progress and a finished event per file. One file's
-/// failure never stops the rest; the totals land in the outcome.
+/// failure never stops the rest; the totals land in the outcome. No file is written over an
+/// input of the batch or over an output the batch already wrote, whether overwriting is on or
+/// off.
 fn run_file_batch(
     spec: &BatchSpec,
     post: &dyn Fn(WorkerMsg),
     op: impl Fn(&mut BufReader<File>, &mut BufWriter<File>) -> anyhow::Result<u64>,
 ) -> JobOutcome {
     let (mut done, mut skipped, mut failed) = (0usize, 0usize, 0usize);
+    let inputs: HashSet<PathBuf> = spec.files.iter().map(|path| path_key(path)).collect();
+    let mut written = HashSet::new();
     for path in &spec.files {
         post(WorkerMsg::Job(JobEvent::FileProgress {
             path: path.clone(),
         }));
-        let result = match process_file(path, spec, &op) {
+        let result = match process_file(path, spec, &inputs, &mut written, &op) {
             Ok(Some(size)) => {
                 done += 1;
                 FileResult::Done(size)
@@ -625,16 +630,42 @@ fn run_file_batch(
     }
 }
 
-/// Processes one file through a temp-file-plus-rename write. `Ok(None)` is the skip when the
-/// output exists and overwriting is off; `Ok(Some(size))` carries the written output's size.
+/// The form in which two paths of a batch are compared: in lower case where file names usually
+/// ignore case.
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Processes one file through a temp-file-plus-rename write, and adds the written output to
+/// `written`. `Ok(None)` is the skip when the output exists, is not in `written`, and overwriting
+/// is off; `Ok(Some(size))` carries the written output's size.
+///
+/// # Errors
+/// When the output is not skipped and is in `inputs` or in `written`, in which case nothing is
+/// written, or when the file cannot be read, sealed or unsealed, or written.
 fn process_file(
     path: &Path,
     spec: &BatchSpec,
+    inputs: &HashSet<PathBuf>,
+    written: &mut HashSet<PathBuf>,
     op: impl Fn(&mut BufReader<File>, &mut BufWriter<File>) -> anyhow::Result<u64>,
 ) -> anyhow::Result<Option<u64>> {
     let output = resolve_output_path(path, spec.direction, spec.out_dir.as_deref())?;
-    if !spec.overwrite && output.exists() {
+    let output_key = path_key(&output);
+    let already_written = written.contains(&output_key);
+    if !spec.overwrite && !already_written && output.exists() {
         return Ok(None);
+    }
+    if already_written || inputs.contains(&output_key) {
+        bail!(
+            "the output {} is already another file of this batch; rename this file, or run it \
+             alone with a different output folder",
+            output.display()
+        );
     }
 
     write_via_temp(&output, |temp| {
@@ -647,6 +678,7 @@ fn process_file(
         op(&mut reader, &mut writer)?;
         writer.flush().context("failed to flush the output file")
     })?;
+    written.insert(output_key);
 
     let size = std::fs::metadata(&output)
         .with_context(|| format!("could not stat output file {}", output.display()))?

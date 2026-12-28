@@ -56,7 +56,8 @@ fn install(immediate_exit: bool, notice: Notice) -> Arc<AtomicBool> {
 ///
 /// With `immediate_exit` false, the handler flips the returned `AtomicBool` to `true` on
 /// interrupt; the application polls it (for example, `while !flag.load(Ordering::Relaxed)`)
-/// and winds down its own work. The flag starts `false` and only ever transitions to `true`.
+/// and winds down its own work. The flag starts `false`, and the handler only ever sets it to
+/// `true`. An application that has handled one interrupt may store `false` to wait for the next.
 ///
 /// With `immediate_exit` true, the handler exits the process itself, with code 0.
 /// A script, therefore, cannot distinguish an interrupt from a normal success by exit code

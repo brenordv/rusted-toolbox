@@ -1,29 +1,27 @@
 //! App states the journeys, sweeps, sequences, and view tests start from.
 
 use super::services::{CallLog, RecordingServices};
-use crate::archive::results::Results;
 use crate::archive::test_support::{cursor, messages, page};
-use crate::archive::{ArchiveEffect, ArchiveInput};
+use crate::archive::{ArchiveEffect, ArchiveInput, Results};
 use crate::bridge::UiDelivery;
-use crate::bridge::test_support::detached_session;
 use crate::form::{AuthChoice, ConnectForm};
 use crate::read::ReadInput;
 use crate::read::test_support::captured;
-use crate::send::compose::PacingChoice;
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput};
 use crate::state::{AppState, Effect, Input, Section, SheetPurpose};
-use common_cli::app_logger::FileLogging;
-use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
-use eh_core::filters::{CaptureFilters, TextFilter};
-use eh_core::stats::StatsTracker;
-use eh_persistence::config::{
-    AuthMethodConfig, CredentialKindConfig, StoredSecret, TargetConfig, ToolConfig,
-};
-use eh_persistence::export::ExportFormat;
-use eh_persistence::workspace::{
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::stats::StatsTracker;
+use common_capture_store::config_file::StoredSecret;
+use common_capture_store::export::ExportFormat;
+use common_capture_store::workspace::{
     ConfigHome, Profile, ProfileEntry, ProfileName, ProfileState, Workspace,
 };
+use common_cli::app_logger::FileLogging;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::compose::PacingChoice;
+use eh_core::engine::{EngineEvent, RunEnd, RunSummary};
+use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig, ToolConfig};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -153,9 +151,9 @@ pub fn send_state() -> (AppState, CallLog) {
 /// seconds in; returns its run id.
 pub fn send_running(s: &mut AppState, paced: bool) -> u64 {
     if paced {
-        s.send.composer.pacing = PacingChoice::Paced;
+        s.send.composer.common.pacing = PacingChoice::Paced;
     }
-    s.send.composer.count.replace_text("1000");
+    s.send.composer.common.count.replace_text("1000");
     let out = s.apply(Input::Send(SendInput::SendPressed));
     let [Effect::Send(SendEffect::StartSend(request))] = out.effects.as_slice() else {
         panic!("expected StartSend, got {:?}", out.effects);
@@ -178,8 +176,8 @@ pub fn send_running(s: &mut AppState, paced: bool) -> u64 {
 /// The Send section with `body` and Template on.
 pub fn template_state(body: &str) -> (AppState, CallLog) {
     let (mut s, log) = send_state();
-    s.send.composer.body.replace_text(body);
-    s.send.composer.set_template(true);
+    s.send.composer.common.body.replace_text(body);
+    s.send.composer.common.set_template(true);
     (s, log)
 }
 
@@ -262,7 +260,7 @@ pub fn billing_config() -> ToolConfig {
 }
 
 /// The entry of profile `name` that loads `config`.
-pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry {
+pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry<ToolConfig> {
     ProfileEntry {
         profile: profile(name),
         state: ProfileState::Ready(Box::new(config)),
@@ -270,7 +268,7 @@ pub fn ready(name: &str, config: ToolConfig) -> ProfileEntry {
 }
 
 /// The entry of profile `name` that can't load.
-pub fn cannot_load(name: &str) -> ProfileEntry {
+pub fn cannot_load(name: &str) -> ProfileEntry<ToolConfig> {
     ProfileEntry {
         profile: profile(name),
         state: ProfileState::CannotLoad("missing field `target`".to_owned()),
@@ -278,7 +276,7 @@ pub fn cannot_load(name: &str) -> ProfileEntry {
 }
 
 /// The test workspace's listing: `billing` and `orders-dev` load, `scratch` can't.
-pub fn listing() -> Vec<ProfileEntry> {
+pub fn listing() -> Vec<ProfileEntry<ToolConfig>> {
     vec![
         ready(BILLING, billing_config()),
         ready(ORDERS_DEV, orders_config()),

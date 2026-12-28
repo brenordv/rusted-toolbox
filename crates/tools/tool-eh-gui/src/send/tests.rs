@@ -1,8 +1,10 @@
-use super::compose::{BODY_CAP, PacingChoice, RoutingChoice};
-use super::template::TemplateState;
+use super::compose::RoutingChoice;
 use super::*;
 use chrono::TimeDelta;
-use eh_core::producer::{Pacing, Routing};
+use common_capture::pacing::Pacing;
+use common_gui_capture::compose::{BODY_CAP, PacingChoice, TemplateState};
+use common_gui_capture::test_log::LogCapture;
+use eh_core::producer::Routing;
 use rstest::rstest;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -119,7 +121,7 @@ fn a_saved_connection_string_is_known_only_at_run_time() {
 #[test]
 fn a_press_starts_a_run_for_the_composed_plan() {
     let mut send = ready();
-    send.composer.count.replace_text("1000");
+    send.composer.common.count.replace_text("1000");
     let form = form();
 
     let out = send.apply(SendInput::SendPressed, cx(&form));
@@ -171,9 +173,9 @@ fn a_press_while_a_run_is_running_is_ignored() {
 #[test]
 fn a_press_with_issues_shows_them_and_asks_for_the_first_field() {
     let mut send = ready();
-    send.composer.count.replace_text("0");
-    send.composer.pacing = PacingChoice::Paced;
-    send.composer.interval.replace_text("abc");
+    send.composer.common.count.replace_text("0");
+    send.composer.common.pacing = PacingChoice::Paced;
+    send.composer.common.interval.replace_text("abc");
 
     let out = apply(&mut send, SendInput::SendPressed);
 
@@ -184,11 +186,75 @@ fn a_press_with_issues_shows_them_and_asks_for_the_first_field() {
 }
 
 #[test]
+fn a_run_that_starts_hides_the_issues_until_the_next_refused_press() {
+    let mut send = ready();
+    send.composer.common.count.replace_text("0");
+    apply(&mut send, SendInput::SendPressed);
+    let refused = send.shown_issues().len();
+    send.composer.common.count.replace_text("3");
+    let run = pressed(&mut send);
+
+    send.composer.common.count.replace_text("");
+    let running = send.shown_issues().len();
+    apply(
+        &mut send,
+        SendInput::Finished {
+            run,
+            summary: summary(3, SendEnd::Completed),
+            close_error: None,
+        },
+    );
+    let ended = send.shown_issues().len();
+    apply(&mut send, SendInput::SendPressed);
+
+    assert_eq!((refused, running, ended), (1, 0, 0));
+    assert_eq!(send.shown_issues().len(), 1);
+}
+
+#[test]
 fn issues_stay_hidden_until_the_first_press() {
     let mut send = ready();
-    send.composer.count.replace_text("0");
+    send.composer.common.count.replace_text("0");
 
     assert!(send.shown_issues().is_empty());
+}
+
+#[rstest]
+#[case::completed(SendEnd::Completed, None, None)]
+#[case::failed(SendEnd::Failed("the hub refused".to_owned()), None, Some("the hub refused"))]
+#[case::close_failed(SendEnd::Cancelled, Some("the link is gone"), Some("the link is gone"))]
+fn the_end_of_a_send_nothing_waits_for_is_logged(
+    #[case] end: SendEnd,
+    #[case] close_error: Option<&str>,
+    #[case] failure: Option<&str>,
+) {
+    let mut send = ready();
+    let logs = LogCapture::start();
+
+    let out = apply(
+        &mut send,
+        SendInput::Finished {
+            run: 7,
+            summary: summary(3, end),
+            close_error: close_error.map(str::to_owned),
+        },
+    );
+
+    assert!(!out.changed && out.ended.is_none());
+    let ended = logs.at("INFO", "a send nothing waits for ended");
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    for field in ["run=7", "sent=3", "batches=3", "end="] {
+        assert!(ended[0].contains(field), "{field} is not in {ended:?}");
+    }
+    assert!(ended[0].contains(close_error.unwrap_or("close_error=None")));
+    let failed = logs.at("WARN", "a send nothing waits for failed");
+    assert_eq!(failed.len(), usize::from(failure.is_some()), "{failed:?}");
+    assert!(
+        failed
+            .iter()
+            .all(|line| line.contains(failure.unwrap_or_default())),
+        "{failed:?}"
+    );
 }
 
 #[rstest]
@@ -202,8 +268,8 @@ fn the_composer_maps_pacing_to_the_plan(
     #[case] expected_ms: Option<u64>,
 ) {
     let mut send = ready();
-    send.composer.pacing = choice;
-    send.composer.interval.replace_text(interval);
+    send.composer.common.pacing = choice;
+    send.composer.common.interval.replace_text(interval);
 
     let plan = send.composer.compose(true).unwrap().plan;
 
@@ -224,8 +290,8 @@ fn the_composer_maps_routing_content_type_and_body() {
     send.composer
         .content_type
         .replace_text(" application/json ");
-    send.composer.body.replace_text("{\"orderId\": 1}");
-    send.composer.count.replace_text(" 5 ");
+    send.composer.common.body.replace_text("{\"orderId\": 1}");
+    send.composer.common.count.replace_text(" 5 ");
 
     let Composed { plan, event, .. } = send.composer.compose(true).unwrap();
 
@@ -248,46 +314,6 @@ fn an_empty_content_type_and_body_are_allowed() {
     assert!(event.body.is_empty());
 }
 
-#[rstest]
-#[case::zero("0")]
-#[case::over_the_cap("1000001")]
-#[case::letters("abc")]
-#[case::signed("+5")]
-#[case::empty("")]
-#[case::past_u64("1234567890123456789012345")]
-fn a_bad_count_is_its_issue(#[case] count: &str) {
-    let mut send = ready();
-    send.composer.count.replace_text(count);
-
-    let issues = send.composer.issues(true);
-
-    assert_eq!(
-        issues.count.as_deref(),
-        Some("Enter a number from 1 to 1,000,000")
-    );
-    assert_eq!(issues.len(), 1);
-}
-
-#[rstest]
-#[case::zero("0")]
-#[case::over_an_hour("3600001")]
-#[case::letters("abc")]
-#[case::signed("+5")]
-#[case::empty("")]
-fn a_bad_interval_is_its_issue_while_paced(#[case] interval: &str) {
-    let mut send = ready();
-    send.composer.pacing = PacingChoice::Paced;
-    send.composer.interval.replace_text(interval);
-
-    let issues = send.composer.issues(true);
-
-    assert_eq!(
-        issues.interval.as_deref(),
-        Some("Enter an interval from 1 to 3,600,000 ms (one hour)")
-    );
-    assert_eq!(issues.len(), 1);
-}
-
 #[test]
 fn an_empty_partition_key_is_its_issue() {
     let mut send = ready();
@@ -302,29 +328,10 @@ fn an_empty_partition_key_is_its_issue() {
     );
 }
 
-#[test]
-fn a_body_over_the_cap_is_its_issue() {
-    let mut send = ready();
-    send.composer.body.replace_text("x".repeat(BODY_CAP + 1));
-
-    let issues = send.composer.issues(true);
-
-    assert!(issues.body.is_some());
-    assert_eq!(issues.first(), Some(SendField::Body));
-}
-
-#[test]
-fn a_body_at_the_cap_has_no_issue() {
-    let mut send = ready();
-    send.composer.body.replace_text("x".repeat(BODY_CAP));
-
-    assert!(send.composer.issues(true).is_empty());
-}
-
 fn with_template(body: &str) -> SendState {
     let mut send = ready();
-    send.composer.body.replace_text(body);
-    send.composer.set_template(true);
+    send.composer.common.body.replace_text(body);
+    send.composer.common.set_template(true);
     send
 }
 
@@ -351,23 +358,16 @@ fn fixing_the_template_clears_its_issue_and_lets_the_press_through() {
     let form = form();
     send.apply(SendInput::SendPressed, cx(&form));
 
-    send.composer.body.replace_text("{{person.full-name}}");
-    send.composer.refresh_template();
+    send.composer
+        .common
+        .body
+        .replace_text("{{person.full-name}}");
+    send.composer.common.refresh_template();
     let shown = send.shown_issues();
     let out = send.apply(SendInput::SendPressed, cx(&form));
 
     assert!(shown.is_empty());
     assert_eq!(out.effects.len(), 1);
-}
-
-#[test]
-fn turning_the_switch_off_clears_the_template_issue() {
-    let mut send = with_template("{{person.fullname}}");
-
-    send.composer.set_template(false);
-
-    assert!(send.composer.issues(true).is_empty());
-    assert!(!send.composer.template().is_on());
 }
 
 #[test]
@@ -392,9 +392,10 @@ fn the_request_carries_the_template_only_while_the_switch_is_on(
 ) {
     let mut send = ready();
     send.composer
+        .common
         .body
         .replace_text("{{person.email}} {{random.integer}}");
-    send.composer.set_template(on);
+    send.composer.common.set_template(on);
     let form = form();
 
     let out = send.apply(SendInput::SendPressed, cx(&form));
@@ -422,7 +423,7 @@ fn a_sample_that_fails_to_render_does_not_block_the_press() {
 #[test]
 fn a_press_closes_the_placeholder_list_even_when_it_is_ignored() {
     let mut send = with_template("{{person.email}}");
-    send.composer.placeholders_open = true;
+    send.composer.common.placeholders_open = true;
     let form = form();
     let ignored = PressContext {
         sheet_open: true,
@@ -431,91 +432,22 @@ fn a_press_closes_the_placeholder_list_even_when_it_is_ignored() {
 
     let out = send.apply(SendInput::SendPressed, ignored);
 
-    assert!(!send.composer.placeholders_open);
+    assert!(!send.composer.common.placeholders_open);
     assert!(out.changed && out.effects.is_empty());
 }
 
-#[rstest]
-#[case::over_cap_shrinks_to_a_template("{{random.integer}}", Some(1), false)]
-#[case::over_cap_shrinks_to_a_broken_template("{{nope}}", None, true)]
-fn an_edit_that_brings_an_over_cap_body_under_the_cap_recompiles_it(
-    #[case] body: &str,
-    #[case] placeholders: Option<usize>,
-    #[case] invalid: bool,
-) {
-    let mut send = with_template(&"x".repeat(BODY_CAP + 1));
-    let over_cap = matches!(
-        send.composer.template(),
-        super::template::TemplateState::OverCap
-    );
-
-    send.composer.body.replace_text(body);
-    send.composer.refresh_template();
-
-    let state = send.composer.template();
-    assert!(over_cap);
-    assert_eq!(
-        state.template().map(|t| t.placeholder_count()),
-        placeholders
-    );
-    assert_eq!(state.issue().is_some(), invalid);
-}
-
-#[test]
-fn an_edit_while_the_switch_is_off_compiles_nothing() {
-    let mut send = ready();
-    send.composer.body.replace_text("{{nope}}");
-
-    send.composer.refresh_template();
-
-    assert!(!send.composer.template().is_on());
-    assert!(send.composer.issues(true).is_empty());
-}
-
-#[test]
-fn regenerate_bumps_the_generation_of_a_compiled_template() {
-    let mut send = with_template("{{internet.password}}");
-
-    let rendered = send.composer.regenerate();
-
-    assert!(rendered);
-    assert!(matches!(
-        send.composer.template(),
-        super::template::TemplateState::Ready { generation: 1, .. }
-    ));
-}
-
 fn sample_text(send: &SendState) -> Option<String> {
-    match send.composer.template() {
+    match send.composer.common.template() {
         TemplateState::Ready { sample, .. } => sample.clone().ok(),
         TemplateState::Off | TemplateState::OverCap | TemplateState::Invalid(_) => None,
     }
 }
 
 fn generation(send: &SendState) -> Option<u64> {
-    match send.composer.template() {
+    match send.composer.common.template() {
         TemplateState::Ready { generation, .. } => Some(*generation),
         TemplateState::Off | TemplateState::OverCap | TemplateState::Invalid(_) => None,
     }
-}
-
-#[test]
-fn the_sample_shows_the_number_the_next_event_gets_and_regenerate_keeps_it() {
-    let mut send = ready();
-    send.composer.sequence().store(4, Ordering::Relaxed);
-    send.composer.body.replace_text("n={{sequence}}");
-
-    send.composer.set_template(true);
-    let switched = sample_text(&send);
-    send.composer.body.replace_text("m={{sequence}}");
-    send.composer.refresh_template();
-    let edited = sample_text(&send);
-    send.composer.regenerate();
-
-    assert_eq!(switched.as_deref(), Some("n=4"));
-    assert_eq!(edited.as_deref(), Some("m=4"));
-    assert_eq!(sample_text(&send).as_deref(), Some("m=4"));
-    assert_eq!(send.composer.sequence().load(Ordering::Relaxed), 4);
 }
 
 #[rstest]
@@ -528,17 +460,21 @@ fn a_press_hands_the_composers_counter_to_the_run(
 ) {
     let mut send = ready();
     send.composer
+        .common
         .body
         .replace_text(source.unwrap_or("{{sequence}}"));
-    send.composer.set_template(source.is_some());
-    send.composer.sequence().store(4, Ordering::Relaxed);
+    send.composer.common.set_template(source.is_some());
+    send.composer.common.sequence().store(4, Ordering::Relaxed);
 
     let out = apply(&mut send, SendInput::SendPressed);
 
     let [SendEffect::StartSend(request)] = out.effects.as_slice() else {
         panic!("expected StartSend, got {:?}", out.effects);
     };
-    assert!(Arc::ptr_eq(&request.sequence, send.composer.sequence()));
+    assert!(Arc::ptr_eq(
+        &request.sequence,
+        send.composer.common.sequence()
+    ));
     assert_eq!(
         sequence_from(request.template.as_deref(), &request.sequence),
         from
@@ -574,7 +510,10 @@ fn the_end_of_a_run_renders_a_sequence_sample_with_the_next_number(#[case] end: 
 fn the_end_of_a_started_run_renders_a_sequence_sample_with_the_next_number() {
     let mut send = with_template("n={{sequence}}");
     let run = sending(&mut send, Utc::now());
-    send.composer.sequence().fetch_add(2, Ordering::Relaxed);
+    send.composer
+        .common
+        .sequence()
+        .fetch_add(2, Ordering::Relaxed);
 
     apply(
         &mut send,
@@ -735,7 +674,7 @@ fn debug_of_the_composer_and_its_checks_hides_metadata_text() {
 #[test]
 fn no_target_is_the_first_issue() {
     let mut send = SendState::default();
-    send.composer.count.replace_text("0");
+    send.composer.common.count.replace_text("0");
 
     let issues = send.composer.issues(send.destination.is_ready());
 
@@ -760,9 +699,9 @@ fn the_summary_names_only_valid_parts(
     #[case] expected: &str,
 ) {
     let mut send = ready();
-    send.composer.count.replace_text("1000");
-    send.composer.pacing = choice;
-    send.composer.interval.replace_text(interval);
+    send.composer.common.count.replace_text("1000");
+    send.composer.common.pacing = choice;
+    send.composer.common.interval.replace_text(interval);
 
     assert_eq!(send.composer.summary(Some("orders")), expected);
 }
@@ -864,7 +803,7 @@ fn a_window_close_cancels_a_preparing_run() {
 #[test]
 fn a_cancelled_end_keeps_the_partial_count() {
     let mut send = ready();
-    send.composer.count.replace_text("1000");
+    send.composer.common.count.replace_text("1000");
     let run = sending(&mut send, Utc::now());
     apply(&mut send, SendInput::CancelPressed);
 
@@ -949,7 +888,7 @@ fn a_failure_before_any_names_were_known_says_so_without_a_hub() {
 #[test]
 fn a_failure_midway_names_the_count() {
     let mut send = ready();
-    send.composer.count.replace_text("1000");
+    send.composer.common.count.replace_text("1000");
     let run = sending(&mut send, Utc::now());
 
     apply(
@@ -1042,10 +981,10 @@ fn a_second_finish_after_done_is_dropped() {
 #[test]
 fn a_run_keeps_the_pacing_of_its_press() {
     let mut send = ready();
-    send.composer.pacing = PacingChoice::Paced;
+    send.composer.common.pacing = PacingChoice::Paced;
     sending(&mut send, Utc::now());
 
-    send.composer.pacing = PacingChoice::Batched;
+    send.composer.common.pacing = PacingChoice::Batched;
 
     let (_, after) = send.run.running_words().unwrap();
     assert!(after.ends_with(", one every 1,000 ms"), "{after}");

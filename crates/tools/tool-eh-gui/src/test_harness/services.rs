@@ -1,15 +1,12 @@
 //! A `Services` that records each request and does nothing else, so a test answers it by
 //! delivering what the real task would post.
 
-use crate::archive::PageRequest;
-use crate::archive::bulk::BulkRequest;
-use crate::read::ExportOneRequest;
-use crate::read::search::RebuildRequest;
+use crate::archive::{BulkRequest, PageRequest};
+use crate::read::{ExportOneRequest, RebuildRequest};
 use crate::send::SendRequest;
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
-use eh_persistence::paths::DataPaths;
-use eh_persistence::workspace::Workspace;
-use std::path::PathBuf;
+use common_capture_store::paths::DataPaths;
+use common_capture_store::workspace::{ConfigHome, Workspace};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// One call the app made, with its whole request. Every secret a request carries is a
@@ -28,7 +25,7 @@ pub enum ServiceCall {
     },
     LoadProfile {
         request: u64,
-        dir: PathBuf,
+        home: ConfigHome,
     },
     CreateProfile(CreateRequest),
     ReopenWindow,
@@ -111,8 +108,8 @@ impl Services for RecordingServices {
             .push(ServiceCall::ListProfiles { request, workspace });
     }
 
-    fn load_profile(&self, request: u64, dir: PathBuf) {
-        self.0.push(ServiceCall::LoadProfile { request, dir });
+    fn load_profile(&self, request: u64, home: ConfigHome) {
+        self.0.push(ServiceCall::LoadProfile { request, home });
     }
 
     fn create_profile(&self, request: CreateRequest) {

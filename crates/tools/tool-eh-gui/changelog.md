@@ -3,6 +3,85 @@
 ## Unreleased
 - `cargo run -p eh-gui` starts eh-gui again (`default-run`); with the `eh-gui-demo` binary
   beside it, cargo could not tell which one to run.
+- Internal: design parts, toasts, the details sheet, the bridge, the archive slot, the quit rule,
+  and the profile models and views now come from common-gui-rune and common-gui-capture; nothing
+  changes in the window.
+- Log lines from the bridge, the archive slot, the runtime, the quit rule, the connect sheet, the
+  profile picker, and the new-profile row now carry `common_gui_capture::...` targets; a filter
+  on `eh_gui` no longer matches them. The debug lines from the toasts and the details sheet carry
+  `common_gui_rune::notices` targets.
+- Force quit logs its warning before it cancels a running send. The two log lines were in the
+  opposite order.
+- Internal: the Read list, quick search, inspector, and rules form now come from
+  common-gui-capture. Nothing changes in the window.
+- The inspector title is cut in the middle, with the whole title as a tooltip, when it is wider
+  than the pane. It used to run past the pane.
+- The debug line "the hub's quiet state changed" now reads "the quiet state changed".
+- The log lines of the list, the live statistics, and the inspector carry
+  `common_gui_capture::...` targets. A filter on `eh_gui` no longer matches them.
+- Internal: the Export section and the Send body, count, pacing, and Template parts now come from
+  common-gui-capture. Nothing changes in the window, except the three items below.
+- The Search archive form scrolls when the window is too short for it, and Search and Clear stay in
+  view. They used to run past the bottom of the window. The form scrolls to show the issue of a
+  field when you type in the field or go to it with Tab.
+- The footer after the Export results, with Retry, scrolls clear of the export bar. The bar used to
+  cover Retry, so a press on Retry started an export of every match.
+- The export bar stays between the sidebar and the inspector, and its text wraps. In a narrow
+  window, the bar used to draw over both panes.
+- The archive search, page loading, and bulk export log lines carry `common_gui_capture::archive`
+  and `common_gui_capture::runtime` targets. A filter on `eh_gui` no longer matches them.
+- The inspector shows a body that is valid JSON with line breaks and indentation. Control
+  characters show as spaces, and so do the characters that change the direction of text. Copy body
+  copies the body as it came.
+- The Read and Export inspectors no longer share one scroll position.
+- The capture rules scroll when the window is too short for them, and Apply rules and Clear stay in
+  view. With several issues in the rules, the two buttons used to go past the bottom of the window.
+- When you go to a field of the Send sidebar or the connection sheet with Tab, its issue is in view
+  too.
+- The line next to Send shows how a send ended when a field gets an issue during the send. It used
+  to show only "Fix 1 field to send".
+- An export of one message uses the format and the Metadata setting that were set at the press on
+  Export. A change while the file dialog was open gave a file whose name and contents did not match.
+- A screen reader reads when an export of all matches starts, stops, and ends.
+- A second press on Force quit has no effect. The log gives `force_quit` as the reason for the
+  canceled send, where it gave `window_closed`.
+- Tab in the connection sheet stays in the sheet. It used to go on to the toasts. Alt+T still moves
+  the focus to the toasts while the sheet is open.
+- Send, Cancel, Search, Export…, Save config, and Save profile keep the keyboard focus while they
+  work or while their dialog is open. Apply rules keeps it after its press, so a second Space does
+  not clear the rules. The focus used to leave the button.
+- Internal: eh-gui builds on Rune at `e21fa624` of the fork `brenordv/rune`.
+- A GPU is optional: the CPU draws the window when there is none. The log line for a window that
+  could not be created gives the reason from Rune. It no longer says that eh-gui draws with the GPU.
+- When Rune cannot create the window, eh-gui exits with code 1. It exited with code 0.
+- Return in a field of the Search archive form starts the search.
+- Escape closes an open popover also while the focus is on the button that opened it. When the
+  toasts are fanned out, the first Escape folds them. With two popovers open, each press closes one.
+- Each section keeps its scroll position when you go to another section and come back.
+- A save or an export of one message that fails after you close the window brings the window back
+  with the error. The app used to quit without a sign of the failure.
+- The toolbar says "A send is running" while a send keeps Connect disabled.
+- A failed session shows its error with a period before the text that follows.
+- "Saved config.json" goes away when the sheet no longer holds what was saved.
+- When you connect while Save config still runs, the secret shows as stored after the save, and a
+  send can use it. The field used to stay empty, and Send asked for an event hub.
+- Replace on a stored secret moves the focus to the field for the new secret.
+- Save config and Save profile keep the stored secrets of the other profiles that use the same data
+  folder.
+- The text for a count of one is singular: "1 match", "1 partition", "1 message file".
+- The caption of Skip already exported says when an export skips a message, also with One file per
+  month.
+- The log shows the end of a send that the window no longer waits for at `info`, and its failure at
+  `warn`. The end was at `debug`, without the result.
+- The log says when the close of the archive stops unexpectedly at a quit.
+- A very large `feedback_interval_secs` in `config.json` does not stop the app. It ended with a
+  panic.
+- The toasts no longer cover Save config and Connect at the bottom of the connection sheet. The stack
+  moves up while the sheet is open.
+- The Preview column hides when the list is too narrow for it. At the smallest window with the
+  inspector open, it used to have room for one character at most.
+- A tile shows a count of a million or more in a short form, such as `395.1M`. The tooltip of the tile
+  has the whole number. A large count used to fade out at the edge of its tile.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

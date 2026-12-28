@@ -9,16 +9,17 @@ use super::sweep_tests::{
     Row, TOOLBAR, cut_dangers, export_bulk_running, export_selected, failed_with, orders_form,
     read_selected, send_done, send_template_invalid, taken,
 };
-use crate::archive::ArchiveInput;
-use crate::archive::results::Results;
+use crate::archive::{ArchiveInput, Results};
 use crate::bridge::UiDelivery;
-use crate::design::tokens::{INSPECTOR_MAX, SIDEBAR_MAX};
-use crate::send::compose::BODY_CAP;
-use crate::state::{Input, ToastInput};
-use crate::views::{EXPORT_METADATA_KEY, NEW_PROFILE_KEY, READ_METADATA_KEY, SEND_BUTTON_KEY};
+use crate::state::Input;
+use crate::views::{EXPORT_METADATA_KEY, READ_METADATA_KEY, SEND_BUTTON_KEY};
+use common_capture_store::export::ExportOutcome;
+use common_gui_capture::compose::BODY_CAP;
+use common_gui_capture::views::profiles::NEW_PROFILE_KEY;
+use common_gui_rune::notices::ToastInput;
+use common_gui_rune::tokens::{INSPECTOR_MAX, SIDEBAR_MAX};
 use eh_core::engine::EngineEvent;
 use eh_core::producer::SendEnd;
-use eh_persistence::export::ExportOutcome;
 use std::path::PathBuf;
 
 /// Words that wrap: about 2,000 characters.
@@ -28,7 +29,11 @@ pub(super) fn long_text() -> String {
 
 fn huge_body(size: (f32, f32)) -> Harness {
     let (mut s, _) = send_state();
-    s.send.composer.body.replace_text("x".repeat(BODY_CAP));
+    s.send
+        .composer
+        .common
+        .body
+        .replace_text("x".repeat(BODY_CAP));
     Harness::new(s, size)
 }
 
@@ -132,13 +137,12 @@ fn sheet_in_a_deep_folder(size: (f32, f32)) -> Harness {
 }
 
 /// The listed connect sheet after a Save config that failed with about 2,000 characters of
-/// error text, so the footer's save status is as long as a preview gets. The failure's toast is
-/// closed: at the smallest window it lies over the footer's buttons.
-fn long_save_failure(size: (f32, f32)) -> Harness {
+/// error text, so the footer's save status is as long as a preview gets, and the failure's toast
+/// is up.
+pub(super) fn long_save_failure(size: (f32, f32)) -> Harness {
     let mut h = profiles_sheet(size);
     h.deliver(Input::SavePressed);
     h.deliver(Input::ConfigSaved(Err(long_text())));
-    h.press("toast-1-close");
     h
 }
 

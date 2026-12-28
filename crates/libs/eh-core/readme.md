@@ -1,11 +1,12 @@
 # eh-core
 
-UI-agnostic Event Hubs capture and sending: the captured-message model, capture
-filters, the connection to an event hub, the capture engine, live statistics,
-and a producer for test events.
+UI-agnostic Event Hubs capture and sending: the captured-message model, the
+connection to an event hub, the capture engine, and a producer for test events.
+The capture filters, the live statistics, the cancel wait, and send pacing come
+from `common-capture`.
 Nothing here prints, renders, or touches the filesystem; storage happens
 through the `MessageSink` trait, and consumers talk to the engine through
-channels. Built on the official `azure_messaging_eventhubs` SDK (0.16.0);
+channels. Built on the official `azure_messaging_eventhubs` SDK (0.17.1);
 credentials and Key Vault come from `common-azure`.
 
 ## Connecting
@@ -65,39 +66,14 @@ and [quotas](https://learn.microsoft.com/azure/event-hubs/event-hubs-quotas).
 
 ## Filters
 
-`CaptureFilters` holds an optional time filter and an optional text filter;
-when both are set, both must pass.
+The engine takes its filters as `common_capture::filters::CaptureFilters`. The
+readme of `common-capture` gives the filter rules.
 
-Time filters compare against the broker-assigned enqueue time, never the local
-receive time, so local clock skew does not move a window. A message without an
-enqueue time fails every time filter.
-
-| Filter | Matches enqueue time `t` |
-|---|---|
-| `OlderThan(x)` | `t < x` |
-| `OlderOrEqual(x)` | `t <= x` |
-| `NewerThan(x)` | `t > x` |
-| `NewerOrEqual(x)` | `t >= x` |
-| `Between { start, end }` | `start <= t <= end` |
-| `During(x)` | the second, minute, or hour named by `x` (below) |
-
-`During` derives its window from the finest non-zero part of the timestamp:
-
-| `During` value | Window |
-|---|---|
-| `2026-07-02T12:34:56.000Z` | that second |
-| `2026-07-02T12:34:00.000Z` | that minute |
-| `2026-07-02T12:00:00.000Z` | that hour |
-
-So the rule cannot express "the minute 12:00" or "the second 12:34:00"; use
-`Between` for those.
-
-Text filters match the message body. `Contains` is a case-insensitive
-substring match against any of its strings (an empty list matches nothing).
-`TextFilter::regex` compiles a case-insensitive regex; `(?-i)` inside the
-pattern turns case sensitivity back on. The regex crate matches in linear time
-with no backtracking, so any user-supplied pattern is safe to run against
-every message without a timeout.
+`CapturedMessage` implements `common_capture::record::CaptureRecord`. A time
+filter compares the enqueue time that the broker assigned, and not the local
+receive time. As a result, a difference between the local clock and the broker
+clock does not move a window. A message without an enqueue time fails each time
+filter. A text filter matches the message body.
 
 ## The capture engine
 
@@ -155,10 +131,11 @@ Events and statistics:
 
 ### Checkpoints and replays
 
-- After a reconnect, the SDK re-attaches the receiver with its original start
-  position and re-delivers events. Each partition task skips events at or
-  below the highest sequence number it has already processed, so a replay is
-  never stored or emitted twice, with or without `ignore_checkpoint`.
+- After a reconnect, the SDK resumes after the last event it delivered. Before
+  the first event it uses the original start position again. Each partition
+  task also skips events at or below the highest sequence number it has already
+  processed, so a replay is never stored or emitted twice, with or without
+  `ignore_checkpoint`.
 - A checkpoint trimmed away by retention resumes at the earliest retained
   event. A checkpoint ahead of the partition's last sequence number (usually
   an event hub deleted and recreated) fails that partition at start, naming
@@ -192,6 +169,11 @@ Events and statistics:
   this machine.
 - A live filter change to an earlier upper bound only affects partitions that
   have not already passed it.
+- A partition whose time window was closed at the start ends at its last event
+  only while the window stays closed. If a live filter change removes the upper
+  bound, or moves it past the time of the start, the partition reads on. If the
+  bound returns after the partition passed that event, the partition ends at its
+  next event.
 - The SDK retries a failed connection for about a minute (8 retries, 60 s in
   total). A longer outage ends the affected partitions, even in an unbounded
   run; restart the run to resume from the checkpoints.
@@ -234,7 +216,8 @@ the SDK client does not reliably close its connection.
   `Routing::automatic()` lets the service pick partitions;
   `Routing::partition_key(key)` sends every event with that key (one
   partition, in order).
-- `Pacing::batched()` packs as many events per batch as fit.
+- `Pacing` comes from `common_capture::pacing`. `Pacing::batched()` packs as
+  many events per batch as fit.
   `Pacing::interval(d)` (1 ms to one hour) sends one event per batch, each
   send starting `d` after the previous one started; a slower send delays the
   next one and never causes a burst.
@@ -256,8 +239,8 @@ the SDK client does not reliably close its connection.
   A send retried after a lost acknowledgement can store an event twice, with
   the same message id.
 
-`cancel::flag_set(&flag)` resolves once a flag is set, polling every
-`CANCEL_POLL` (100 ms); it suits a race that ends on the flag.
+`common_capture::cancel::flag_set(&flag)` resolves when a flag is set. It reads
+the flag every `CANCEL_POLL` (100 ms), so it fits a race that ends on the flag.
 
 ## Logging
 

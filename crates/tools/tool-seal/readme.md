@@ -1,14 +1,15 @@
 # seal
 
 `seal` encrypts and decrypts files with public-key cryptography: generate an identity
-once, hand the `age1...` public key to anyone who should be able to send you files, and
+once, hand the `age1pq1...` public key to anyone who should be able to send you files, and
 open what they seal with your identity file. No shared passwords, nothing to agree on
 in advance beyond the public key.
 
-seal encrypts with 256-bit authenticated encryption: X25519 key agreement and
-ChaCha20-Poly1305, the same cryptography that protects TLS 1.3 and WireGuard traffic.
-It implements the age format, a published specification with interoperable
-implementations, so files sealed here open with any age-compatible tool.
+seal encrypts each file with ChaCha20-Poly1305, a 256-bit authenticated cipher. The keys of
+seal are hybrid post-quantum keys, which combine ML-KEM-768 with X25519. To open a file without
+the identity, an attacker must break both. seal implements the age format, a published
+[specification](https://c2sp.org/age) with interoperable implementations. Any age tool that
+supports post-quantum keys can open files sealed here, for example `age` 1.3.0 or later.
 
 ## Demo
 
@@ -19,18 +20,22 @@ implementations, so files sealed here open with any age-compatible tool.
 ### Generate an identity
 ```bash
 $ seal keygen -o key.txt
-age1example0000000000000000000000000000000000000000000000000
+age1pq1example...
 ```
 The identity file is written owner-only on Unix (0600); the public key, the one line on
 stdout, is what you share. Replacing an existing file needs `--force`.
 
+The examples in this readme show only the start of a public key. A full key has about 2,000
+characters, so it is easier to save it in a file and use `-R`.
+
 Running `seal keygen` without `-o` prints the whole identity file (secret key included)
 to stdout, with a warning on stderr. Prefer `-o`: a shell redirect creates the file with
-your umask's default permissions, not 0600.
+your umask's default permissions, not 0600. seal reads the UTF-16 file that a redirect in
+Windows PowerShell 5.1 writes, but other age tools can refuse it.
 
 ### Encrypt a file
 ```bash
-$ seal encrypt -r age1example000... report.pdf
+$ seal encrypt -r age1pq1example... report.pdf
 sealed report.pdf -> report.pdf.age (1.20 MB)
 ```
 `-r` takes a public key literally and repeats (`-r a... -r b...`); `-R team.txt` reads
@@ -82,7 +87,7 @@ exit 0.
 |------|---------|
 | 0 | Success (including the consumer closing the pipe early) |
 | 1 | Any failure: bad key material, corrupted input, refused overwrite, I/O error |
-| 2 | Usage error rejected by the argument parser |
+| 2 | Usage error: a bad argument, or a flag that would print into data on stdout |
 | 130 | Interrupted with Ctrl+C |
 
 On failure, any partially decrypted file output has already been removed; discard piped
@@ -96,7 +101,7 @@ there. It runs until Ctrl+C and needs no secret material; the watching machine o
 ever holds public keys.
 
 ```bash
-$ seal watch -r age1example000... --watch-dir inbox --safe-dir sealed
+$ seal watch -r age1pq1example... --watch-dir inbox --safe-dir sealed
 watching inbox -> sealed (1 recipient(s))
 swept 2 file(s): 1 encrypted, 1 up to date, 0 failed
 sealed report.pdf -> sealed/report.pdf.age (1.20 MB)
@@ -124,7 +129,10 @@ the complete one.
 Watcher errors that may have lost events trigger a confinement re-check and a fresh
 sweep. If the watcher itself dies or the watch folder disappears, the run prints the
 reason and the summary, then exits 1: a watcher that watches nothing must not keep
-running. Ctrl+C finishes the in-flight file, prints the summary, and exits 130.
+running. seal looks for the watch folder about five times a second, and not while it seals.
+If a new folder replaces the old one between two looks, seal does not see the change and
+does not seal the files in the new folder: start seal again. Ctrl+C finishes the in-flight
+file, prints the summary, and exits 130.
 
 Caveats:
 - The two folders must not contain each other. The check compares resolved
@@ -137,12 +145,17 @@ Caveats:
   event replaces the last good ciphertext.
 
 ## Notes
+- seal accepts only post-quantum keys. It refuses the X25519 keys (`age1...` and
+  `AGE-SECRET-KEY-1...`) that seal 1.1.0 and earlier made. To open a file sealed to such a key,
+  use seal 1.1.0 or the `age` CLI.
 - Passphrase-encrypted age files are refused with a clear message; seal is key-based
   only.
 - Failure messages never echo key material; a malformed identity line is reported by
   file and line number only.
 - Shared flags from the common CLI: `--app-header`, `--verbose`, `--log-level <level>`
   (case-insensitive), `--log-to-console`, `--log-to-file`, `--rotate-log-file-by-day`.
+  seal refuses `--app-header` and `--log-to-console` with exit code 2 when stdout holds the
+  data: `keygen` without `-o`, and `encrypt` or `decrypt` to stdout.
 
 ## Threat model
 

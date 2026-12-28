@@ -27,21 +27,26 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/common-utils-ext`: helpers that pull in heavier dependencies and that only some tools need (clipboard, GUID generation, regex sanitizing).
    - `crates/libs/common-cli`: the common CLI arg parser, header formatting, exit helpers, and basic logging used by all tools.
    - `crates/libs/common-file-utils`: file-system operations more specialized than the ones in `common-utils`.
-   - `crates/libs/common-gui-rune`: the Rune design system shared by the Rune tools (kits, tokens, motion roles, parts, the system appearance, a window watch, and headless test helpers behind its `test-harness` feature). Its [`DESIGN.md`](crates/libs/common-gui-rune/DESIGN.md) holds the rules every windowed tool follows; a new GUI starts there.
+   - `crates/libs/common-gui-rune`: the Rune design system shared by the Rune tools (kits, tokens, motion roles, parts, toasts and error details, icons, the system appearance, a window watch, and headless test helpers behind its `test-harness` feature). Its [`DESIGN.md`](crates/libs/common-gui-rune/DESIGN.md) holds the rules every windowed tool follows; a new GUI starts there.
    - `crates/libs/common-serialization-utils`: loads serialized data (JSON) from files into typed objects and saves them back.
    - `crates/libs/common-audio`: decodes a sound (WAV, MP3, FLAC, Ogg Vorbis) and plays it on the default output device. On Linux it needs the ALSA development files (`libasound2-dev`) to build.
    - `crates/libs/common-signal-monitor`: watches for Ctrl+C and runs the tool's graceful-shutdown path.
    - `crates/libs/common-logging-otel`: OpenTelemetry extension for the logging in `common-cli`.
    - `crates/libs/common-mock-data`: the mock-data generators behind `tool-mock`.
    - `crates/libs/common-azure`: Azure credentials, Key Vault secret fetching, and host suffix checks.
+   - `crates/libs/common-capture`: the UI-free parts of a capture tool: the record trait, capture filters, live statistics, the cancel wait, and send pacing.
+   - `crates/libs/common-capture-store`: what a capture tool keeps on disk: the data folder, the record archive with search and export, the disk-write modes, the secrets store, `config.json`, and the workspace of profiles.
+   - `crates/libs/common-capture-cli`: the command-line code that capture tools share: the flag groups, the config home, the terminal renderer, the export command, the profile list, body loading, the template dry run, and the waits around a stop.
+   - `crates/libs/common-gui-capture`: the GUI shell that capture tools share: the bridge from the engine to the window, the archive slot, the quit rule, the session log, the profile picker, the connect sheet's shared groups, the message list with its quick search, the inspector, the rules form, the live statistics, the archive search with its bulk export, and the shared parts of a send form.
    - `crates/libs/dep-check-core`: the vulnerability check engine behind `dep-check` and `dep-check-gui`: package input, the OSV.dev, deps.dev, and GitHub Advisory Database sources, the merge, the report, the text renderer, and the saved rate-limit blocks.
-   - `crates/libs/eh-core`: the Event Hubs capture engine, message model, filters, and statistics behind `eh`.
+   - `crates/libs/eh-core`: the Event Hubs connection, capture engine, message model, and producer behind `eh`.
    - `crates/libs/eh-persistence`: the message archive, search, exporters, and `config.json` handling behind `eh`.
    - `crates/libs/head-tail-core`: the shared engine machinery behind `tool-head` and `tool-tail`.
+   - `crates/libs/mqtt-core`: the broker target, message model, subscriber session, publisher, message archive, `config.json`, and profiles behind `mqtt` and `mqtt-gui`.
    - `crates/libs/seal-crypto`: the streaming age encryption engine behind `seal` and `seal-gui`.
    - If more than one tool needs it, it belongs in a `common-*` crate rather than duplicating logic.
-3. **Root `README.md`**: add a reference to any new tool here, and keep the links pointing at `crates/tools/<crate>/readme.md`.
-4. **A tool's data**: anything a tool saves for itself goes in its folder in the toolbox home, `~/.rusted-toolbox/<package name>`. Log files get there through `common_utils::file_system::get_app_folder`; saved data takes the folder from `toolbox_home()`, which is `None` with no home folder (data never falls back to the current folder). When a release moves data a tool already saved somewhere else, `common_file_utils::adoption::adopt` moves it from its old default place on start, and the tool logs the outcome with `Adoption::report`. The root readme's "Where tools keep their data" section lists every tool's data.
+3. **Root `README.md` and the website**: a new tool gets a row in the table of the root `README.md`, and an entry in `docs/tools.html`. Keep the two the same: the idea, the interface, STDIN, pipeline, and AI-ready. The name links to `crates/tools/<crate>/readme.md`, and `[Demo]` links to the `#demo` section of that readme. GitHub Pages serves the `docs/` folder as it is, with no build step. [`.demos/README.md`](.demos/README.md#demos-on-the-website) says how to make the videos.
+4. **A tool's data**: anything a tool saves for itself goes in its folder in the toolbox home, `~/.rusted-toolbox/<package name>`. Log files get there through `common_utils::file_system::get_app_folder`; saved data takes the folder from `toolbox_home()`, which is `None` with no home folder (data never falls back to the current folder). When a release moves data a tool already saved somewhere else, `common_file_utils::adoption::adopt` moves it from its old default place on start, and the tool logs the outcome with `Adoption::report`. The "Where tools keep their data" section of [`privacy-and-observability.md`](privacy-and-observability.md) lists every tool's data. The same file lists what each tool connects to and sends: update it when a tool gets a new connection or OpenTelemetry export.
 5. **Build scripts (`build.sh`, `build.bat`)**: they build the whole workspace in one pass and copy every produced binary into `dist/` (`dist\windows\` on Windows). There is no per-tool list to maintain: a new tool crate is picked up automatically. On non-Windows systems, `cat`, `touch`, `head`, and `tail` are built but not copied, since coreutils already provides them.
 
 ## Dependencies (centralized)
@@ -56,14 +61,22 @@ Dependency versions live in one place: the root `Cargo.toml`.
 ## Adding a new tool
 1. Create `crates/tools/tool-<name>` with the file layout above. The `crates/tools/*` glob in the root `Cargo.toml` picks it up; no `members` edit is needed.
 2. Inherit metadata (`edition.workspace = true`, etc.) and dependencies (`common-cli = { workspace = true }`, ...) from the workspace.
-3. Add the tool to `README.md`.
+3. Add the tool to the table in `README.md`, to `docs/tools.html`, and to `privacy-and-observability.md`.
 
 ## Continuous integration
 - `.github/workflows/ci.yml` runs on every push to `master` and every PR: `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` on Linux, plus `cargo test --workspace --locked` on Windows, Linux, and macOS.
+- The clippy job of `ci.yml` also checks the code behind crate features, which the workspace runs do not build. Before you open a PR, run its commands for each crate you changed: `cargo clippy -p <crate> --features <features> --all-targets --locked -- -D warnings` and, where the table says so, `cargo test -p <crate> --features <features> --locked`. When your change touches a dependency, also run the `cargo deny` command of the next item.
+
+  | Crates | Features | Runs |
+  |---|---|---|
+  | `eh-gui`, `mqtt-gui`, `common-gui-rune`, `common-gui-capture` | `demo,test-harness` | clippy and test |
+  | `speak` | `demo` | clippy and test |
+  | `alert`, `seal-gui`, `dep-check-gui` | `demo` | clippy |
+  | `dep-check-core` | `test-support` | clippy and test |
 - `.github/workflows/deps-audit.yml` runs `cargo deny --all-features --locked check advisories sources licenses` (RustSec database, allowed git sources, license allow list; config in `deny.toml`) weekly and whenever a PR, or a push to `master`, touches a manifest, `Cargo.lock`, `deny.toml`, or the workflow itself. A PR run checks the PR's own `deny.toml`, so it is advisory: a change to the license `allow` list or an `exceptions` or `clarify` entry needs the owner's review. A plain `cargo deny check` also runs `bans`, which is not configured and only warns (duplicate crate versions).
 - `.github/dependabot.yml` keeps the SHA-pinned actions in the workflows fresh with weekly PRs.
 - `.github/workflows/release.yml` runs on `v*` tags: it builds release binaries on each OS and attaches archives to a GitHub Release.
-- `rust-toolchain.toml` pins the toolchain to a specific version (currently 1.99, bumped deliberately alongside a clippy/fmt pass) and ensures `rustfmt` and `clippy` are available.
+- `rust-toolchain.toml` pins the toolchain to a specific version (currently 1.100.1, bumped deliberately alongside a clippy/fmt pass) and ensures `rustfmt` and `clippy` are available.
 
 ## Tool structure
 1. Tools can print/log information, trace, and warnings, but not errors;

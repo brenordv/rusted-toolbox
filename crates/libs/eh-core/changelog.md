@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0
+- Breaking: `cancel`, `filters`, `stats`, `Pacing`, `MAX_SEND_COUNT`, `MAX_SEND_INTERVAL_MS`,
+  `MAX_SEND_INTERVAL`, and `engine::StoreOutcome` moved to `common-capture`.
+  `StatsSnapshot::per_partition` is `per_source` and `PartitionStats` is `SourceStats` there.
+  `CapturedMessage` implements `CaptureRecord` and `ListRecord`. `EngineCommand` implements
+  `CaptureCommand`.
+- A run with a closed time window reads on when a live filter change opens the window. The change
+  removes the upper bound, or moves it past the start of the run. Before, each partition stopped
+  at the last event that it had at the start.
+- `RunEnd::Failed` says "partition 3 failed" when only one of the partitions failed.
+
 ## 1.0.0
 - Initial release: captured-message model with SDK conversion, time and text
   capture filters, validated connection for connection-string, credential, and

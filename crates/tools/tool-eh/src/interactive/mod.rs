@@ -6,13 +6,16 @@ mod prompter;
 #[cfg(test)]
 mod scripted;
 
-use crate::cli_utils::{CliArgs, keeping_adoption, report_adoption};
-use crate::progress::display;
+use crate::cli_utils::{
+    CliArgs, keeping_adoption, parse_process_args, report_adoption, try_parse_from,
+};
 use anyhow::Context;
-use clap::Parser;
+use common_capture_cli::render::display;
+use common_capture_store::workspace::{ProfileState, ProfilesAdoption, Workspace};
 use common_cli::common_tool_args::CommonToolArgs;
 use common_cli::tool_log_level::ToolLogLevel;
-use eh_persistence::workspace::{ProfileState, ProfilesAdoption, Workspace};
+use eh_persistence::EH_WORKSPACE;
+use eh_persistence::config::ToolConfig;
 use menu::{MenuContext, MenuOutcome};
 use prompter::{Prompter, TerminalPrompter};
 use std::ffi::OsString;
@@ -63,12 +66,12 @@ pub(crate) fn wanted(argument_count: usize, terminals: Terminals) -> bool {
 /// adoption reach stderr.
 pub(crate) async fn command_line() -> anyhow::Result<Start<(CliArgs, Option<ProfilesAdoption>)>> {
     if !wanted(std::env::args_os().len(), Terminals::of_process()) {
-        return Ok(Start::Run((CliArgs::parse(), None)));
+        return Ok(Start::Run((parse_process_args(), None)));
     }
     let mut adoption = None;
     let opened = open(
         &mut TerminalPrompter,
-        keeping_adoption(Workspace::locate, &mut adoption),
+        keeping_adoption(|| Workspace::locate(&EH_WORKSPACE), &mut adoption),
         &mut io::stderr(),
         boot_with_defaults,
     )
@@ -89,7 +92,7 @@ pub(crate) async fn command_line() -> anyhow::Result<Start<(CliArgs, Option<Prof
             // A bare `eh` has no arguments, so the parse below prints help and exits: no
             // command boots logging after it.
             report_unrun(adoption.as_ref());
-            Start::Run((CliArgs::parse(), None))
+            Start::Run((parse_process_args(), None))
         }
     })
 }
@@ -145,7 +148,7 @@ async fn gather(locate: impl FnOnce() -> anyhow::Result<Workspace>) -> anyhow::R
     let workspace = locate()?;
     let mut profiles = Vec::new();
     let mut cannot_load = Vec::new();
-    for entry in workspace.list().await? {
+    for entry in workspace.list::<ToolConfig>().await? {
         match entry.state {
             ProfileState::Ready(config) => {
                 profiles.push((entry.profile.name().to_owned(), *config))
@@ -163,7 +166,7 @@ async fn gather(locate: impl FnOnce() -> anyhow::Result<Workspace>) -> anyhow::R
 /// Every value the menu passes was checked before, so a parse error here is
 /// the menu's own fault.
 fn parse(tokens: Vec<OsString>) -> anyhow::Result<CliArgs> {
-    CliArgs::try_parse_from(tokens).context("The menu built arguments eh could not parse")
+    try_parse_from(tokens).context("The menu built arguments eh could not parse")
 }
 
 /// Boots logging the way a run with no flags would: warn and above, to

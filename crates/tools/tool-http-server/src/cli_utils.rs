@@ -1,3 +1,4 @@
+use crate::access_log::ACCESS_LOG_TARGET;
 use crate::models::ServerConfig;
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -7,7 +8,7 @@ use common_cli::header_format::format_config_item;
 use common_cli::tool_exit_helpers::exit_error;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use tracing::{debug, warn};
+use tracing::{Level, debug, warn};
 
 /// Simple HTTP server for local files.
 ///
@@ -30,8 +31,8 @@ pub struct CliArgs {
     #[arg(short = 'p', long = "port", default_value_t = 4200)]
     pub port: u16,
 
-    /// Host that will be used to bind the server. Long-only so `-h` stays
-    /// bound to clap's help.
+    /// IP address to listen on. The short form is `-o`, because `-h` prints
+    /// this help.
     #[arg(
         short = 'o',
         long = "host",
@@ -85,11 +86,18 @@ pub fn initialize() -> ServerConfig {
         }
     };
 
+    args.common
+        .build_logger(env!("CARGO_PKG_NAME"))
+        .show_target_at_warn(ACCESS_LOG_TARGET, Level::INFO)
+        .init(false);
+
+    // The logger is in place already, and a process can install only one, so
+    // the boot below runs with its own logging off and prints the header.
     args.common.app_boot_up(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
         false,
-        false,
+        true,
         Some(|| {
             print_runtime_info(&config);
         }),

@@ -1,7 +1,7 @@
 //! Streaming encrypt/decrypt over the age format. Both entry points move
 //! bytes `Read` to `Write` in constant memory; the trait-object adaptation
 //! age's constructors need stays inside this module, so consumers only ever
-//! handle the concrete x25519 types.
+//! handle the concrete `age::pq` types.
 
 use crate::errors::{
     CTX_IO_ENCRYPT, MSG_PASSPHRASE_REFUSED, map_copy_error, map_decrypt_error, map_encrypt_error,

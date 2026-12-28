@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What is your pain? - Rusted Toolbox</title>
+<meta name="description" content="Tell me what is your pain, and I'll show you how to solve it: big logs, secrets, test data, event streams, bad networks, unsafe packages, and AI agents.">
+<meta name="theme-color" content="#0f0d0b">
+<link rel="canonical" href="https://brenordv.github.io/rusted-toolbox/solve.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tell me what is your pain, and I'll show you how to solve it">
+<meta property="og:description" content="Recipes from the Rusted Toolbox, each with a recording of the tool at work.">
+<meta property="og:url" content="https://brenordv.github.io/rusted-toolbox/solve.html">
+<meta property="og:image" content="https://brenordv.github.io/rusted-toolbox/hero/share.jpg">
+<meta property="og:image:alt" content="A rusted green toolbox with its lid open. Orange light comes out of it, and four tools float above it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="favicon.svg" width="26" height="26" alt=""><span>Rusted Toolbox</span></a>
+    <nav aria-label="Main">
+      <a href="tools.html">Tools</a>
+      <a href="solve.html" aria-current="page">Solve</a>
+      <a href="https://github.com/brenordv/rusted-toolbox">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="wrap">
+    <div class="page-head" id="pains">
+      <h1 tabindex="-1">Tell me what is your pain.</h1>
+      <p class="lede">I'll show you how to solve it.</p>
+      <ul class="pains">
+        <li><a href="#logs">Manage logs, CSVs, and other big files<img src="media/get-lines.webp" width="1000" height="600" alt=""></a></li>
+        <li><a href="#secrets">Share a secret with the right person<img src="media/seal-gui-text-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a></li>
+        <li><a href="#sharing">Move files without a cable<img src="media/qrcode.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="#apis">Test an API with data that looks real<img src="media/mock.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="#streams">See what flows through Event Hubs and MQTT<img src="media/mqtt-gui.webp" width="960" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="#network">Prove that the network is the problem<img src="media/pingx.webp" width="1000" height="600" loading="lazy" alt=""></a></li>
+        <li><a href="#repo">Keep bad packages and hidden characters out of a repo<img src="media/dep-check-gui.webp" width="760" height="720" loading="lazy" alt=""></a></li>
+        <li><a href="#agents">Give your AI agent a voice and a bell<img src="media/speak-gui.webp" width="720" height="560" loading="lazy" alt=""></a></li>
+      </ul>
+    </div>
+
+    <div class="chapters">
+      <section class="chapter" id="logs">
+        <h2 tabindex="-1">Manage logs, CSVs, and other big files</h2>
+        <p class="lede">The file is too big for your editor, the CSV has holes in it, and the log has a million lines that are not yours.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Turn one huge log into one file for each request</h3>
+            <p><a href="tools.html#rxget">rxget</a> pulls every different ID out of the log. <a href="tools.html#get-lines">get-lines</a> takes that list and writes one file for each ID, in one pass.</p>
+            <pre class="cmd" data-copy><code>get-lines -f app.log -o traces -s "$(rxget -p 'request-id=([0-9a-f-]+)' -m unique-per-run app.log | paste -sd, -)"</code></pre>
+          </div>
+          <a class="plate" href="media/get-lines.mp4" data-auto data-name="get-lines" aria-label="Open the demo of get-lines"><img src="media/get-lines.webp" width="1000" height="600" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Split a CSV that nothing can open</h3>
+            <p><a href="tools.html#csv-split">csv-split</a> repeats the header in each part, so every part opens on its own: small enough for Excel, an email, or an upload form.</p>
+            <pre class="cmd" data-copy><code>csv-split -f people.csv -c -l 5000 -o parts</code></pre>
+          </div>
+          <a class="plate" href="media/csv-split.mp4" data-auto data-name="csv-split" aria-label="Open the demo of csv-split"><img src="media/csv-split.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Repair a CSV before the import fails at line 180,412</h3>
+            <p><a href="tools.html#csvn">csvn</a> fills the blanks with the values that you choose. It also pads the short rows and cuts the long ones.</p>
+            <pre class="cmd" data-copy><code>csvn -f people.csv -v name=Unknown -v age=0 -v city=N/A</code></pre>
+          </div>
+          <a class="plate" href="media/csvn.mp4" data-auto data-name="csvn" aria-label="Open the demo of csvn"><img src="media/csvn.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Follow a log on Windows</h3>
+            <p>Windows has no tail. This <a href="tools.html#tail">tail</a> follows the file while it grows, and starts again when a rotation leaves a shorter one. <a href="tools.html#head">head</a> and <a href="tools.html#cat">cat</a> come in the same box.</p>
+            <pre class="cmd" data-copy><code>tail -F app.log</code></pre>
+          </div>
+          <a class="plate" href="media/tail.mp4" data-auto data-name="tail" aria-label="Open the demo of tail"><img src="media/tail.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Find the file you know you wrote</h3>
+            <p><a href="tools.html#lookup">lookup</a> searches inside files and in their names, on machines where grep and find do not exist.</p>
+            <pre class="cmd" data-copy><code>lookup text "TODO" -e rs</code></pre>
+          </div>
+          <a class="plate" href="media/lookup.mp4" data-auto data-name="lookup" aria-label="Open the demo of lookup"><img src="media/lookup.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#secrets">Next: share a secret</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="secrets">
+        <h2 tabindex="-1">Share a secret with the right person</h2>
+        <p class="lede">A password in a chat stays in that chat. Encrypt it for one person, or say it on a line that nobody keeps.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Drop the files, pick the people</h3>
+            <p><a href="tools.html#seal-gui">seal-gui</a> is for the colleague who does not want a terminal. It encrypts a batch of files to the people in your recipient book, and only they can open them.</p>
+          </div>
+          <a class="plate" href="media/seal-gui-files-encrypt.mp4" data-auto data-name="seal-gui" aria-label="Open the demo of seal-gui with files"><img src="media/seal-gui-files-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Paste a secret into a chat, encrypted</h3>
+            <p>The Text tab turns a password into a block of text. Paste it anywhere: it is useless without the key of the person it is for.</p>
+          </div>
+          <a class="plate" href="media/seal-gui-text-encrypt.mp4" data-auto data-name="seal-gui" aria-label="Open the demo of seal-gui with text"><img src="media/seal-gui-text-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Back up to a file that only your team can open</h3>
+            <p><a href="tools.html#seal">seal</a> takes the data from a pipe. It uses the age format, so you are not locked in to this repo.</p>
+            <pre class="cmd" data-copy><code>tar cz docs | seal encrypt -R team.txt -o "docs-$(date -I).tar.gz.age"</code></pre>
+          </div>
+          <a class="plate" href="media/seal.mp4" data-auto data-name="seal" aria-label="Open the demo of seal"><img src="media/seal.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Say it on a private line</h3>
+            <p><a href="tools.html#whisper">whisper</a> connects two machines directly, with new keys each time and no history. It does not check who is at the other end, so use it on a network that you trust.</p>
+            <pre class="cmd"><code># on one machine
+whisper --wait --bind-to-all-interfaces
+
+# on the other one
+whisper --connect 192.168.1.50:2428</code></pre>
+          </div>
+          <a class="plate" href="media/whisper.mp4" data-auto data-name="whisper" aria-label="Open the demo of whisper"><img src="media/whisper.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#sharing">Next: move files</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="sharing">
+        <h2 tabindex="-1">Move files without a cable</h2>
+        <p class="lede">The file is on one device and you need it on the other. No cloud account, no cable, and no email to yourself.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Share a folder with every device in the house</h3>
+            <p><a href="tools.html#https">https</a> serves a folder over plain HTTP. Browse it from your phone, play the videos, or tick the files that you want and download them as one zip. Use it on a network that you trust: everyone on it can open the folder.</p>
+            <pre class="cmd" data-copy><code>https --path photos --host 0.0.0.0</code></pre>
+          </div>
+          <a class="plate" href="media/https-browser.mp4" data-auto data-name="https" aria-label="Open the demo of https"><img src="media/https-browser.webp" width="960" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Do not type the address on your phone</h3>
+            <p><a href="tools.html#qrcode">qrcode</a> prints a QR code in the terminal. It can also make one for your guest Wi-Fi.</p>
+            <pre class="cmd" data-copy><code>qrcode --text "http://192.168.1.50:4200"</code></pre>
+          </div>
+          <a class="plate" href="media/qrcode.mp4" data-auto data-name="qrcode" aria-label="Open the demo of qrcode"><img src="media/qrcode.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Shrink the photos, and forget where you took them</h3>
+            <p><a href="tools.html#imgx">imgx</a> resizes and converts a whole folder with every core of your machine. The new files do not keep the EXIF data, so the GPS position is gone.</p>
+            <pre class="cmd" data-copy><code>imgx photos/ --resize 50 --convert webp</code></pre>
+          </div>
+          <a class="plate" href="media/imgx.mp4" data-auto data-name="imgx" aria-label="Open the demo of imgx"><img src="media/imgx.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Put a file where only text fits</h3>
+            <p><a href="tools.html#b64">b64</a> makes one line that is ready for a YAML field or a CSS file. It also decodes Base64 that an email broke into pieces.</p>
+            <pre class="cmd" data-copy><code>b64 --wrap 0 logo.png</code></pre>
+          </div>
+          <a class="plate" href="media/b64.mp4" data-auto data-name="b64" aria-label="Open the demo of b64"><img src="media/b64.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#apis">Next: test an API</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="apis">
+        <h2 tabindex="-1">Test an API with data that looks real</h2>
+        <p class="lede">"John Doe" never finds the bug. Names in Japanese, expired tokens, and old files do.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Make up a person, an address, or a price</h3>
+            <p><a href="tools.html#mock">mock</a> generates test data in many languages. The Japanese names find the encoding bugs before a Japanese customer does.</p>
+            <pre class="cmd" data-copy><code>mock person.full-name --locale ja-jp</code></pre>
+          </div>
+          <a class="plate" href="media/mock.mp4" data-auto data-name="mock" aria-label="Open the demo of mock"><img src="media/mock.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Find out why the token stopped working</h3>
+            <p><a href="tools.html#jwt">jwt</a> shows the claims, and how long ago the token expired. It reads the token on your machine, so you do not paste it into a website. It does not check the signature.</p>
+            <pre class="cmd"><code>jwt eyJhbGciOiJIUzI1NiIsInR5cCI6...</code></pre>
+          </div>
+          <a class="plate" href="media/jwt.mp4" data-auto data-name="jwt" aria-label="Open the demo of jwt"><img src="media/jwt.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Read the timestamp</h3>
+            <p><a href="tools.html#ts">ts</a> turns 1700000000 into a date, in UTC and in your time zone. It also goes the other way.</p>
+            <pre class="cmd" data-copy><code>ts 1700000000</code></pre>
+          </div>
+          <a class="plate" href="media/ts.mp4" data-auto data-name="ts" aria-label="Open the demo of ts"><img src="media/ts.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Write the login request once</h3>
+            <p><a href="tools.html#whurl">whurl</a> lets one Hurl file include another one, so the token from your login goes to every request after it. The same files are your smoke test in CI.</p>
+            <pre class="cmd" data-copy><code>whurl run shop order --test</code></pre>
+          </div>
+          <a class="plate" href="media/whurl.mp4" data-auto data-name="whurl" aria-label="Open the demo of whurl"><img src="media/whurl.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Make a file from last January</h3>
+            <p>Code that deletes old files needs old files. <a href="tools.html#touch">touch</a> makes one on every system, Windows included. Do you need 500 IDs too? That is <a href="tools.html#guid">guid</a>, with <code>-m 500</code>.</p>
+            <pre class="cmd" data-copy><code>touch -d "2024-01-15 10:30:00" cache.bin</code></pre>
+          </div>
+          <a class="plate" href="media/touch.mp4" data-auto data-name="touch" aria-label="Open the demo of touch"><img src="media/touch.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#streams">Next: watch a stream</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="streams">
+        <h2 tabindex="-1">See what flows through Event Hubs and MQTT</h2>
+        <p class="lede">Something sent the message. Something else says that it never came. Now you can look.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Watch the events arrive</h3>
+            <p><a href="tools.html#eh-gui">eh-gui</a> shows the events of an Azure Event Hub while they arrive, and keeps each one in an archive on your machine. Filter the list, open an event, and copy its body.</p>
+          </div>
+          <a class="plate" href="media/eh-gui-read.mp4" data-auto data-name="eh-gui" aria-label="Open the demo of eh-gui with a live list"><img src="media/eh-gui-read.webp" width="960" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Search last night's events today</h3>
+            <p>The archive stays when the connection closes. Search it, then export what you found to text, CSV, or JSON.</p>
+          </div>
+          <a class="plate" href="media/eh-gui-export.mp4" data-auto data-name="eh-gui" aria-label="Open the demo of eh-gui with an export"><img src="media/eh-gui-export.webp" width="960" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Send test events from a template</h3>
+            <p><a href="tools.html#eh">eh</a> does the same work in a terminal. A template gives each event its own values, and a dry run shows them before you send anything.</p>
+            <pre class="cmd" data-copy><code>eh send --template --dry-run -n 3 --body-file order-template.json</code></pre>
+          </div>
+          <a class="plate" href="media/eh.mp4" data-auto data-name="eh" aria-label="Open the demo of eh"><img src="media/eh.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>The same window, for MQTT</h3>
+            <p><a href="tools.html#mqtt-gui">mqtt-gui</a> does this for an MQTT broker: read topics, search the archive, export, and publish.</p>
+          </div>
+          <a class="plate" href="media/mqtt-gui.mp4" data-auto data-name="mqtt-gui" aria-label="Open the demo of mqtt-gui"><img src="media/mqtt-gui.webp" width="960" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Chain a topic into jq</h3>
+            <p><a href="tools.html#mqtt">mqtt</a> prints one payload for each line, so the next program in the pipe can read them.</p>
+            <pre class="cmd" data-copy><code>mqtt read -t 'home/#' --payload-only | jq .</code></pre>
+          </div>
+          <a class="plate" href="media/mqtt.mp4" data-auto data-name="mqtt" aria-label="Open the demo of mqtt"><img src="media/mqtt.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#network">Next: blame the network</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="network">
+        <h2 tabindex="-1">Prove that the network is the problem</h2>
+        <p class="lede">"It works here" ends the conversation. A spreadsheet with a timestamp on each lost packet starts a better one.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Let it run all night</h3>
+            <p><a href="tools.html#pingx">pingx</a> writes one line for each ping, with the time, and a line with the loss every minute. Open the file in a spreadsheet in the morning.</p>
+            <pre class="cmd" data-copy><code>pingx 192.168.1.1 -T -D -o csv -e 60 &gt; overnight.csv</code></pre>
+          </div>
+          <a class="plate" href="media/pingx.mp4" data-auto data-name="pingx" aria-label="Open the demo of pingx"><img src="media/pingx.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Let it run all year</h3>
+            <p><a href="tools.html#netquality">netquality</a> checks your connection every minute and your speed every four hours. It keeps a year of results, and sends a Telegram message when the speed drops or the connection is back.</p>
+            <pre class="cmd" data-copy><code>netquality --config netquality.json</code></pre>
+          </div>
+          <a class="plate" href="media/netquality.mp4" data-auto data-name="netquality" aria-label="Open the demo of netquality"><img src="media/netquality.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#repo">Next: guard a repo</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="repo">
+        <h2 tabindex="-1">Keep bad packages and hidden characters out of a repo</h2>
+        <p class="lede">Some problems pass every review, because nobody can see them. These tools can.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Check every dependency in one command</h3>
+            <p><a href="tools.html#dep-check">dep-check</a> reads your lock files and asks three public databases about each package. It returns 1 when a package has a known vulnerability or a malware report, so your pipeline can stop there.</p>
+            <pre class="cmd" data-copy><code>dep-check --all</code></pre>
+          </div>
+          <a class="plate" href="media/dep-check.mp4" data-auto data-name="dep-check" aria-label="Open the demo of dep-check"><img src="media/dep-check.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Check a package before you install it</h3>
+            <p>Paste a list into <a href="tools.html#dep-check-gui">dep-check-gui</a> and read one row for each package.</p>
+          </div>
+          <a class="plate" href="media/dep-check-gui.mp4" data-auto data-name="dep-check-gui" aria-label="Open the demo of dep-check-gui"><img src="media/dep-check-gui.webp" width="760" height="720" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Catch the characters that nobody sees</h3>
+            <p>Text from a web page or a chat can carry zero-width characters. <a href="tools.html#remove-zw">remove-zw</a> finds them, removes them, and returns 1 in a check. Use <a href="tools.html#cat">cat</a> with <code>-A</code> to look at them. In PowerShell, type <code>cat.exe</code>.</p>
+            <pre class="cmd" data-copy><code>remove-zw --check --recursive src</code></pre>
+          </div>
+          <a class="plate" href="media/remove-zw.mp4" data-auto data-name="remove-zw" aria-label="Open the demo of remove-zw"><img src="media/remove-zw.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Keep the junk out of the commit</h3>
+            <p><a href="tools.html#gitignore">gitignore</a> looks at your project and writes the <code>.gitignore</code> that it needs. With <code>--ai</code>, it also covers the local files of Claude Code, Aider, and Gemini CLI.</p>
+            <pre class="cmd" data-copy><code>gitignore --ai</code></pre>
+          </div>
+          <a class="plate" href="media/gitignore.mp4" data-auto data-name="gitignore" aria-label="Open the demo of gitignore"><img src="media/gitignore.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="#agents">Next: help your agent</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+
+      <section class="chapter" id="agents">
+        <h2 tabindex="-1">Give your AI agent a voice and a bell</h2>
+        <p class="lede">The agent finished ten minutes ago. You were still watching the other screen.</p>
+        <div class="recipe lead">
+          <div>
+            <h3>Hear it</h3>
+            <p><a href="tools.html#speak">speak</a> says a text aloud through your own speech server. Ask your agent to read you the summary while you get a coffee. It comes with an agent skill.</p>
+            <pre class="cmd" data-copy><code>speak 'The build is green.'</code></pre>
+          </div>
+          <a class="plate" href="media/speak-gui.mp4" data-auto data-name="speak" aria-label="Open the demo of speak"><img src="media/speak-gui.webp" width="720" height="560" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>See it</h3>
+            <p><a href="tools.html#alert">alert</a> opens a window on top of everything else and waits until you close it. "Ping me when you're done" now works. It comes with an agent skill too.</p>
+            <pre class="cmd" data-copy><code>alert --title "Build" "The build is green."</code></pre>
+          </div>
+          <a class="plate" href="media/alert.mp4" data-auto data-name="alert" aria-label="Open the demo of alert"><img src="media/alert.webp" width="440" height="220" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Check what it wants to install</h3>
+            <p>An agent can suggest a package that is old, unsafe, or not real. <a href="tools.html#dep-check">dep-check</a> gives it the facts as JSON before the install.</p>
+            <pre class="cmd" data-copy><code>dep-check -e npm --format json left-pad@1.3.0</code></pre>
+          </div>
+          <a class="plate" href="media/dep-check.mp4" data-auto data-name="dep-check" aria-label="Open the demo of dep-check"><img src="media/dep-check.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <div class="recipe">
+          <div>
+            <h3>Clean what it wrote</h3>
+            <p>Generated text can carry invisible characters. <a href="tools.html#remove-zw">remove-zw</a> reads it from a pipe or cleans the files in place.</p>
+            <pre class="cmd" data-copy><code>remove-zw --in-place notes</code></pre>
+          </div>
+          <a class="plate" href="media/remove-zw.mp4" data-auto data-name="remove-zw" aria-label="Open the demo of remove-zw"><img src="media/remove-zw.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        </div>
+        <p class="onward"><a class="more" href="tools.html">See all the tools</a><a class="more alone" href="#pains">Show all the pains</a></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/brenordv/rusted-toolbox">GitHub</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/releases/latest">Download</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/privacy-and-observability.md">Privacy</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/LICENSE.md">License</a></li>
+    </ul>
+    <p>This site sets no cookies and loads nothing from other hosts. GitHub hosts it, and logs the IP addresses of visitors for security.</p>
+  </div>
+</footer>
+</body>
+</html>

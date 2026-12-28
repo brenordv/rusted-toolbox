@@ -1,61 +1,85 @@
-# Rusted Toolbox 🦀
-This is a collection of free command-line tools I made in an attempt to learn Rust.
+# Rusted Toolbox 🧰
+This repo is like a Swiss Army knife, or an Omni-tool (if you like Mass Effect), of command-line tools.
+I think you will find at least one tool here that is useful for your use case.
 
-We currently have the following tools:
-1. A tool to read the [public info on JWT tokens](crates/tools/tool-jwt/readme.md);
-2. An Azure Event Hubs tool called [eh](crates/tools/tool-eh/readme.md): `eh read` captures events into a local archive (it replaces `eh-read`), `eh export` writes them to txt, csv, or json (it replaces `eh-export`), and `eh send` publishes test events. [eh-gui](crates/tools/tool-eh-gui/readme.md) does both in a GPU-drawn desktop window built on Rune, and searches the archive;
-3. A [CSV data normalizer](crates/tools/tool-csvn/readme.md) tool;
-4. A tool that [splits large files](crates/tools/tool-csv-split/readme.md) (including CSV) into smaller ones;
-5. A tool [that searches for multiple terms](crates/tools/tool-get-lines/readme.md) inside a text file and creates one output file per search term;
-6. A tool that mimics the [cat](crates/tools/tool-cat/readme.md) command from Unix (useful on Windows);
-7. A tool that mimics the [touch](crates/tools/tool-touch/readme.md) command from Unix (also useful on Windows);
-8. A tool that [generates GUID](crates/tools/tool-guid/readme.md) (uuidv4) in the terminal with some nice options;
-9. A tool that [converts unix timestamp](crates/tools/tool-timestamp/readme.md) to readable format and vice versa;
-10. A lightweight [HTTP server](crates/tools/tool-http-server/readme.md) for serving static files during development;
-11. A [mock data generator](crates/tools/tool-mock/readme.md) for creating test data with various types of realistic information;
-12. A bare-bones, fully private, encrypted P2P chat tool called [Whisper](crates/tools/tool-whisper/readme.md);
-13. A tool called [Gitignore](crates/tools/tool-gitignore/readme.md) that generates/updates the `.gitignore` file of your project automatically;
-14. An image editor called [IMGx](crates/tools/tool-image/readme.md) that allows you to quickly do common operations like resizing, converting to another format, and to greyscale;
-15. An [MQTT cli tool](crates/tools/tool-mqtt/readme.md) that can be used to quickly send or receive messages from a specific topic;
-16. A tool to generate [QRCodes](crates/tools/tool-qrcode/readme.md) that, as the name suggests, can be used to generate QRCodes to file or just print them to the terminal;
-17. A [lookup](crates/tools/tool-lookup/readme.md) tool that can either find text in multiple files or find files where the filename contains a specific text/pattern/regex;
-18. A tool that is like ping, but with extra features. It is called [pingx](crates/tools/tool-pingx/readme.md);
-19. A wrapper tool called [Whurl](crates/tools/tool-whurl/readme.md), that allows referencing one hurl file in another;
-20. A drop-in replacement for base64 called [b64](crates/tools/tool-b64/readme.md) that comes with a few extra features;
-21. A network quality monitor called [netquality](crates/tools/tool-netquality/readme.md) that checks connectivity and speed, and reports when things are not as expected;
-22. A tool called [remove-zw](crates/tools/tool-remove-zw/readme.md) that removes zero-width Unicode format characters and a leading byte-order mark (BOM) from text, with a `--dry-run` preview and a `--check` mode for pipelines;
-23. A tool that mimics the [head](crates/tools/tool-head/readme.md) command from Unix (also useful on Windows);
-24. A tool that mimics the [tail](crates/tools/tool-tail/readme.md) command from Unix, including follow mode (also useful on Windows);
-25. A regex value extractor called [rxget](crates/tools/tool-rxget/readme.md) that pulls matched values out of text files, with per-file or per-run uniqueness and optional filename prefixes;
-26. A file encryption tool called [seal](crates/tools/tool-seal/readme.md) that seals files to `age1...` public keys and opens them with identity files (the age format, key-based only).
-27. A desktop companion to seal called [seal-gui](crates/tools/tool-seal-gui/readme.md): the same key-based age encryption in a GPU-drawn window built on Rune, with text sealing to ASCII armor, drag-and-drop file batches, key generation, and a saved recipient book.
-28. A text-to-speech client called [speak](crates/tools/tool-speak/readme.md) that sends text (an argument, or stdin) to a speech server you run and plays the audio, so an agent can say an explanation aloud. `speak --gui` opens a window to try a text and change the settings. It ships with an agent skill.
-29. A desktop alert called [alert](crates/tools/tool-alert/readme.md) that shows a window above your other windows with a message, an optional title, and an optional sound, and waits until you close it, so an agent can ping you when it is done. It ships with an agent skill.
-30. A dependency vulnerability checker called [dep-check](crates/tools/tool-dep-check/readme.md) that asks OSV.dev, deps.dev, and the GitHub Advisory Database about the packages of one ecosystem (Cargo, NuGet, PyPI, npm, RubyGems), given as arguments or on stdin, and prints one merged report as text or JSON with vulnerabilities, malicious-package advisories, and supply-chain facts. Its exit code says whether anything was found.
-31. A window for dep-check called [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md): pick an ecosystem, paste the packages, press Check, and read one row per package with its badge, findings, and supply-chain facts, from the same engine and rate-limit file as the CLI.
+I try to always stay on top of things, and to keep every tool updated, bug free, and vulnerability free.
 
-## Ok, but why?
-Well, three main reasons:
-- **1st**: I have a few tools and helpers made using Go, like my [Azure Eventhub Tools](https://github.com/brenordv/azure-eventhub-tools),
-the [go Whisper](https://github.com/brenordv/go-whisper), [gitignore](https://github.com/brenordv/gitignore), and the [go help tools](https://github.com/brenordv/go-help).
+If you are into AI or automation, many of these tools fit straight into your agents and pipelines.
 
-While I love Golang, it had a few incidents where malicious software was sneakily added to legit packages:
+**[Visit the website](https://brenordv.github.io/rusted-toolbox/)** to see the tools at work, or
+**[download them](https://github.com/brenordv/rusted-toolbox/releases/latest)** for Windows, Linux, and macOS.
+
+| Tool | Idea | Interface | Reads STDIN | Pipeline | AI-ready |
+|---|---|---|---|---|---|
+| [alert](crates/tools/tool-alert/readme.md) | [\[Demo\]](crates/tools/tool-alert/readme.md#demo) Show a message above your other windows, and wait until you close it | CLI + GUI | No | No | Yes |
+| [b64](crates/tools/tool-b64/readme.md) | [\[Demo\]](crates/tools/tool-b64/readme.md#demo) Encode and decode Base64 | CLI | Yes | Yes | Yes |
+| [cat](crates/tools/tool-cat/readme.md) | [\[Demo\]](crates/tools/tool-cat/readme.md#demo) Print files, and show the characters that you cannot see | CLI | Yes | Yes | Yes |
+| [csv-split](crates/tools/tool-csv-split/readme.md) | [\[Demo\]](crates/tools/tool-csv-split/readme.md#demo) Split a large file or CSV into smaller ones | CLI | No | Yes | Yes |
+| [csvn](crates/tools/tool-csvn/readme.md) | [\[Demo\]](crates/tools/tool-csvn/readme.md#demo) Fill the blanks and repair the rows of a CSV | CLI | No | Yes | Yes |
+| [dep-check](crates/tools/tool-dep-check/readme.md) | [\[Demo\]](crates/tools/tool-dep-check/readme.md#demo) Find known vulnerabilities in your dependencies | CLI | Yes | Yes | Yes |
+| [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md) | [\[Demo\]](crates/tools/tool-dep-check-gui/readme.md#demo) The same check as dep-check, in a window | GUI | No | No | No |
+| [eh](crates/tools/tool-eh/readme.md) | [\[Demo\]](crates/tools/tool-eh/readme.md#demo) Read, archive, export, and send Azure Event Hubs events | CLI | Yes | Yes | Yes |
+| [eh-gui](crates/tools/tool-eh-gui/readme.md) | [\[Demo\]](crates/tools/tool-eh-gui/readme.md#demo) Watch, search, export, and send events in a window | GUI | No | No | No |
+| [get-lines](crates/tools/tool-get-lines/readme.md) | [\[Demo\]](crates/tools/tool-get-lines/readme.md#demo) Search for many terms in one pass, with one output file for each term | CLI | No | Yes | Yes |
+| [gitignore](crates/tools/tool-gitignore/readme.md) | [\[Demo\]](crates/tools/tool-gitignore/readme.md#demo) Create or update the `.gitignore` of a project | CLI | No | Yes | Yes |
+| [guid](crates/tools/tool-guid/readme.md) | [\[Demo\]](crates/tools/tool-guid/readme.md#demo) Generate GUIDs (UUID v4) | CLI | No | Yes | Yes |
+| [head](crates/tools/tool-head/readme.md) | [\[Demo\]](crates/tools/tool-head/readme.md#demo) Print the start of a file | CLI | Yes | Yes | Yes |
+| [https](crates/tools/tool-http-server/readme.md) | [\[Demo\]](crates/tools/tool-http-server/readme.md#demo) Serve a folder over HTTP | CLI | No | No | Yes |
+| [imgx](crates/tools/tool-image/readme.md) | [\[Demo\]](crates/tools/tool-image/readme.md#demo) Resize, convert, and grayscale many images at once | CLI | No | Yes | Yes |
+| [jwt](crates/tools/tool-jwt/readme.md) | [\[Demo\]](crates/tools/tool-jwt/readme.md#demo) Read the claims and the expiry of a JWT | CLI | No | Yes | Yes |
+| [lookup](crates/tools/tool-lookup/readme.md) | [\[Demo\]](crates/tools/tool-lookup/readme.md#demo) Find text in files, or find files by name | CLI | No | Yes | Yes |
+| [mock](crates/tools/tool-mock/readme.md) | [\[Demo\]](crates/tools/tool-mock/readme.md#demo) Generate realistic test data | CLI | No | Yes | Yes |
+| [mqtt](crates/tools/tool-mqtt/readme.md) | [\[Demo\]](crates/tools/tool-mqtt/readme.md#demo) Read, archive, export, and publish MQTT messages | CLI | Yes | Yes | Yes |
+| [mqtt-gui](crates/tools/tool-mqtt-gui/readme.md) | [\[Demo\]](crates/tools/tool-mqtt-gui/readme.md#demo) Watch, search, export, and publish messages in a window | GUI | No | No | No |
+| [netquality](crates/tools/tool-netquality/readme.md) | [\[Demo\]](crates/tools/tool-netquality/readme.md#demo) Monitor your connection, and report when it gets worse | CLI | No | No | Yes |
+| [pingx](crates/tools/tool-pingx/readme.md) | [\[Demo\]](crates/tools/tool-pingx/readme.md#demo) Ping with timestamps, statistics, and CSV or JSON output | CLI | No | Yes | Yes |
+| [qrcode](crates/tools/tool-qrcode/readme.md) | [\[Demo\]](crates/tools/tool-qrcode/readme.md#demo) Make a QR code in the terminal or in a file | CLI | No | Yes | Yes |
+| [remove-zw](crates/tools/tool-remove-zw/readme.md) | [\[Demo\]](crates/tools/tool-remove-zw/readme.md#demo) Remove invisible characters from text | CLI | Yes | Yes | Yes |
+| [rxget](crates/tools/tool-rxget/readme.md) | [\[Demo\]](crates/tools/tool-rxget/readme.md#demo) Extract the values that a regex matches | CLI | Yes | Yes | Yes |
+| [seal](crates/tools/tool-seal/readme.md) | [\[Demo\]](crates/tools/tool-seal/readme.md#demo) Encrypt files for the people that you name | CLI | Yes | Yes | Yes |
+| [seal-gui](crates/tools/tool-seal-gui/readme.md) | [\[Demo\]](crates/tools/tool-seal-gui/readme.md#demo) The same encryption as seal, for text and files, in a window | GUI | No | No | No |
+| [speak](crates/tools/tool-speak/readme.md) | [\[Demo\]](crates/tools/tool-speak/readme.md#demo) Say text aloud through your own speech server | CLI + GUI | Yes | Yes | Yes |
+| [tail](crates/tools/tool-tail/readme.md) | [\[Demo\]](crates/tools/tool-tail/readme.md#demo) Print the end of a file, or follow it while it grows | CLI | Yes | Yes | Yes |
+| [touch](crates/tools/tool-touch/readme.md) | [\[Demo\]](crates/tools/tool-touch/readme.md#demo) Create files, and set their timestamps | CLI | No | Yes | Yes |
+| [ts](crates/tools/tool-timestamp/readme.md) | [\[Demo\]](crates/tools/tool-timestamp/readme.md#demo) Convert Unix timestamps to dates, and dates to timestamps | CLI | No | Yes | Yes |
+| [whisper](crates/tools/tool-whisper/readme.md) | [\[Demo\]](crates/tools/tool-whisper/readme.md#demo) Chat with one person, encrypted end to end, with no server between you | CLI | No | No | No |
+| [whurl](crates/tools/tool-whurl/readme.md) | [\[Demo\]](crates/tools/tool-whurl/readme.md#demo) Run Hurl files that include other Hurl files | CLI | No | Yes | Yes |
+
+What the last three columns mean:
+
+- **Reads STDIN**: you can pipe data into the tool. Three of the tools read a pipe only when you ask for it: use
+  `eh send --body-file -`, `mqtt publish --message-file -`, and `-` as the target of `rxget`.
+- **Pipeline**: the tool runs without a person, ends by itself, and returns a non-zero exit code when it fails.
+- **AI-ready**: an agent can start the tool, does not have to answer prompts, and gets text, a file, or an exit code back.
+  `alert` and `speak` also ship with an agent skill.
+
+Some results are not failures, so these tools return 0 for them. Read the output instead:
+
+- `get-lines`, `lookup`, and `rxget`: nothing matched.
+- `jwt`: the token has expired. `jwt` does not check the signature.
+- `pingx`: all the packets were lost.
+
+## Inspiration for the repo
+I had different tools spread across many repositories and written in different stacks. There were tools and helpers in Go,
+like my [Azure Event Hubs tools](https://github.com/brenordv/azure-eventhub-tools),
+[go Whisper](https://github.com/brenordv/go-whisper), [gitignore](https://github.com/brenordv/gitignore), and the
+[go help tools](https://github.com/brenordv/go-help). The
+[JWT decoder](https://github.com/brenordv/python-snippets/tree/master/jwt_decoder_cli) was in Python, and csv-split started
+as a PowerShell script in a blog post. To set up a new machine, I had to visit all of them.
+
+Then malicious code started to appear in legitimate packages of the Go ecosystem:
 1. https://thehackernews.com/2025/02/malicious-go-package-exploits-module.html
 2. https://thehackernews.com/2025/03/seven-malicious-go-packages-found.html
 
-So I decided to recreate them using Rust. I'm not abandoning Go or saying we shouldn't use it or anything like that. 
-I still love Go, I'm using those incidents as an opportunity to improve my knowledge in another great programming 
-language and centralizing my tools and helpers in one place.
+I still love Go, and this can happen in any ecosystem. But it made me look at how many places I had to watch, and at how
+often I moved between Linux, macOS, and Windows. That was enough for me to centralize everything in a single repo that is
+easy to manage.
 
-- **2nd**: I use a couple of tools that are spread around a bunch of repositories, and that's a bit annoying to set up on new
-machines. So I also ported the [JWT decoder tool](https://github.com/brenordv/python-snippets/tree/master/jwt_decoder_cli) that I created using Python, and the csv-split tool is an evolution of
-a powershell script I wrote a long time ago in a blog post.
-
-- **3rd**: Nice to have all the tools in a single repository, and being able to generate a cross-platform executable, which
-helps a lot when you have to use Linux, MacOS, and Windows machines frequently.
+Now all the tools are in a single stack. They share the same libraries, the same tests, and the same checks, so I can keep
+all of them updated and safe more easily.
 
 ## Use cases
-The list above says what each tool is. This section is about what they are good for: the tricks that are not
+The table above says what each tool is. This section is about what they are good for: the tricks that are not
 obvious from the flag list, and what happens when you point the tools at each other. Unless a tool says
 otherwise, stdout carries only data and diagnostics go to stderr, so chaining them works the way you'd hope.
 (`eh` has its own readme and is skipped here.)
@@ -109,16 +133,17 @@ otherwise, stdout carries only data and diagnostics go to stderr, so chaining th
   the safe folder at whatever Dropbox, OneDrive, or Syncthing replicates. Every file is encrypted to your
   public key before the sync client sees it, and the watching machine never holds a secret key. That is
   end-to-end encrypted cloud backup assembled from parts you already have.
-- **seal in a cron job**: `tar cz docs | seal encrypt -R team.txt -o docs.tar.gz.age` backs up to a file that
-  several named people can open and nobody else. Since seal implements the age format, the archives also open
-  with `age` or `rage`; no lock-in to this repo.
+- **seal in a cron job**: `tar cz docs | seal encrypt -R team.txt -o "docs-$(date -I).tar.gz.age"` backs up to
+  a file that several named people can open and nobody else. seal does not replace an existing file, so the
+  date gives each day its own archive. Since seal implements the age format, the archives also open with `age`
+  or `rage`; no lock-in to this repo.
 - **seal-gui for the colleague who will not touch a terminal**: they get drag-and-drop file batches, a
   recipient book, and a Text tab that turns a secret into ASCII armor ready to paste into chat; you stay on
   the CLI. Both speak the same format, so files cross between them freely.
 - **whisper instead of pasting credentials into chat**: spin up a direct encrypted session between two
-  machines (`whisper --wait` on one, `whisper --connect host:2428` on the other), exchange the secret, close
-  it. Fresh keys per session, no server in the middle, no history written anywhere; compare the displayed
-  fingerprints out loud and you have also ruled out a man in the middle.
+  machines (`whisper --wait --bind-to-all-interfaces` on one, `whisper --connect host:2428` on the other),
+  exchange the secret, close it. Fresh keys per session, no server in the middle, no history written anywhere.
+  `whisper` does not check who is at the other end, so use it on a network that you trust.
 - **qrcode for the guest network**: `qrcode --wifi-ssid Guest --wifi-password "..." -f svg -o guest-wifi`
   makes a printable vector QR; frame it by the door and stop dictating the password. The terminal output mode
   is also the fastest way to get a URL from an SSH session onto your phone.
@@ -140,9 +165,9 @@ otherwise, stdout carries only data and diagnostics go to stderr, so chaining th
   run start so it never sits in a file, and `--test --json report.json` turns the same collection into a
   post-deploy smoke test for CI.
 - **mqtt + mock as a fake sensor fleet**:
-  `mqtt post --host localhost --topic home/office/temp --message "$(mock random.float --min 18 --max 26 --precision 1)"`
+  `mqtt publish --topic home/office/temp --message "$(mock random.float --min 18 --max 26 --precision 1)"`
   in a loop feeds a dashboard before the hardware exists. On the read side, payloads print one per line with
-  logs on stderr, so `mqtt read --host broker --topic "home/+/temp" | jq .` works as-is.
+  logs on stderr, so `mqtt read --topic "home/+/temp" --payload-only | jq .` works as-is.
 - **touch -d for time travel**: code that acts on file age (cache eviction, "stale after 30 days" cleanup) is
   a pain to test until you manufacture old files: `touch -d "2024-01-15 10:30:00" cache.bin`. And
   `touch -r original.txt edited.txt` copies timestamps from a reference file, so a bulk edit does not make
@@ -167,70 +192,9 @@ otherwise, stdout carries only data and diagnostics go to stderr, so chaining th
   and exports to OpenTelemetry for a Grafana dashboard. Run the Docker image on any always-on box and the next
   support call to your ISP comes with receipts.
 
-## Demos
-Each terminal tool's readme has a Demo section with a short recording of the tool at work:
-[b64](crates/tools/tool-b64/readme.md#demo), [cat](crates/tools/tool-cat/readme.md#demo),
-[csv-split](crates/tools/tool-csv-split/readme.md#demo), [csvn](crates/tools/tool-csvn/readme.md#demo),
-[dep-check](crates/tools/tool-dep-check/readme.md#demo), [eh](crates/tools/tool-eh/readme.md#demo),
-[get-lines](crates/tools/tool-get-lines/readme.md#demo), [gitignore](crates/tools/tool-gitignore/readme.md#demo),
-[guid](crates/tools/tool-guid/readme.md#demo), [head](crates/tools/tool-head/readme.md#demo),
-[https](crates/tools/tool-http-server/readme.md#demo), [imgx](crates/tools/tool-image/readme.md#demo),
-[jwt](crates/tools/tool-jwt/readme.md#demo), [lookup](crates/tools/tool-lookup/readme.md#demo),
-[mock](crates/tools/tool-mock/readme.md#demo), [mqtt](crates/tools/tool-mqtt/readme.md#demo),
-[netquality](crates/tools/tool-netquality/readme.md#demo), [pingx](crates/tools/tool-pingx/readme.md#demo),
-[qrcode](crates/tools/tool-qrcode/readme.md#demo), [remove-zw](crates/tools/tool-remove-zw/readme.md#demo),
-[rxget](crates/tools/tool-rxget/readme.md#demo), [seal](crates/tools/tool-seal/readme.md#demo),
-[speak](crates/tools/tool-speak/readme.md#demo), [tail](crates/tools/tool-tail/readme.md#demo),
-[touch](crates/tools/tool-touch/readme.md#demo), [ts](crates/tools/tool-timestamp/readme.md#demo),
-[whisper](crates/tools/tool-whisper/readme.md#demo), and [whurl](crates/tools/tool-whurl/readme.md#demo).
-The desktop tools have one too, recorded in their demo modes:
-[alert](crates/tools/tool-alert/readme.md#demo),
-[dep-check-gui](crates/tools/tool-dep-check-gui/readme.md#demo),
-[eh-gui](crates/tools/tool-eh-gui/readme.md#demo), and
-[seal-gui](crates/tools/tool-seal-gui/readme.md#demo); speak's readme shows its window as well.
-
-## Where tools keep their data
-Every tool keeps what it saves in a folder named after it under `~/.rusted-toolbox` in your home
-folder: `~/.rusted-toolbox/<tool>` (`%USERPROFILE%\.rusted-toolbox\<tool>` on Windows). On Linux
-and macOS the tool folders are created readable by you only.
-
-| What | Where | To put it somewhere else |
-|---|---|---|
-| Log files: with `--log-to-file`, and always for alert, dep-check-gui, eh-gui, seal-gui, and `speak --gui` | `~/.rusted-toolbox/<tool>/logs` (with no home folder, `.rusted-toolbox/<tool>/logs` in the current folder) | nothing |
-| speak's settings | `~/.rusted-toolbox/speak/config.json` | nothing, on purpose |
-| seal-gui's settings (the recipient book) | `~/.rusted-toolbox/seal-gui/config.json` | nothing |
-| eh and eh-gui's profiles (one workspace for both) | `~/.rusted-toolbox/eh/profiles` | `EH_WORKSPACE` (an absolute folder) |
-| netquality's database | `~/.rusted-toolbox/netquality/netquality.db` | `--db-path`, or `db_path` in its config file |
-| dep-check and dep-check-gui's rate-limit blocks (when each service may be asked again; nothing else) | `~/.rusted-toolbox/dep-check/rate-limits.json` | nothing |
-
-Older versions kept these elsewhere, and each tool moves what it finds in its old default place on
-its first start, logging a warning that names both places. A place you chose with `EH_WORKSPACE`,
-`--db-path`, or `db_path` is never a source.
-
-- Log folders were `~/.<tool>/logs`. They are not moved: with names like `~/.cat` or `~/.ts`, the
-  folder may belong to another program. Delete the ones that hold only this toolbox's logs.
-- speak's settings were in `~/.rusted-toolbox/tool-speak`; the empty `tool-speak` folder left
-  behind can be deleted.
-- seal-gui's settings were in `%APPDATA%\seal\` on Windows, `$XDG_CONFIG_HOME/seal/` or
-  `~/.config/seal/` elsewhere. Only a file carrying seal's marker is moved; anything else there is
-  left alone.
-- eh's profiles were in `~/.eh/profiles`. The whole folder moves in one rename the first time eh or
-  eh-gui looks for the workspace. Upgrade eh and eh-gui together: an older one keeps reading the
-  old folder.
-- netquality's database was `netquality.db` next to the executable. **Stop every running
-  netquality before the first start of the new version**: a database moved under a running
-  netquality on Linux or macOS can be corrupted. While a `-journal`, `-wal`, or `-shm` file sits
-  beside the old or the new database, nothing moves and the old one stays in use.
-
-When data cannot be moved (it is on another drive, the old place is a symbolic link), the tool
-keeps using the old place and warns on every start until you move it there yourself. When a file
-reached the new place but another program held the old one open, so it could not be removed
-(Windows), speak and seal-gui use the new one and warn on every start until you delete the old
-one, while netquality keeps using the old database until a later start finishes the move. When
-both places hold data, the tool uses the new one and warns on every start: copy what you need from
-the old one, then delete it. On a ReFS volume Windows can give two
-different files the same identity, which makes a copy in the old place look like the file that
-moved and gets it removed; back up data kept on ReFS before upgrading.
+## Privacy and observability
+The tools collect no data about you and send nothing to me. [Privacy and observability](privacy-and-observability.md) says
+where the tools connect, where they keep their data, and how to use OpenTelemetry with them.
 
 ## Installation
 ### Building all tools locally
@@ -269,6 +233,19 @@ Convenience command:
 curl -sSL https://raw.githubusercontent.com/brenordv/rusted-toolbox/refs/heads/master/convenience-build-macos.sh | bash
 ```
 
+#### Convenience build for Windows
+Convenience command, in PowerShell:
+```powershell
+irm https://raw.githubusercontent.com/brenordv/rusted-toolbox/refs/heads/master/convenience-build-windows.ps1 | iex
+```
+The script needs `git` and the Microsoft C++ build tools. When one of them is missing, the script stops and prints the
+command that installs it.
+
+`whurl` also needs `libxml2` from vcpkg, and LLVM. When the script cannot build `whurl`, it says so, leaves `whurl` out, and
+installs every other tool.
+
+In PowerShell, `cat` is an alias of `Get-Content`. Type `cat.exe` to use the tool.
+
 ## Contributing
 By the time I'm writing this, we have about 8.2 billion people in the world. Being optimistic, this means that the 
 chances of someone wanting to contribute (or maybe even use the tools here) are about `1:8,200,000,000` (that one 
@@ -276,17 +253,3 @@ person being me).
 
 Even so, I've created the [contributing readme](CONTRIBUTING.md) so future-me can remember how to organize things
 when I come back to this project after a while. 
-
-## License
-Everything under [GNU Public License V3](LICENSE.md). 
-
-TL;DR:
-1. Anyone can copy, modify, and distribute this software.
-2. You have to include the license and copyright notice with every distribution.
-3. You can use this software privately.
-4. You can use this software for commercial purposes.
-5. If you dare to build your business solely from this code, you risk open-sourcing the whole code base.
-6. If you modify it, you have to indicate changes made to the code.
-7. Any modifications of this code base MUST be distributed with the same license, GPLv3.
-8. This software is provided without a warranty.
-9. The software author or license cannot be held liable for any damage inflicted by the software.

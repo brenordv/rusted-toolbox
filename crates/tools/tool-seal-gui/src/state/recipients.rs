@@ -11,7 +11,8 @@ use std::fmt;
 
 /// What the window says about a key that does not parse; fixed words that never repeat what
 /// was typed.
-pub const MSG_BAD_KEY: &str = "Not a valid age public key (expected an age1... value).";
+pub const MSG_BAD_KEY: &str =
+    "Not a post-quantum age public key (expected age1pq1...; older age1... keys are refused).";
 
 /// A book entry's id for this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -150,7 +151,8 @@ impl RecipientPicker {
 pub enum RecipientIssue {
     /// Nothing checked and nothing pasted.
     None,
-    /// A checked entry's saved key does not parse (a hand-edited config file); its id.
+    /// A checked entry's saved key does not parse (an X25519 key from an earlier version, or a
+    /// hand-edited config file); its id.
     BadSavedKey(EntryId),
     /// The pasted key does not parse.
     BadOtherKey,

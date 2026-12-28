@@ -11,6 +11,7 @@ pub mod http;
 pub mod merge;
 pub mod offline;
 pub mod package;
+pub mod project_files;
 pub mod rate_limits;
 pub mod render;
 pub mod report;

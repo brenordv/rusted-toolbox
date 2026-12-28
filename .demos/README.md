@@ -10,7 +10,7 @@ crates/tools/<tool-folder>/.demo/
   browser/<stem>.mjs a Playwright browser clip, for a tool used in the browser (`https` only)
   browser/<stem>.gif its recording
   gui/<stem>.json    a Rune script, for a desktop tool with a demo binary (alert,
-                     dep-check-gui, eh-gui, seal-gui, speak)
+                     dep-check-gui, eh-gui, mqtt-gui, seal-gui, speak)
   gui/<stem>.gif     its recording
 ```
 
@@ -59,8 +59,8 @@ The rules:
   `lookup`), so build those too: `record.sh` checks only the tape's own tool, and a missing
   `cat` or `head` falls through to coreutils without failing. The other commands are `ls -go`
   in touch's tape, since touch prints nothing and no tool of ours shows file times (`-go`
-  leaves out the owner and group names), and tmux in whisper's, which runs the two sides of a
-  chat in two panes.
+  leaves out the owner and group names), a bare `echo` in seal's, which ends the line after
+  `head -c`, and tmux in whisper's, which runs the two sides of a chat in two panes.
 - Hidden setup (between `Hide` and `Show`) uses shell built-ins such as `export`, `cd`, and
   `printf`, plus `sleep`, `clear`, `mkdir`, `chmod`, `timeout`, `tmux`, and our own tools,
   never `cat`, `head`, `tail`, or `touch`: the prologue puts our binaries first on PATH, so
@@ -198,18 +198,18 @@ folder), `failed (server exit)`, `failed (browser)`, `failed (no video)`,
 
 A desktop tool records through its dev-only demo binary, which runs the real window over a
 temporary folder, with made-up services where the app would reach a service or a device:
-`eh-gui-demo`, `speak-demo`, `alert-demo`, `seal-gui-demo`, and `dep-check-gui-demo`, each
-built with its crate's `demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
+`eh-gui-demo`, `mqtt-gui-demo`, `speak-demo`, `alert-demo`, `seal-gui-demo`, and
+`dep-check-gui-demo`, each built with its crate's `demo` feature. Rune, the GUI framework, replays a script of timed taps and keys on the app's
 own renderer with no window on screen, and writes the frames to a video through ffmpeg;
 `record.sh gui` then turns the video into a GIF.
 
-A script is JSON in `.demo/gui/`. A tool whose demo has scenarios (eh-gui, speak) names the
-script `<scenario>--<name>.json`, and the scenario is the state the script starts from:
+A script is JSON in `.demo/gui/`. A tool whose demo has scenarios (eh-gui, mqtt-gui, speak) names
+the script `<scenario>--<name>.json`, and the scenario is the state the script starts from:
 `live--read.json` runs under `EH_GUI_DEMO=live`, `configured--compose.json` under
 `SPEAK_DEMO=configured` (the package name upper-cased, dashes as underscores, then `_DEMO`).
-Any other name sets no scenario, and the demo starts in its default one. eh-gui's scenarios
-are listed in its readme, under "Demo mode (development)"; speak's are `first-run` (the
-default) and `configured`.
+Any other name sets no scenario, and the demo starts in its default one. The readmes of eh-gui and
+mqtt-gui list their scenarios under "Demo mode (development)". The scenarios of speak are
+`first-run` (the default) and `configured`.
 
 ```json
 {"events": [
@@ -231,7 +231,7 @@ The rules:
   `\n` and `\u` escapes), `..`, or a string that starts with `/` or a drive letter: Rune hands
   a file dialog's answer to the app as written, and the demo writes where it points. Type a
   line break as a `key` event named `Enter`.
-- The window records at its own size (eh-gui 1280x800, seal-gui 980x720, dep-check-gui
+- The window records at its own size (eh-gui and mqtt-gui 1280x800, seal-gui 980x720, dep-check-gui
   760x720, speak 720x560, alert 440x220) with Rune's keycaps (the keys typed, bottom left) and a ripple at each tap. The GIF
   is at most 960 pixels wide; a narrower window keeps its size.
 - seal-gui's scripts answer its file dialogs with files from `.demo/` (`report.txt`), and the
@@ -247,8 +247,8 @@ bash .demos/record.sh gui tool-speak tool-alert
 ```
 
 `record.sh gui` builds each demo binary itself (`cargo build -p <package> --features demo
---bin <package>-demo --locked`, a debug build, which always has Rune's recording flags), then
-runs it once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
+--bin <package>-demo --locked`, a debug build, whose `demo` feature turns on Rune's recording
+flags), then runs it once per script with an allowlisted environment: PATH, Windows' own `SYSTEMROOT` and
 `WINDIR`, the scenario variable when the script names one, and `HOME`, `USERPROFILE`, `TMP`,
 `TEMP`, and `TMPDIR` all pointing at an empty home in the run folder. The demo's data folder
 lands there, which matters because eh-gui shows that folder's full path on screen, and no demo
@@ -259,8 +259,38 @@ refuses a `DEMO_TMP` inside your home folder or with a folder named after your u
 Besides `ok`, `ok (oversize)`, `failed (exit N)`, `failed (no binary)`, and `timed out`, a
 GUI script can report `failed (no video)`, `failed (gif encode)`, or `failed (no gif)`.
 
-Before committing, step through every frame. The demo's paths are short temporary ones, but
-eh-gui's inspector prints each message's time in UTC and in the machine's local time zone.
+Before committing, step through every frame. The demo's paths are short temporary ones, but the
+inspectors of eh-gui and mqtt-gui print each message's time in UTC and in the machine's local time
+zone.
+
+## Demos on the website
+
+The website in `docs/` does not use the GIFs. It plays an MP4 of a recording, with a WebP poster, and both are
+in `docs/media/`. The name of the two files is the stem of the GIF, except for these recordings:
+
+| Tool | Stem of the GIF | Name in `docs/media/` |
+|---|---|---|
+| dep-check-gui | `check` | `dep-check-gui` |
+| eh-gui | `live--read` | `eh-gui-read` |
+| eh-gui | `seeded-export--export` | `eh-gui-export` |
+| mqtt-gui | `live--read` | `mqtt-gui` |
+| seal-gui | `files-encrypt` | `seal-gui-files-encrypt` |
+| seal-gui | `text-encrypt` | `seal-gui-text-encrypt` |
+| speak | `configured--compose` | `speak-gui` |
+
+The website does not use the other recordings of a tool that is in this table. For `https`, it uses only the
+clip in a browser, `https-browser`. Make the two files again after you record a GIF again:
+
+```bash
+ffmpeg -i crates/tools/tool-b64/.demo/b64.gif -an -c:v libx264 -preset veryslow -crf 24 \
+  -tune animation -movflags +faststart \
+  -vf "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" docs/media/b64.mp4
+ffmpeg -sseof -0.25 -i docs/media/b64.mp4 -frames:v 1 -c:v libwebp -quality 82 \
+  -compression_level 6 docs/media/b64.webp
+```
+
+The poster is the last frame, because the last frame of a terminal demo shows the result. When the last frame
+shows an empty form, take the poster from a different time: use `-ss 6` in place of `-sseof -0.25`.
 
 ## Recording in CI
 

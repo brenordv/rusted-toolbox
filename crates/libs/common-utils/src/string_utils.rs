@@ -79,6 +79,27 @@ pub fn display_lines(text: &str) -> String {
         .join("\n")
 }
 
+/// `text` with its first letter capitalized, for a parser message shown on its own.
+pub fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The longest start of `text` that is at most `max` bytes and ends on a character boundary.
+pub fn cut_at_char_boundary(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// The most characters of a failure text a surface shows in place.
 pub const ERROR_PREVIEW_CHARS: usize = 140;
 
@@ -304,6 +325,33 @@ mod tests {
         #[case] expected: &str,
     ) {
         assert_eq!(display_lines(input), expected);
+    }
+
+    #[rstest]
+    #[case::lower_case("invalid time", "Invalid time")]
+    #[case::already_capitalized("Invalid time", "Invalid time")]
+    #[case::only_the_first_letter("a B c", "A B c")]
+    #[case::a_letter_that_grows("ßa", "SSa")]
+    #[case::a_digit_first("5 is too large", "5 is too large")]
+    #[case::empty("", "")]
+    fn sentence_capitalizes_the_first_letter(#[case] text: &str, #[case] expected: &str) {
+        assert_eq!(sentence(text), expected);
+    }
+
+    #[rstest]
+    #[case::shorter_than_the_limit("abc", 5, "abc")]
+    #[case::at_the_limit("abc", 3, "abc")]
+    #[case::past_the_limit("abcd", 3, "abc")]
+    #[case::inside_a_two_byte_letter("aé", 2, "a")]
+    #[case::inside_a_four_byte_letter("a\u{1F600}", 4, "a")]
+    #[case::nothing_fits("é", 1, "")]
+    #[case::empty("", 0, "")]
+    fn cut_at_char_boundary_never_splits_a_character(
+        #[case] text: &str,
+        #[case] max: usize,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(cut_at_char_boundary(text, max), expected);
     }
 
     #[rstest]

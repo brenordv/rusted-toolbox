@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.1
+- The `sequence` line of `OPTIONS_HELP` names no service. It ends with "(not a number the service
+  assigns)". It named the event hub, and tools for other services show the line.
+- The same line no longer says that the count starts "at app start".
+- `person.birthday` with an `age` gives a person who has that age today. It could give a person
+  who is one year younger, or a future date for the age 0.
+- `commerce.product-description` uses the correct verb form ("designed to increase revenue").
+
 ## 4.0.0
 - BREAKING: `DataType` gains `Guid` (`random.guid`), so an exhaustive `match` needs its arm.
   `random.guid` is a random GUID (UUID v4, lowercase with hyphens); `DataType::ALL` holds 33

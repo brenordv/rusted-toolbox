@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+- With `--host 0.0.0.0` or `--host ::`, the startup banner lists the addresses of the machine,
+  one `Reachable at http://<ip>:<port>` line for each. The list holds the addresses of the
+  network interfaces that are up, without loopback and link-local addresses. `--host 0.0.0.0` lists IPv4 addresses only, and
+  `--host ::` lists IPv6 addresses only. A specific `--host`
+  prints the same banner as before.
+- The server logs one line for each request at the default log level: client address, method,
+  path with query, status, size, and time. Before, the lines needed `--log-level info`, and the
+  size was the size of the request. `RUST_LOG=warn` hides the request lines.
+- The user agent of a request is in a line of its own at `--log-level debug`.
+- When a client stops a zip download, the server logs a warning and continues. The text
+  `ZipWriter::drop: failed to finalize archive` no longer shows.
+- A zip that fails because of a read error no longer opens as a complete archive on the client.
+- Zip entries have the modification time of their files. Before, each entry showed 1980-01-01.
+- When the port is in use, the tool prints one error and exits with code 1. Before, it printed
+  the `Server running at` line and then stopped with a panic.
+- A folder with an index file redirects `/folder` to `/folder/`, so the relative links of the page
+  work. The redirect keeps the query.
+- An index file that is a link to a file outside the root directory, or to a hidden file, is not
+  served.
+- On Windows, a request path with a drive, a network host, or a `:` gets a 404. Before, a path with
+  a network host made the server contact that host.
+- Listing links work for names that contain `:` or `\`, for example `backup:2026.txt`.
+- The links of a listing stay on the server when the request path starts with more than one slash.
+  Before, a browser read the link `//name` as the address of another host.
+- The help and the readme show `-o`, the short form of `--host`.
+
+## 2.9.0
+- Added media streaming capabilities. Now movies and audio files can be played directly in the browser.
+
 ## 2.8.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/https/logs` (they went to
   `~/.https/logs`). The old folder is not moved, since another program may use that name;

@@ -551,6 +551,199 @@ fn decrypt_batch_round_trips_into_a_chosen_folder() {
     );
 }
 
+/// Runs `request` to its answer; how each of its files ended, in order.
+fn file_results(worker: &Worker, request: JobRequest) -> Vec<FileResult> {
+    worker.submit.run(request).unwrap();
+    worker
+        .until_answer()
+        .into_iter()
+        .filter_map(|message| match message {
+            WorkerMsg::Job(JobEvent::FileFinished { result, .. }) => Some(result),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Writes `content` to `folder/name` under `root`, creating the folder; the file's path.
+fn file_in(root: &Path, folder: &str, name: &str, content: &[u8]) -> PathBuf {
+    let dir = root.join(folder);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    fs::write(&path, content).unwrap();
+    path
+}
+
+fn unsealed(sealed: &Path, identity_path: &Path) -> Vec<u8> {
+    let identities = keys::load_identities(&[identity_path.to_path_buf()]).unwrap();
+    let mut input = BufReader::new(File::open(sealed).unwrap());
+    let mut plaintext = Vec::new();
+    engine::decrypt(&identities, &mut input, &mut plaintext).unwrap();
+    plaintext
+}
+
+#[rstest]
+#[case::overwrite_on(true)]
+#[case::overwrite_off(false)]
+fn sealing_two_files_with_one_output_fails_the_second_and_keeps_the_first(#[case] overwrite: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let (identity_path, recipients) = identity_fixture(dir.path());
+    let first = file_in(dir.path(), "a", "x.txt", b"from a");
+    let second = file_in(dir.path(), "b", "x.txt", b"from b");
+    let out_dir = dir.path().join("out");
+    fs::create_dir(&out_dir).unwrap();
+
+    let results = file_results(
+        &start(),
+        JobRequest::EncryptFiles {
+            files: vec![first, second],
+            recipients,
+            out_dir: Some(out_dir.clone()),
+            overwrite,
+        },
+    );
+
+    let output = out_dir.join("x.txt.age");
+    assert_eq!(unsealed(&output, &identity_path), b"from a");
+    assert!(matches!(results[0], FileResult::Done(_)), "{results:?}");
+    assert!(
+        matches!(&results[1], FileResult::Failed(text) if text.contains(&output.display().to_string())),
+        "{results:?}"
+    );
+}
+
+#[test]
+fn unsealing_two_files_with_one_output_fails_the_second_and_keeps_the_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (identity_path, recipients) = identity_fixture(dir.path());
+    let first = file_in(dir.path(), "a", "x.txt", b"from a");
+    let second = file_in(dir.path(), "b", "x.txt", b"from b");
+    let out_dir = dir.path().join("out");
+    fs::create_dir(&out_dir).unwrap();
+    let worker = start();
+    file_results(
+        &worker,
+        JobRequest::EncryptFiles {
+            files: vec![first.clone(), second.clone()],
+            recipients,
+            out_dir: None,
+            overwrite: false,
+        },
+    );
+
+    let results = file_results(
+        &worker,
+        JobRequest::DecryptFiles {
+            files: vec![
+                first.with_file_name("x.txt.age"),
+                second.with_file_name("x.txt.age"),
+            ],
+            identity_path,
+            out_dir: Some(out_dir.clone()),
+            overwrite: true,
+        },
+    );
+
+    assert_eq!(fs::read(out_dir.join("x.txt")).unwrap(), b"from a");
+    assert!(matches!(results[0], FileResult::Done(_)), "{results:?}");
+    assert!(matches!(results[1], FileResult::Failed(_)), "{results:?}");
+}
+
+#[test]
+fn a_file_whose_output_is_another_input_of_the_batch_fails_and_leaves_that_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, recipients) = identity_fixture(dir.path());
+    let plain = file_in(dir.path(), "a", "x.txt", b"plain");
+    let other_input = file_in(dir.path(), "a", "x.txt.age", b"an older sealed file");
+
+    let results = file_results(
+        &start(),
+        JobRequest::EncryptFiles {
+            files: vec![plain, other_input.clone()],
+            recipients,
+            out_dir: None,
+            overwrite: true,
+        },
+    );
+
+    assert_eq!(fs::read(&other_input).unwrap(), b"an older sealed file");
+    assert!(matches!(results[0], FileResult::Failed(_)), "{results:?}");
+    assert!(matches!(results[1], FileResult::Done(_)), "{results:?}");
+}
+
+#[test]
+fn an_existing_output_that_is_another_input_is_skipped_when_overwriting_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, recipients) = identity_fixture(dir.path());
+    let plain = file_in(dir.path(), "a", "x.txt", b"plain");
+    let other_input = file_in(dir.path(), "a", "x.txt.age", b"an older sealed file");
+
+    let results = file_results(
+        &start(),
+        JobRequest::EncryptFiles {
+            files: vec![plain, other_input.clone()],
+            recipients,
+            out_dir: None,
+            overwrite: false,
+        },
+    );
+
+    assert_eq!(results[0], FileResult::Skipped);
+    assert!(matches!(results[1], FileResult::Done(_)), "{results:?}");
+    assert_eq!(fs::read(&other_input).unwrap(), b"an older sealed file");
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn outputs_that_differ_only_in_case_are_one_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let (identity_path, recipients) = identity_fixture(dir.path());
+    let first = file_in(dir.path(), "a", "Report.txt", b"from a");
+    let second = file_in(dir.path(), "b", "report.TXT", b"from b");
+    let out_dir = dir.path().join("out");
+    fs::create_dir(&out_dir).unwrap();
+
+    let results = file_results(
+        &start(),
+        JobRequest::EncryptFiles {
+            files: vec![first, second],
+            recipients,
+            out_dir: Some(out_dir.clone()),
+            overwrite: true,
+        },
+    );
+
+    let output = out_dir.join("Report.txt.age");
+    assert_eq!(unsealed(&output, &identity_path), b"from a");
+    assert!(matches!(results[1], FileResult::Failed(_)), "{results:?}");
+}
+
+#[test]
+fn an_output_that_was_not_written_stays_free_for_the_next_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (identity_path, recipients) = identity_fixture(dir.path());
+    let missing = dir.path().join("a").join("x.txt");
+    let present = file_in(dir.path(), "b", "x.txt", b"from b");
+    let out_dir = dir.path().join("out");
+    fs::create_dir(&out_dir).unwrap();
+
+    let results = file_results(
+        &start(),
+        JobRequest::EncryptFiles {
+            files: vec![missing, present],
+            recipients,
+            out_dir: Some(out_dir.clone()),
+            overwrite: false,
+        },
+    );
+
+    assert!(matches!(results[0], FileResult::Failed(_)), "{results:?}");
+    assert!(matches!(results[1], FileResult::Done(_)), "{results:?}");
+    assert_eq!(
+        unsealed(&out_dir.join("x.txt.age"), &identity_path),
+        b"from b"
+    );
+}
+
 #[test]
 fn a_bad_identity_file_fails_the_whole_decrypt_batch_before_any_file_event() {
     let dir = tempfile::tempdir().unwrap();

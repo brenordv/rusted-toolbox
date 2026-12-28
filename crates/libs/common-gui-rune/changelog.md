@@ -1,6 +1,72 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
+- The generic design parts of `eh-gui` are here. A workspace window takes them from this crate.
+- `tokens`: the sizes of a workspace window, and `EMPTY_STATE_WIDTH`.
+- `motion`: `LAYOUT`, `SURFACE`, `SURFACE_EXIT`, `SURFACE_PAIR`, and `TOAST_PULSE`.
+- The crate root: `floating_tint`, `selection_fill`, and `selected_secondary_text`. The contrast
+  test covers their pairs.
+- `parts`: the parts of a workspace window. The readme lists them. `body_editor` takes its label
+  from the caller.
+- New part `toolbar_reason`: a muted line under the toolbar that says why a toolbar control is
+  disabled.
+- New modules: `panes`, `metrics`, `toast`, `icons`, and `notices`. `notices` holds the toast stack
+  and the error details sheet, and `NoticeHost` connects them to an app state.
+- The Lucide icons and their license are in `assets/icons`. `icons::PIN` marks a pinned or a
+  retained item.
+- `DESIGN.md` has the new section 14, "The workspace window". Section 13 keeps only the
+  differences of `eh-gui`.
+- New module `text` with `breakable`, moved from seal-gui with its test. It lets a long path or
+  topic wrap in a tooltip.
+- New module `scroll` with `ScrollMemory`. It keeps the offset of a scroll viewport while the
+  viewport is out of the window, and puts it back.
+- `tokens`: `COLUMN_TIME` and `COLUMN_ICON` for the columns of a message list, and
+  `TOOLTIP_MAX_CHARS` for the tooltip of a cut value.
+- `parts`: `column_label`, `list_text`, `list_icon`, and `list_frame`, the pieces of a list cell
+  that the caller sizes itself.
+- `parts::form_pane` with `FormPaneKeys`: a side pane's form that scrolls over its buttons, which
+  stay in view. `tokens::ISSUE_ROOM` is the space that a form keeps under a field for its issue.
+- `parts::show_focused_editor`: scrolls the pane around a multi-line editor when Tab moves the focus
+  to the editor.
+- `test_harness::tooltip_over`: `tooltip_of` for an element that has no key.
+- `test_harness`: `past_the_window` names the elements that no scroll can bring into the window.
+  `inside` and `inside_window` compare a box with another box and with the window.
+- Builds on Rune at `e21fa624` of the fork `brenordv/rune`. `DESIGN.md` gives the facts and the
+  source links for that rev.
+- `notices::toast_stack` stays usable while a sheet is open, and it blocks while the error details
+  are open. Tab and Shift+Tab on a toast move through the controls of the stack.
+- `window::run_watched` returns an error when Rune cannot create the window of an app without
+  `keep_running`. The error has the context from the caller and the reason from Rune. Before, the
+  app quit with exit code 0.
+- `window::run_watched` returns the reason when Rune cannot create the window of an app with
+  `keep_running`. Before, the process ended with exit code 0, and the reason was lost.
+- `test_harness::child`: runs a test program again as a child process, with a limit of 120 seconds.
+- Removed: `window::gpu_hint`, `window::GPU_BACKENDS`, and the `hint` field in the log line of
+  `window::report_failure`. They said that a window needs a GPU. With this version of Rune, a GPU is
+  optional, and the CPU draws the window when there is none.
+- `parts::KeepsFocus`: a button keeps the focus when its own press makes it unavailable. The press
+  started work, opened a dialog, or left the button with nothing to do. Rune moves the focus of a
+  disabled button to a control near it.
+- `parts::stat_tile`: a number that is wider than its tile fades out inside the tile, as before.
+  `tokens::TILE_FADE` is the width of the fade. The `RollingText` of Rune no longer clips its row.
+- New part `form_action_row`: `action_row` with its status and buttons at the edges of a centred form
+  column.
+- `parts::text_editor` and `parts::list_box` keep the wheel at their end, as before. They set
+  `OverscrollBehavior::Contain`, because the default of Rune gives the wheel to the outer viewport.
+- `test_harness`: `a11y_json` reads the accessibility tree, and fails when Rune gives none.
+  `wheel_past_the_end` turns the wheel past the end of a viewport. `past_the_window` leaves out the
+  digit strips of a rolling number.
+- The `test-harness` feature turns on `rune/json`. The `demo` feature turns on `rune/devtools` and
+  `rune/keys-overlay`, which shows the keys and the taps in a recording.
+- `keys::is_submit`: tells a tool that the user pressed Return in a single-line field.
+- `notices::toast_stack` takes the key of the open sheet and stands above the footer of that sheet
+  when the two would meet. `parts::sheet_footer` and `toast::inset_over_footer` give the place.
+- `metrics::count`: a count of a million or more has a short form, such as `395.1M`. `Metric::full`
+  keeps the whole number. `parts::stat_tile` gives it as the tooltip and as the accessible name.
+- `tokens::COLUMN_PREVIEW_MIN`: the least width of the Preview column of a message list.
+- `test_harness`: `overlap` tells if two boxes meet. `texts_past_the_right_edge` names the texts that
+  run past the right edge of an element. `number_color` gives the color of a rolling number.
+- New dependencies: `chrono` and `unicode-segmentation`.
 - Dev-only `demo` feature with `window::run_demo`: runs a tool's demo binary with Rune reading
   its own flags from the command line, the system appearance applied before the first frame,
   and the app's `shown` hook run from `on_ready` (which a headless run reaches with

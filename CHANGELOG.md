@@ -1,10 +1,157 @@
 # Workspace Changelog
 
+## v13
+- `https` 2.9.0 now supports in-browser media playback for media files.
+- `https` lists the addresses of the machine at startup when `--host` is `0.0.0.0` or `::`
+  (new dependency: `if-addrs` 0.16.0).
+- `dep-check` 1.1.0 and `dep-check-core` 1.1.0 check the packages of a project's lock and
+  project files: `--file <PATH>` for one file, `--all` for every file under the current folder,
+  and `--follow-links` to follow links in that scan (new dependencies: `toml` 1.2.3 and
+  `roxmltree` 0.21.2).
+- New general lib `common-capture` 1.0.0 holds the capture filters, the live statistics, the
+  cancel wait, and send pacing that `eh-core` had. `eh-core` is 2.0.0 and builds on it.
+- New tool-owned lib `mqtt-core` 1.0.0 holds the MQTT broker target, the message model, the
+  subscriber session, and the publisher. `mqtt` takes its reconnect backoff from it.
+- New general lib `common-capture-store` 1.0.0 holds the data folder, the record archive with
+  its search and export, the disk-write modes, and the secrets store that `eh-persistence` had. `eh-persistence`
+  is 3.0.0 and builds on it.
+- `common-capture-store` also holds the `config.json` reading and saving and the workspace of
+  profiles that `eh-persistence` had. A tool gives its marker, its schema version, and its
+  workspace names.
+- `mqtt-core` also holds the message archive of mqtt, the layout of an exported message, the
+  search by topic filter, the `config.json` of a profile, and the workspace of profiles. It
+  builds on `common-capture-store`.
+- New general lib `common-capture-cli` 1.0.0 holds the command-line code that `eh` had and
+  other capture tools need: the shared flag groups, the config home, the terminal renderer, the
+  export command, the profile list, body loading, the template dry run, and the waits around a
+  stop. `eh` builds on it, and its behavior does not change.
+- `mqtt` 3.0.0 replaces its command line: `read` stores every message in a local archive,
+  `export` writes the archive to txt, csv, or json files, `publish` replaces `post` and `send`,
+  and `profile list` lists the saved profiles. It adds TLS, `MQTT_PASSWORD`, saved profiles,
+  text filters, message files, templates, and dry runs. The 2.x flags `-o` and `-a` and the
+  commands `reads`, `post`, and `send` are removed. The changelog of `mqtt` lists every breaking
+  change.
+- `common-capture-cli`: a render error of a template dry run names the render with the unit word
+  of the tool (`event 0` for `eh`, `message 0` for `mqtt`). The text of `eh` does not change.
+- New general lib `common-gui-capture` 1.0.0 holds the GUI shell that `eh-gui` had and other
+  capture tools need: the bridge from the engine to the window, the archive slot, the quit rule,
+  the session log, the profile picker, and the shared groups of the connect sheet. It also holds
+  the message list with its quick search, the inspector, the live statistics, the archive search
+  with its bulk export, and the shared parts of a send form. `eh-gui` builds on it.
+- `common-gui-rune` 1.5.0 holds the design parts of a workspace window that `eh-gui` had: the
+  tokens, the parts, the pane rule, the toasts, the error details sheet, and the Lucide icons.
+  Its `DESIGN.md` has a section with the rules of a workspace window. The changelog of `eh-gui`
+  lists the visible changes of its window and the new targets of its log lines.
+- New tool `mqtt-gui` 1.0.0: a desktop window for MQTT brokers, built on Rune. It connects with the
+  engine of `mqtt`, stores every message in the same archive, and opens, saves, and creates the
+  same profiles. A live list shows the messages, with a quick search, an inspector, statistics, and
+  read rules. It also searches the archive, exports the matches to txt, csv, or json files, and
+  publishes messages. Its readme has a recorded demo, which `.demos/record.sh gui` records.
+- The six windowed tools, `common-gui-rune`, and `common-gui-capture` build on a newer version of
+  Rune: rev `e21fa62461c44817237c911f565ca0e07113b33e` of the fork `brenordv/rune` (branch
+  `fe9b5cf-fixes`, tag `fe9b5cf-fixes-1`). It is the official rev `fe9b5cfd` plus one commit, which
+  makes `TextEdit::is_pristine` false after an edit of plain text. The other fixes of the old fork
+  are in the official version now.
+- Rune is the only git source of the workspace, and the root `Cargo.toml` patches no crates.
+  `Cargo.lock` holds 878 packages, where it held 1,017.
+- The workspace turns off the default features of `rune` and lists the ones that the tools use. A
+  comment in the root `Cargo.toml` gives the reason for each part that stays off.
+- `deny.toml` allows the font license OFL-1.1 for the crate `rune-text-fonts` only. It no longer
+  allows `anomalyco/rune` as a git source. Its comment lists the three checks of a Rune update.
+- The new Rune keeps a cache of compiled graphics code outside `~/.rusted-toolbox`. The file
+  `privacy-and-observability.md` names the folders. The cache holds no data of the user.
+- `alert`, `speak`, `seal-gui`, and `dep-check-gui` log the reason and exit with code 1 when Rune
+  cannot create their window. They exited with code 0 and logged nothing.
+- `eh-gui` exits with code 1 when Rune cannot create its window. It exited with code 0.
+- `seal-gui` finishes a running job after you close its window. The close used to stop the job.
+- The form of `seal-gui` fills the window at its opening size. It used to leave a wide margin on each
+  side.
+- `seal-gui` takes files that you drop on its list on Linux with Wayland.
+- The Files tab of `seal-gui` shows the title "Output" once. It used to show it twice.
+- The readmes of `seal`, `seal-gui`, and `seal-crypto` describe the post-quantum keys of `seal` 2.0.0,
+  and so does the help of `seal`. They still described the X25519 keys of the earlier versions.
+- `seal` and `seal-gui` say why they refuse an older X25519 key. The error used to call it invalid and
+  asked for an `age1...` value, which an older key already is.
+- In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
+- `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
+  file open for a moment. The tool tries for half a second to replace the file. This applies to
+  each tool that saves through `common-file-utils`.
+- `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
+  of `eh send` and of `mqtt publish` shows the new line.
+- The demos of `mqtt`, `seal`, `mqtt-gui`, and `seal-gui` show the current versions of these tools.
+  The `demo` feature of `common-gui-rune` also turns on `rune/keys-overlay`, because
+  `.demos/record.sh gui` needs it.
+- `https` prints one line for each request: the client, the method, the path, the status, the size, and
+  the time to the answer. `--log-level error` hides these lines.
+- `https` stays up when a client stops a zip download, and it logs the stop. A zip whose build fails
+  no longer opens as a complete archive. The entries of a zip keep the times of their files.
+- `https` on Windows answers a network path, a drive path, or a file stream in a URL with 404. Such a
+  path could make the machine contact another computer. An `index.html` that links to a file outside
+  the served folder is not served.
+- `https` prints an error and exits with code 1 when its port is in use. It redirects `/folder` to
+  `/folder/` when the folder has an index file, so the relative links of the page work. The links of a
+  listing stay on the server when the path starts with more than one slash.
+- `dep-check` reads every version that a `.csproj` or `.props` file can set for a package, also
+  versions of `Update` items, versions under a condition, and `PackageVersion` items in the project
+  file. It could report such a project as clean. A version in an MSBuild property, or for a wildcard
+  or a list of packages, counts as not checked (exit code 3).
+- `mqtt read` stores the messages that wait in one step, so it keeps up with a faster topic. Its summary
+  says how many times the connection dropped.
+- `mqtt publish` closes its connection before it exits. On Windows, messages with QoS 0 could get lost.
+- `eh`, `eh-gui`, `mqtt`, and `mqtt-gui`: saving a profile keeps the stored secrets of the other
+  profiles in the same data folder. Two `mqtt` profiles there with the same broker and user name share
+  one password. Two `eh` profiles there that use a connection string, or the same client id, share one
+  secret. Passwords for IPv6 brokers no longer share a name, and stored passwords still work.
+- `eh` and `mqtt`: the peak rate uses periods of 500 ms or more, or the average rate when that is
+  higher. Output to a file or a pipe has no color codes. A failed write leaves a condensed txt, csv, or
+  json file as it was.
+- `eh-gui`: a read goes on when you remove its end time or move it into the future during the run. Each
+  section keeps its scroll position, Escape closes an open popover, and the toolbar says why Connect
+  is disabled.
+- `eh-gui` and `mqtt-gui`: Return in a field of the archive search starts the search. When a save or the
+  export of one message fails after you close the window, the window opens again with the error.
+- `eh-gui` and `mqtt-gui`: the notifications no longer cover the buttons at the bottom of the connection
+  sheet. The Preview column hides when the list is too narrow for it. A tile shows a count of a million
+  or more in a short form, such as `395.1M`, with the whole number in its tooltip.
+- `mqtt-gui`: a publish uses the password that you connected with, also when a save of an older one ends
+  later.
+- `seal-gui`: two files of one run no longer replace each other in the output folder. The second file
+  fails, and the row names the output. With Overwrite off, a file whose output existed before the run
+  is skipped, also when that output is in the list.
+- `seal watch` exits with code 1 when its folder disappears. `seal` refuses `--app-header` and
+  `--log-to-console` when the data goes to stdout. `seal` and `seal-gui` read key files in UTF-16 and
+  key files that start with a byte order mark.
+- `speak`: the first-run text and the agent skill name a command that works. Copy the skill again.
+- `mock` takes negative values for `--min` and `--max`, and a birthday matches the age.
+- `mock` and `dep-check` no longer panic when the reader of their output closes the pipe.
+- All tools: `--log-to-console` writes color codes only to a terminal, and it respects `NO_COLOR`.
+- The root readme starts with a table of the tools: the idea, a link to the demo, the interface, and whether
+  the tool reads STDIN, fits in a pipeline, and is ready for an AI agent. The license section is gone from
+  the readme. `LICENSE.md` does not change.
+- The root readme no longer says that you can compare fingerprints in `whisper`. The tool does not show the
+  fingerprint of the other person, so use it on a network that you trust.
+- New page `privacy-and-observability.md`: where the tools connect, where they keep their data, and how to
+  use OpenTelemetry. The section "Where tools keep their data" of the root readme moved to it.
+- New script `convenience-build-windows.ps1`: it builds the tools on Windows and puts them on the PATH of
+  the user.
+- New website in `docs/`, for GitHub Pages: a landing page, a page with all the tools, and a page that goes
+  from a problem to the tools that solve it. It uses no other host, no cookies, and no analytics.
+- Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
+  1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
+  `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full
+  `cargo update` moves the locked transitive crates too. `serde_json` stays at 1.0.154 with an
+  exact pin, because `hurl` 8.1.0 does not compile against a newer release.
+  `deny.toml` ignores the three `serde_json` advisories until the pin lifts.
+- `deny.toml` no longer ignores RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620
+  (`curve25519-dalek`). `Cargo.lock` holds only fixed versions of both crates.
+- Toolchain pin moved from Rust 1.99 to 1.100.1. `azure_messaging_eventhubs` moves from 0.16.0
+  to 0.17.1, which needs Rust 1.100.
+
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):
   identities are `AGE-SECRET-KEY-PQ-1...` and public keys `age1pq1...`. `seal` and `seal-gui`
   refuse the X25519 keys their earlier versions made, so files sealed to those keys need the
-  previous release (or the `age` CLI) to decrypt. Both list the change under Unreleased.
+  previous release (or the `age` CLI) to decrypt.
 - `netquality` 3.1.0 takes `reqwest` from the workspace: `cfspeedtest` 2.3.1 builds on
   `reqwest` 0.13, so the crate's own 0.12 pin is gone.
 - Dependency bumps: `age` 0.12.1 to 0.13.0 (`seal-crypto`), `windows` 0.62.2 to 0.101.0
@@ -28,8 +175,7 @@
   server and plays nothing, `alert-demo` shows a fixed message with no sound, `seal-gui-demo`
   runs the real worker over a settings file in a temporary folder, and `dep-check-gui-demo`
   makes no request and answers each check with a canned report for made-up packages.
-  `common-gui-rune` gains `window::run_demo` behind its own `demo` feature for them. These
-  crates keep their versions and list the change under Unreleased in their changelogs. CI
+  `common-gui-rune` gains `window::run_demo` behind its own `demo` feature for them. CI
   lints every demo feature and runs speak's demo tests.
 - `default-run` keeps `cargo run -p <tool>` on the tool itself in `speak`, `alert`, `seal-gui`,
   `dep-check-gui`, and `eh-gui`; eh-gui's had failed since its `eh-gui-demo` binary was added.

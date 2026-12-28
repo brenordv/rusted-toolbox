@@ -26,12 +26,16 @@ per-item contracts live in this crate's rustdoc.
 - Diagnostics go to stderr by default, so stdout stays a clean data channel for
   piped consumers. `--log-to-console` opts into stdout with the timestamped
   format.
+- Log lines have color only when their stream is a terminal and `NO_COLOR` is
+  unset or empty. The log file never has color.
 - The configured `--log-level` yields to `RUST_LOG` when that variable is set.
   The exception is `--log-level disabled`, which silences everything and
   overrides `RUST_LOG`.
 - Under `CommonToolArgsNoVerbose`, the level a tool derives from its own flags
   is the weakest layer: an explicit `--log-level` beats it, and `RUST_LOG`
   beats both (with the same `disabled` exception).
+- A tool can show one log target at its own level while the configured level is
+  `warn` (`AppLogger::show_target_at_warn`).
 - `--log-to-file` adds an append-mode file layer under the tool's `logs`
   subfolder in the toolbox home (`~/.rusted-toolbox/<tool>/logs`);
   `--rotate-log-file-by-day` puts the date in the filename. On Unix the logs folder is created 0o700 and the file is kept 0o600

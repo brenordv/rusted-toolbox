@@ -7,26 +7,28 @@ use super::journeys::orders;
 use super::services::ServiceCall;
 use super::toast_tests::focus_on_a_shown_card;
 use crate::archive::ArchiveInput;
-use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{cursor, messages, page};
 use crate::bridge::EngineDone;
-use crate::bridge::test_support::detached_session;
-use crate::design::tokens::WINDOW_SIZE;
-use crate::read::ReadInput;
-use crate::read::inspector::InspectorInput;
-use crate::read::rows::ROW_CAP;
-use crate::read::search::RebuildRequest;
 use crate::read::test_support::captured;
+use crate::read::{InspectorInput, ReadInput, RebuildRequest};
 use crate::send::SendInput;
 use crate::send::run::SendRun;
-use crate::state::{AppState, Input, ListSection, MAX_TOASTS, NO_WORKSPACE, Section};
+use crate::state::{AppState, Input, ListSection, PICKER_WORDS, Section};
+use common_capture_store::config_file::ConfigLoad;
+use common_capture_store::export::ExportOutcome;
+use common_capture_store::search::SearchCursor;
+use common_capture_store::workspace::{ConfigHome, ProfileEntry};
+use common_gui_capture::archive::BulkExport;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::ExportPicks;
+use common_gui_capture::list::ROW_CAP;
+use common_gui_capture::profiles::{NO_WORKSPACE, home_label};
+use common_gui_rune::notices::MAX_TOASTS;
+use common_gui_rune::tokens::WORKSPACE_SIZE;
 use eh_core::engine::EngineEvent;
 use eh_core::models::MessageKey;
 use eh_core::producer::{SendEnd, SendSummary};
-use eh_persistence::config::ConfigLoad;
-use eh_persistence::export::ExportOutcome;
-use eh_persistence::search::SearchCursor;
-use eh_persistence::workspace::{ConfigHome, ProfileEntry};
+use eh_persistence::config::ToolConfig;
 use rand::rngs::Xoshiro256PlusPlus;
 use rand::{Rng, SeedableRng};
 use rune::{Key, KeyEvent, Mods};
@@ -110,7 +112,7 @@ struct Sequence {
     /// Steps that ended with a message export as the only job running.
     lone_export_steps: usize,
     /// The workspace's listing and the homes a pick chooses from.
-    entries: Vec<ProfileEntry>,
+    entries: Vec<ProfileEntry<ToolConfig>>,
     homes: Vec<ConfigHome>,
     /// Steps that moved the home.
     switched_steps: usize,
@@ -147,7 +149,7 @@ fn window(mix: Mix) -> Harness {
     };
     s.form.connection_string.edit_mut().replace_text(ORDERS);
     s.send.refresh_destination(&s.form);
-    let mut h = Harness::new(s, WINDOW_SIZE);
+    let mut h = Harness::new(s, WORKSPACE_SIZE);
     h.settle_frames = STEP_FRAMES;
     h
 }
@@ -316,14 +318,14 @@ impl Sequence {
         if self.h.state().data_folder_lock().is_some() {
             self.refused_picks += 1;
         }
-        let label = crate::state::home_label(&home);
+        let label = home_label(&home, &PICKER_WORDS);
         self.h.deliver(Input::ProfilePicked(home));
         format!("pick {label}")
     }
 
     /// What the real load of `dir` would read: nothing in the launch folder, each profile's
     /// config, and now and then a failure.
-    fn load_result(&mut self, dir: &std::path::Path) -> Result<ConfigLoad, String> {
+    fn load_result(&mut self, dir: &std::path::Path) -> Result<ConfigLoad<ToolConfig>, String> {
         if self.below(6) == 0 {
             return Err(LONG_FAILURE.to_owned());
         }
@@ -515,6 +517,8 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
+                        picks: ExportPicks::default(),
                         result: Ok(()),
                         now,
                     },
@@ -646,6 +650,8 @@ impl Sequence {
                     InspectorInput::ExportDone {
                         owner,
                         key: key.clone(),
+                        key_str: String::new(),
+                        picks: ExportPicks::default(),
                         result: Ok(()),
                         now,
                     },
@@ -788,7 +794,8 @@ impl Sequence {
                     );
                 }
                 ServiceCall::ListProfiles { request, .. } => self.open.push(Open::List(request)),
-                ServiceCall::LoadProfile { request, dir } => {
+                ServiceCall::LoadProfile { request, home } => {
+                    let dir = home.dir().to_path_buf();
                     self.open.push(Open::Load { request, dir });
                 }
                 ServiceCall::CreateProfile(request) => self.open.push(Open::Create {
@@ -845,7 +852,7 @@ impl Sequence {
         let s = self.h.state();
         let at = format!("seed={} step={}", self.seed, self.step);
         assert!(
-            s.read.rows.displayed().len() <= ROW_CAP,
+            s.read.list.rows().displayed().len() <= ROW_CAP,
             "{at}: the list passed its cap"
         );
         let selected = match s.section {
@@ -955,8 +962,8 @@ fn rows_to_events(rows: Vec<eh_core::models::CapturedMessage>) -> Vec<EngineEven
 }
 
 #[rstest::rstest]
-#[case::seed_62(62)]
-#[case::seed_64(64)]
+#[case::seed_3(3)]
+#[case::seed_334(334)]
 fn a_seeded_sequence_keeps_every_invariant(#[case] seed: u64) {
     let mut sequence = Sequence::new(seed, Mix::Base);
 
@@ -974,8 +981,8 @@ fn a_seeded_sequence_keeps_every_invariant(#[case] seed: u64) {
 }
 
 #[rstest::rstest]
-#[case::seed_1(1)]
 #[case::seed_3(3)]
+#[case::seed_38(38)]
 fn a_seeded_sequence_with_profiles_keeps_every_invariant(#[case] seed: u64) {
     let mut sequence = Sequence::new(seed, Mix::Profiles);
 

@@ -1,9 +1,12 @@
 use super::*;
 use crate::state::ConnectionState;
+use crate::tasks::new_slot;
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::record::StoreOutcome;
+use common_capture_store::config_file::ConfigLoad;
 use common_mock_data::template::Template;
 use eh_core::connection::EventHubIdentity;
-use eh_core::engine::{Checkpoint, EngineCommand, EngineEvent, MessageSink, RunEnd, StoreOutcome};
-use eh_core::filters::{CaptureFilters, TextFilter};
+use eh_core::engine::{Checkpoint, EngineCommand, EngineEvent, MessageSink, RunEnd};
 use eh_core::models::CapturedMessage;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,7 +55,7 @@ impl Services for NoServices {
     fn save_config(&self, _request: SaveRequest) {}
     fn switch_data_folder(&self, _paths: DataPaths) {}
     fn list_profiles(&self, _request: u64, _workspace: Workspace) {}
-    fn load_profile(&self, _request: u64, _dir: PathBuf) {}
+    fn load_profile(&self, _request: u64, _home: ConfigHome) {}
     fn create_profile(&self, _request: CreateRequest) {}
     fn reopen_window(&self) {}
     fn quit(&self) {}
@@ -66,9 +69,10 @@ impl Services for NoServices {
 fn bulk_request(folder: PathBuf, paths: DataPaths) -> BulkRequest {
     BulkRequest {
         export: 1,
-        query: eh_persistence::search::SearchQuery::default(),
+        query: common_capture_store::search::SearchQuery::default(),
+        also: None,
         options: ExportOptions {
-            format: eh_persistence::export::ExportFormat::Txt,
+            format: common_capture_store::export::ExportFormat::Txt,
             include_metadata: true,
             condense_output: false,
             use_local_time: false,
@@ -185,7 +189,7 @@ fn the_seeded_export_scenario_starts_searching_the_archive() {
     assert_eq!(state.section, Section::Export);
     assert!(matches!(
         state.archive.results,
-        crate::archive::results::Results::Loading { .. }
+        crate::archive::Results::Loading { .. }
     ));
     assert!(Scenario::SeededExport.ticks() && Scenario::SeededExport.seeds_archive());
 }
@@ -193,7 +197,7 @@ fn the_seeded_export_scenario_starts_searching_the_archive() {
 #[test]
 fn seeding_fills_the_demo_archive_past_the_export_cap() {
     let root = tempfile::tempdir().unwrap();
-    let slot = StoreSlot::new(data_paths(root.path()));
+    let slot = new_slot(data_paths(root.path()));
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -202,11 +206,14 @@ fn seeding_fills_the_demo_archive_past_the_export_cap() {
 
     rt.block_on(seed_archive(&slot, root.path())).unwrap();
 
-    let store = rt.block_on(slot.acquire(&data_paths(root.path()))).unwrap();
+    let store = rt
+        .block_on(slot.acquire(&data_paths(root.path())))
+        .unwrap()
+        .0;
     let page = store
-        .search(&eh_persistence::search::SearchQuery::default())
+        .search(&common_capture_store::search::SearchQuery::default())
         .unwrap();
-    assert!(page.items.len() > crate::read::rows::ROW_CAP);
+    assert!(page.items.len() > common_gui_capture::list::ROW_CAP);
 }
 
 #[test]
@@ -330,8 +337,13 @@ async fn the_partition_fail_scenario_ends_with_a_failed_partition() {
     ));
 }
 
-fn seeded(scenario: Scenario, root: &Path, rt: &tokio::runtime::Runtime) -> AppState {
-    initial_state(scenario, root, Box::new(NoServices), rt.handle())
+fn seeded(scenario: Scenario, root: &Path, rt: &tokio::runtime::Runtime) -> Box<AppState> {
+    Box::new(initial_state(
+        scenario,
+        root,
+        Box::new(NoServices),
+        rt.handle(),
+    ))
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -356,20 +368,20 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     let toasts_open = seeded(Scenario::ToastStackOpen, root.path(), &rt);
     let partitions = seeded(Scenario::SeededPartitions, root.path(), &rt);
 
-    let shown = partitions.read.shown.as_ref().unwrap();
-    assert_eq!(shown.stats.per_partition.len(), 32);
+    let shown = partitions.read.live.shown.as_ref().unwrap();
+    assert_eq!(shown.stats.per_source.len(), 32);
     assert!(
         shown
             .stats
-            .per_partition
+            .per_source
             .values()
             .all(|partition| partition.received >= 10_000_000)
     );
     assert!(
         partitions
             .read
-            .session_log
-            .iter()
+            .log
+            .lines()
             .any(|line| crate::state::error_preview(&line.text).cut)
     );
     assert_eq!(toasts.toasts().entries().len(), 3);
@@ -385,7 +397,7 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     assert!(connect.sheet.is_some() && connect.show_issues);
     assert!(matches!(empty.connection, ConnectionState::Disconnected));
     assert!(matches!(read.connection, ConnectionState::Connected { .. }));
-    assert_eq!(read.read.rows.displayed().len(), 5_000);
+    assert_eq!(read.read.list.rows().displayed().len(), 5_000);
     assert!(
         read.read
             .inspector
@@ -396,9 +408,9 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
             .body
             .starts_with('{')
     );
-    assert!(read.read.shown.is_some());
-    assert!(search.read.list_len() > 0 && search.read.list_len() < 5_000);
-    assert_eq!(search.read.search.rebuilding(), None);
+    assert!(read.read.live.shown.is_some());
+    assert!(!search.read.list.is_empty() && search.read.list.len() < 5_000);
+    assert_eq!(search.read.list.search().rebuilding(), None);
     for state in [
         failed,
         connect,
@@ -411,7 +423,7 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
         partitions,
     ] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),
@@ -434,7 +446,7 @@ fn the_demo_data_folder_lies_under_its_root() {
     assert!(state.workspace().unwrap().root().starts_with(root.path()));
 }
 
-fn send_request(count: u64, pacing: eh_core::producer::Pacing) -> SendRequest {
+fn send_request(count: u64, pacing: common_capture::pacing::Pacing) -> SendRequest {
     let form = crate::form::ConnectForm::default();
     let (config, given) = form.to_config();
     SendRequest {
@@ -500,7 +512,7 @@ impl SendPosts {
 async fn a_paced_demo_send_posts_one_event_per_interval_the_first_at_once() {
     let posts = SendPosts::default();
     let started = tokio::time::Instant::now();
-    let pacing = eh_core::producer::Pacing::interval(Duration::from_secs(1)).unwrap();
+    let pacing = common_capture::pacing::Pacing::interval(Duration::from_secs(1)).unwrap();
 
     send::demo_send(send_request(3, pacing), posts.sink(started)).await;
 
@@ -522,7 +534,7 @@ async fn a_paced_demo_send_posts_one_event_per_interval_the_first_at_once() {
 async fn a_cancel_during_a_paced_wait_ends_the_demo_send_within_a_poll() {
     let posts = SendPosts::default();
     let started = tokio::time::Instant::now();
-    let pacing = eh_core::producer::Pacing::interval(Duration::from_secs(1)).unwrap();
+    let pacing = common_capture::pacing::Pacing::interval(Duration::from_secs(1)).unwrap();
     let request = send_request(3, pacing);
     let cancel = Arc::clone(&request.cancel);
     let running = tokio::spawn(send::demo_send(request, posts.sink(started)));
@@ -535,7 +547,7 @@ async fn a_cancel_during_a_paced_wait_ends_the_demo_send_within_a_poll() {
     assert_eq!(end, eh_core::producer::SendEnd::Cancelled);
     assert_eq!(sent, 2);
     assert!(
-        at <= Duration::from_millis(1_500) + eh_core::cancel::CANCEL_POLL,
+        at <= Duration::from_millis(1_500) + common_capture::cancel::CANCEL_POLL,
         "{at:?}"
     );
 }
@@ -552,7 +564,7 @@ async fn a_demo_send_takes_a_number_for_every_event_it_counts(
     let started = tokio::time::Instant::now();
     let request = SendRequest {
         template: Some(Arc::new(Template::compile(source).unwrap())),
-        ..send_request(25, eh_core::producer::Pacing::batched())
+        ..send_request(25, common_capture::pacing::Pacing::batched())
     };
     let sequence = Arc::clone(&request.sequence);
 
@@ -567,7 +579,7 @@ async fn a_batched_demo_send_of_one_event_ends_after_one_step() {
     let started = tokio::time::Instant::now();
 
     send::demo_send(
-        send_request(1, eh_core::producer::Pacing::batched()),
+        send_request(1, common_capture::pacing::Pacing::batched()),
         posts.sink(started),
     )
     .await;
@@ -603,6 +615,27 @@ fn the_seeded_workspace_lists_two_profiles_that_load_and_one_that_cannot() {
 }
 
 #[test]
+fn the_seeded_launch_folder_names_the_demo_event_hub() {
+    let root = tempfile::tempdir().unwrap();
+    seed_profiles(root.path()).unwrap();
+
+    let loaded = runtime().block_on(loaded_profile(1, root.path()));
+
+    let Input::ProfileLoaded {
+        result: Ok(ConfigLoad::Loaded(config)),
+        ..
+    } = loaded
+    else {
+        panic!("the launch folder did not load: {loaded:?}");
+    };
+    assert_eq!(
+        config.target.namespace.as_deref(),
+        Some(hub::DEMO_NAMESPACE)
+    );
+    assert_eq!(config.target.event_hub.as_deref(), Some(hub::DEMO_HUB));
+}
+
+#[test]
 fn the_profile_scenarios_reach_their_states_through_apply_and_render() {
     let root = tempfile::tempdir().unwrap();
     seed_profiles(root.path()).unwrap();
@@ -625,7 +658,7 @@ fn the_profile_scenarios_reach_their_states_through_apply_and_render() {
     assert!(unavailable.sheet.is_some() && unavailable.workspace().is_err());
     for state in [plain, locked, failed, unavailable] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),
@@ -669,7 +702,7 @@ fn the_send_scenarios_open_the_send_section() {
     ));
     for state in [idle, paced] {
         let mut rt = rune::Runtime::new(
-            state,
+            *state,
             crate::views::view,
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),

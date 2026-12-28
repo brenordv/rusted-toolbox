@@ -1,0 +1,21 @@
+[package]
+name = "common-capture"
+version = "1.0.0"
+description = "UI-free building blocks for capture tools: the record trait, capture filters, live statistics, the cancel wait, and send pacing."
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# External
+anyhow = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

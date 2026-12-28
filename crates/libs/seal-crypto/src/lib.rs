@@ -1,9 +1,10 @@
 //! The encryption engine behind the `seal` CLI and GUI. Wraps the `age`
-//! crate (X25519 key agreement, ChaCha20-Poly1305 in 64 KiB authenticated
-//! chunks, the published age format) behind a small API: identity generation
-//! and files, recipient parsing, and streaming encrypt/decrypt. Key-based
-//! only; passphrase-encrypted age files are detected and refused. No CLI
-//! parsing, no UI, no printing.
+//! crate (hybrid post-quantum keys from ML-KEM-768 and X25519,
+//! ChaCha20-Poly1305 in 64 KiB authenticated chunks, the published age
+//! format) behind a small API: identity generation and files, recipient
+//! parsing, and streaming encrypt/decrypt. Key-based only;
+//! passphrase-encrypted age files are detected and refused. No CLI parsing,
+//! no UI, no printing.
 //!
 //! # Security posture
 //!
@@ -14,8 +15,10 @@
 //! Not protected: sender authenticity (age does not sign; decryption proves
 //! the file was sealed to your key and arrived intact, not who sent it),
 //! file names and sizes, plaintext the caller leaves on disk, or a
-//! compromised machine that can read identity files. Secret keys only exist
-//! as [`SecretString`]; nothing here logs, prints, or serializes one.
+//! compromised machine that can read identity files or process memory. A new
+//! secret key is a [`SecretString`]; a loaded identity file passes through
+//! plain buffers that are freed but not wiped. Nothing here logs, prints, or
+//! serializes a secret key.
 //!
 //! # Poisoned output
 //!

@@ -1,13 +1,17 @@
 use super::*;
-use crate::archive::bulk::BulkExport;
 use crate::archive::test_support::{messages as archive_messages, page as archive_page};
-use crate::bridge::test_support::detached_session;
-use crate::form::SecretSource;
-use crate::read::inspector::ExportPhase;
+use crate::form::{AuthChoice, CredentialChoice, SecretKind, SecretSource};
+use crate::read::RULES_SPEC;
+use chrono::TimeDelta;
+use common_capture::stats::{StatsSnapshot, StatsTracker};
+use common_capture_store::export::ExportOutcome;
+use common_gui_capture::archive::BulkExport;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::inspector::{ExportPhase, ExportPicks, FeedbackKind};
+use common_gui_capture::quit::STILL_FINISHING_AFTER;
+use common_gui_capture::rules::RulesForm;
 use eh_core::engine::{EngineCommand, PartitionEnd};
 use eh_core::models::MessageKey;
-use eh_core::stats::{StatsSnapshot, StatsTracker};
-use eh_persistence::export::ExportOutcome;
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
 
@@ -482,6 +486,20 @@ fn a_stop_with_a_failed_partition_fails_naming_it() {
 }
 
 #[test]
+fn a_stop_with_one_failed_partition_names_it_in_the_singular() {
+    let mut f = fixture();
+    let id = f.stopping();
+
+    f.apply(done(
+        id,
+        Ok(summary(RunEnd::Stopped, &["1"])),
+        clean_finish(),
+    ));
+
+    assert_eq!(f.failed_text(), "Partition 1 failed before the stop");
+}
+
+#[test]
 fn a_failed_run_fails_with_its_reason() {
     let mut f = fixture();
     let (id, _) = f.connected();
@@ -489,17 +507,27 @@ fn a_failed_run_fails_with_its_reason() {
     f.apply(done(
         id,
         Ok(summary(
-            RunEnd::Failed("partitions 0 failed".to_owned()),
+            RunEnd::Failed("partition 0 failed".to_owned()),
             &["0"],
         )),
         clean_finish(),
     ));
 
-    assert_eq!(f.failed_text(), "The run failed: partitions 0 failed");
+    assert_eq!(f.failed_text(), "The run failed: partition 0 failed");
 }
 
-#[test]
-fn unwritten_message_files_fail_the_session() {
+#[rstest::rstest]
+#[case::one(
+    1,
+    "1 message file could not be written; the message is in the archive, and the \
+     Export section can write it"
+)]
+#[case::two(
+    2,
+    "2 message files could not be written; the messages are in the archive, and the \
+     Export section can write them"
+)]
+fn unwritten_message_files_fail_the_session(#[case] failed: u64, #[case] expected: &str) {
     let mut f = fixture();
     let id = f.stopping();
 
@@ -507,17 +535,12 @@ fn unwritten_message_files_fail_the_session() {
         id,
         Ok(summary(RunEnd::Stopped, &[])),
         Ok(ExportOutcome {
-            failed: 2,
+            failed,
             ..ExportOutcome::default()
         }),
     ));
 
-    assert!(
-        f.failed_text()
-            .starts_with("2 message file(s) could not be written"),
-        "{}",
-        f.failed_text()
-    );
+    assert_eq!(f.failed_text(), expected);
 }
 
 #[test]
@@ -695,6 +718,8 @@ fn force_quit_is_ignored_when_nothing_is_still_finishing() {
     ));
 }
 
+const DISK_FULL: &str = "disk full";
+
 /// A job a closed window waits for, other than a session.
 #[derive(Clone, Copy, Debug)]
 enum Waiting {
@@ -728,6 +753,33 @@ impl Fixture {
             Waiting::Send => {
                 let run = self.send_running();
                 send_finished(run, eh_core::producer::SendEnd::Cancelled)
+            }
+        }
+    }
+
+    /// Starts `job`; returns the input that ends it with the failure [`DISK_FULL`].
+    fn start_failing(&mut self, job: Waiting) -> Input {
+        let failure = DISK_FULL.to_owned();
+        match job {
+            Waiting::Save => {
+                self.apply(Input::SavePressed);
+                Input::ConfigSaved(Err(failure))
+            }
+            Waiting::ReadExport => {
+                let (owner, key) = self.message_export_running(ListSection::Read);
+                message_export_done(ListSection::Read, owner, key, Err(failure))
+            }
+            Waiting::ArchiveExport => {
+                let (owner, key) = self.message_export_running(ListSection::Export);
+                message_export_done(ListSection::Export, owner, key, Err(failure))
+            }
+            Waiting::Bulk => {
+                let export = self.bulk_running();
+                bulk_done(export, Err(failure))
+            }
+            Waiting::Send => {
+                let run = self.send_running();
+                send_finished(run, eh_core::producer::SendEnd::Failed(failure))
             }
         }
     }
@@ -820,6 +872,73 @@ fn the_waited_job_ending_takes_the_notice_and_force_quit_away_without_quitting(
     assert_eq!(f.state.waited(), None);
     assert!(!has_quit(&forced));
     assert!(!f.state.window_is_closed());
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+#[case::send(Waiting::Send)]
+fn a_job_that_fails_after_the_close_brings_the_window_back_with_the_failure(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start_failing(job);
+    f.apply(Input::WindowClosed(base_time()));
+
+    let failed = f.apply(end);
+
+    assert!(has_reopen(&failed) && !has_quit(&failed));
+    assert!(!f.state.window_is_closed());
+    let toasts: Vec<&str> = f
+        .state
+        .toasts()
+        .entries()
+        .iter()
+        .map(|entry| entry.options.text.as_str())
+        .collect();
+    assert!(
+        matches!(toasts.as_slice(), [text] if text.contains(DISK_FULL)),
+        "{toasts:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+fn a_job_that_ends_well_after_the_close_quits(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start(job);
+    f.apply(Input::WindowClosed(base_time()));
+
+    let ended = f.apply(end);
+
+    assert!(has_quit(&ended) && !has_reopen(&ended));
+}
+
+#[rstest::rstest]
+#[case::save(Waiting::Save)]
+#[case::read_export(Waiting::ReadExport)]
+#[case::archive_export(Waiting::ArchiveExport)]
+#[case::bulk(Waiting::Bulk)]
+#[case::send(Waiting::Send)]
+fn a_job_that_fails_after_force_quit_opens_no_window(#[case] job: Waiting) {
+    let mut f = fixture();
+    let end = f.start_failing(job);
+    let closed = base_time();
+    f.close_and_wait_past_the_bound(closed);
+    f.apply(Input::ForceQuit);
+    let again = closed + TimeDelta::seconds(60);
+    f.apply(Input::WindowClosed(again));
+
+    let overdue = f.apply(Input::Tick(
+        again + STILL_FINISHING_AFTER + TimeDelta::seconds(1),
+    ));
+    let failed = f.apply(end);
+
+    assert!(!has_reopen(&overdue));
+    assert!(!has_reopen(&failed) && !has_quit(&failed));
 }
 
 #[test]
@@ -1034,6 +1153,38 @@ fn a_secret_typed_while_saving_stays_typed() {
     assert_eq!(typed_text(&f.state), "typed-after-save");
 }
 
+fn use_a_client_secret(form: &mut ConnectForm) {
+    form.set_auth(AuthChoice::Credential);
+    form.credential = CredentialChoice::ClientSecret;
+    form.namespace.replace_text("orders.servicebus.windows.net");
+    form.event_hub.replace_text("orders");
+    form.tenant_id.replace_text("tenant");
+    form.client_id.replace_text("client");
+    form.client_secret.edit_mut().replace_text("marker-client");
+}
+
+#[rstest::rstest]
+#[case::connection_string(|_: &mut ConnectForm| {}, SecretKind::ConnectionString)]
+#[case::client_secret(use_a_client_secret, SecretKind::ClientSecret)]
+fn a_secret_a_session_took_while_its_save_ran_is_stored_once_the_save_lands(
+    #[case] fill: fn(&mut ConnectForm),
+    #[case] secret: SecretKind,
+) {
+    let mut f = fixture();
+    f.with_hub();
+    fill(&mut f.state.form);
+    f.apply(Input::SavePressed);
+    f.with_session();
+    let taken = f.state.form.typed_secret();
+
+    f.apply(Input::ConfigSaved(Ok(())));
+
+    assert_eq!(taken, None);
+    assert_eq!(f.state.form.stored_secret(), Some(secret));
+    assert!(f.state.form.is_as_saved());
+    assert_ne!(f.state.send.destination, crate::send::Destination::Missing);
+}
+
 #[test]
 fn a_save_that_drops_a_stored_secret_turns_it_back_to_typed() {
     let mut f = fixture();
@@ -1187,6 +1338,7 @@ fn stats_delivery(session: u64, received: u64, stored: u64) -> Input {
 fn shown_counts(state: &AppState) -> Option<(u64, u64)> {
     state
         .read
+        .live
         .shown
         .as_ref()
         .map(|shown| (shown.stats.received, shown.stats.stored))
@@ -1242,7 +1394,7 @@ fn a_new_session_starts_with_no_statistics() {
 
     f.preparing();
 
-    assert_eq!(f.state.read.stats, None);
+    assert_eq!(f.state.read.live.stats, None);
     assert_eq!(shown_counts(&f.state), None);
 }
 
@@ -1254,7 +1406,7 @@ fn another_sessions_statistics_are_ignored() {
     f.apply(stats_delivery(id + 1, 9, 9));
     f.apply(Input::Tick(base_time()));
 
-    assert_eq!(f.state.read.stats, None);
+    assert_eq!(f.state.read.live.stats, None);
 }
 
 #[test]
@@ -1287,10 +1439,10 @@ fn an_appearance_change_redraws_only_when_it_differs() {
     assert_eq!(f.state.theme.told(), Some(true));
 }
 
-fn bacon_rules() -> eh_core::filters::CaptureFilters {
-    eh_core::filters::CaptureFilters {
+fn bacon_rules() -> common_capture::filters::CaptureFilters {
+    common_capture::filters::CaptureFilters {
         time: None,
-        text: Some(eh_core::filters::TextFilter::Contains(vec![
+        text: Some(common_capture::filters::TextFilter::Contains(vec![
             "bacon".to_owned(),
         ])),
     }
@@ -1326,7 +1478,7 @@ fn save_config_writes_the_applied_rules() {
 fn applied_rules_reach_the_running_session() {
     let mut f = fixture();
     let (_, mut commands) = f.connected();
-    f.state.read.rules = crate::read::rules::RulesForm::from_filters(&bacon_rules());
+    f.state.read.rules = RulesForm::from_filters(RULES_SPEC, &bacon_rules());
 
     let out = f.apply(Input::Read(ReadInput::ApplyRules));
     crate::app::run_effects(&mut f.state, out.effects);
@@ -1350,7 +1502,7 @@ fn a_delivered_message_waits_for_the_list_flush() {
 
     assert!(!delivered.changed);
     assert!(flushed.changed && flushed.motion == Motion::Instant);
-    assert_eq!(f.state.read.rows.displayed().len(), 1);
+    assert_eq!(f.state.read.list.rows().displayed().len(), 1);
 }
 
 #[test]
@@ -1376,8 +1528,8 @@ fn partition_errors_and_ends_go_to_the_session_log() {
     ));
 
     assert!(out.changed);
-    assert_eq!(f.state.read.session_log.len(), 2);
-    assert_eq!(f.state.read.session_log_unseen, 1);
+    assert_eq!(f.state.read.log.lines().len(), 2);
+    assert_eq!(f.state.read.log.unseen(), 1);
 }
 
 #[test]
@@ -1387,10 +1539,9 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.read.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     let closed = f.apply(Input::WindowClosed(base_time()));
@@ -1399,6 +1550,8 @@ fn a_closed_window_waits_for_a_running_export_before_quitting() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1421,6 +1574,8 @@ fn a_failed_message_export_shows_a_danger_toast() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Err("disk full".to_owned()),
             now: base_time(),
         },
@@ -1530,7 +1685,7 @@ fn the_data_folder_lock_names_what_holds_the_folder() {
     let free = f.state.data_folder_lock();
     f.bulk_running();
     let exporting = f.state.data_folder_lock();
-    f.state.archive.bulk = crate::archive::bulk::BulkExport::Idle;
+    f.state.archive.bulk = common_gui_capture::archive::BulkExport::Idle;
     f.connected();
     let connected = f.state.data_folder_lock();
 
@@ -1542,7 +1697,7 @@ fn the_data_folder_lock_names_what_holds_the_folder() {
 const MESSAGE_EXPORT_LOCK: &str = "The data folder can change once the message export ends.";
 
 impl Fixture {
-    fn export_phase(&self, section: ListSection) -> &ExportPhase {
+    fn export_phase(&self, section: ListSection) -> &ExportPhase<MessageKey> {
         match section {
             ListSection::Read => &self.state.read.inspector.export,
             ListSection::Export => &self.state.archive.inspector.export,
@@ -1612,6 +1767,8 @@ fn message_export_done(
         InspectorInput::ExportDone {
             owner,
             key,
+            key_str: String::new(),
+            picks: ExportPicks::default(),
             result,
             now: base_time(),
         },
@@ -1716,7 +1873,7 @@ fn a_closed_window_cancels_a_bulk_export_and_quits_after_it_ends() {
 
     let closed = f.apply(Input::WindowClosed(base_time()));
     let cancelled = match &f.state.archive.bulk {
-        crate::archive::bulk::BulkExport::Running { cancel, .. } => {
+        common_gui_capture::archive::BulkExport::Running { cancel, .. } => {
             cancel.load(std::sync::atomic::Ordering::Acquire)
         }
         other => panic!("expected Running, got {other:?}"),
@@ -1814,10 +1971,9 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.archive.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.archive.inspector.export = ExportPhase::Running {
         owner: 0,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     let closed = f.apply(Input::WindowClosed(base_time()));
@@ -1826,6 +1982,8 @@ fn a_closed_window_waits_for_an_export_section_message_export() {
         InspectorInput::ExportDone {
             owner: 0,
             key,
+            key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1842,10 +2000,9 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
         partition_id: "0".to_owned(),
         sequence_number: 1,
     };
-    f.state.read.inspector.export = crate::read::inspector::ExportPhase::Running {
+    f.state.read.inspector.export = ExportPhase::Running {
         owner: 1,
         key: key.clone(),
-        key_str: "p0-s1".to_owned(),
     };
 
     f.apply(Input::inspector(
@@ -1853,6 +2010,8 @@ fn an_export_section_result_never_ends_a_read_export_with_the_same_owner() {
         InspectorInput::ExportDone {
             owner: 1,
             key,
+            key_str: String::new(),
+            picks: ExportPicks::default(),
             result: Ok(()),
             now: base_time(),
         },
@@ -1870,12 +2029,12 @@ fn a_tick_ends_export_section_feedback() {
     f.apply(Input::inspector(
         ListSection::Export,
         InspectorInput::Copied {
-            kind: crate::read::inspector::FeedbackKind::CopiedBody,
+            kind: FeedbackKind::CopiedBody,
             now,
         },
     ));
 
-    let tick = f.apply(Input::Tick(now + crate::read::inspector::FEEDBACK_FOR));
+    let tick = f.apply(Input::Tick(now + common_gui_rune::notices::FEEDBACK_FOR));
 
     assert!(tick.changed);
     assert!(f.state.archive.inspector.feedback.is_none());

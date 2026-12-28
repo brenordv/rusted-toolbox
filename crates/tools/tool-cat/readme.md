@@ -109,7 +109,7 @@ These flags are common to every tool in this workspace and have no short form:
 | `--log-level <LEVEL>`      | Set the log level: `trace`, `debug`, `info`, `warn`, `warning`, `error`, or `disabled` (case-insensitive). Defaults to `warn`. `disabled` silences everything and overrides `RUST_LOG`; every other level yields to `RUST_LOG` when it is set |
 | `--log-to-console`         | Send log output to stdout instead of the default stderr                                                                                                                                                                                       |
 | `--log-to-file`            | Also write log output to a file                                                                                                                                                                                                               |
-| `--rotate-log-file-by-day` | Rotate the log file daily                                                                                                                                                                                                                     |
+| `--rotate-log-file-by-day` | Add the start date to the log file name, for one file per day                                                                                                                                                                                 |
 | `--verbose`                | Accepted, but cat does not use it                                                                                                                                                                                                             |
 
 ## Notes and caveats

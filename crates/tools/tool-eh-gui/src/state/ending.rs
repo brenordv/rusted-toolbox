@@ -1,7 +1,7 @@
 //! How a session ends: whether it failed, why, and when.
 
+use common_capture_store::export::ExportOutcome;
 use eh_core::engine::{RunEnd, RunSummary};
-use eh_persistence::export::ExportOutcome;
 use tracing::info;
 
 /// When a session failed, which decides what the window tells the user.
@@ -45,8 +45,12 @@ pub(super) fn session_failures(
             RunEnd::Completed => None,
             RunEnd::Stopped => {
                 let failed = summary.failed_partitions();
+                let noun = match failed.len() {
+                    1 => "Partition",
+                    _ => "Partitions",
+                };
                 (!failed.is_empty())
-                    .then(|| format!("Partitions {} failed before the stop", failed.join(", ")))
+                    .then(|| format!("{noun} {} failed before the stop", failed.join(", ")))
             }
             RunEnd::Failed(reason) => Some(format!("The run failed: {reason}")),
         },
@@ -55,12 +59,18 @@ pub(super) fn session_failures(
         failures.push(fatal.unwrap_or(text));
     }
     match finish {
-        Ok(outcome) if outcome.failed > 0 => failures.push(format!(
-            "{} message file(s) could not be written; they are in the archive, and the Export \
-             section can write them",
-            outcome.failed
-        )),
-        Ok(_) => {}
+        Ok(outcome) => match outcome.failed {
+            0 => {}
+            1 => failures.push(
+                "1 message file could not be written; the message is in the archive, and the \
+                 Export section can write it"
+                    .to_owned(),
+            ),
+            failed => failures.push(format!(
+                "{failed} message files could not be written; the messages are in the archive, \
+                 and the Export section can write them"
+            )),
+        },
         Err(text) => failures.push(format!("Failed to write the at-end message files: {text}")),
     }
     (!failures.is_empty()).then(|| failures.join("; "))

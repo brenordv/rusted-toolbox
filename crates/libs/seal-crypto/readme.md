@@ -1,15 +1,15 @@
 # seal-crypto
 
 The encryption engine behind the `seal` CLI and GUI. Wraps the `age` crate
-(X25519 key agreement, ChaCha20-Poly1305 in 64 KiB authenticated chunks, the
-published age format) behind a small API so the consuming tools never import
-`age` directly:
+(hybrid post-quantum keys from ML-KEM-768 and X25519, ChaCha20-Poly1305 in
+64 KiB authenticated chunks, the published age format) behind a small API so
+the consuming tools never import `age` directly:
 
 - `keys::generate_identity()` / `keys::public_key_of(&Identity)`: a fresh
-  X25519 identity; its public key in the `age1...` form.
+  post-quantum identity; its public key in the `age1pq1...` form.
 - `keys::save_identity_file(&Identity, &Path, overwrite)`: writes the
   standard age identity file (`# created:` timestamp, `# public key:` line,
-  the `AGE-SECRET-KEY-1...` line). Without `overwrite` the existence guard
+  the `AGE-SECRET-KEY-PQ-1...` line). Without `overwrite` the existence guard
   is atomic (`create_new`). Owner-only on Unix (0o600 file, 0o700 created
   parents); on Windows the file inherits the parent's ACL, so keep identity
   files under your user profile.
@@ -18,10 +18,13 @@ published age format) behind a small API so the consuming tools never import
   point it at a file only through `save_identity_file`.
 - `keys::load_identities(&[PathBuf])`: parses identity files; blank lines
   and `#` comments are ignored, and a malformed line is reported by file and
-  line number, never by content.
-- `keys::parse_recipients(&[String], &[PathBuf])`: `age1...` literals plus
-  recipient files (same comment rules), literals first; an empty combined
-  result is an error, not an empty vec.
+  line number, never by content. An X25519 identity
+  (`AGE-SECRET-KEY-1...`) is refused in the same way. A file can be UTF-8,
+  with or without a byte order mark, or UTF-16 with one.
+- `keys::parse_recipients(&[String], &[PathBuf])`: `age1pq1...` literals plus
+  recipient files (same comment rules and encodings), literals first; an empty combined
+  result is an error, not an empty vec. An X25519 public key (`age1...`) is
+  refused.
 - `engine::encrypt(&[Recipient], &mut Read, &mut Write, armor)`: streaming
   multi-recipient encrypt, binary age format or ASCII armor. Returns the
   plaintext byte count; stat the output for the ciphertext size.
@@ -37,7 +40,7 @@ published age format) behind a small API so the consuming tools never import
   No public error enum; everything is `anyhow::Result` with context, per the
   workspace convention for internal libs.
 
-Re-exported for consumers: `Identity`, `Recipient` (x25519), `SecretString`.
+Re-exported for consumers: `Identity`, `Recipient` (`age::pq`), `SecretString`.
 Anything else from `age` appearing outside this crate is a review defect.
 
 ## Contracts
@@ -47,10 +50,11 @@ Anything else from `age` appearing outside this crate is a review defect.
   output received on any failure.
 - Passphrase-encrypted (scrypt) age files are detected and refused before
   any key or payload work; this engine is key-based only.
-- Secret keys only exist as `SecretString`. Nothing here logs, prints, or
-  serializes one, no type holding one implements `Serialize`, and failure
-  messages never echo key material (a malformed identity line is reported by
-  line number only).
+- A new secret key is a `SecretString`. A loaded identity file passes through
+  plain buffers that are freed but not wiped. Nothing here logs, prints, or
+  serializes a secret key, no type holding one implements `Serialize`, and
+  failure messages never echo key material (a malformed identity line is
+  reported by line number only).
 - `encrypt` writes the age header before the first payload byte, so a failed
   call can leave a partial file; callers writing to a path should write to a
   temp file and rename.

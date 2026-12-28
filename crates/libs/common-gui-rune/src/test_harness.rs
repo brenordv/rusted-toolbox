@@ -4,8 +4,10 @@
 //! Test support only (`cfg(test)` or the dev-only `test-harness` feature): helpers panic on a
 //! failed expectation, which fails the test that called them.
 
+pub mod child;
+
 use rune::clipboard::MemoryClipboard;
-use rune::{Cx, El, ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{Color, Cx, El, ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::Value;
 use std::path::Path;
 
@@ -98,7 +100,7 @@ pub fn bottom<S: 'static>(rt: &Runtime<S>, key: &str) -> f32 {
 /// # Panics
 /// When no accessibility node is keyed `key`.
 pub fn is_disabled<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
-    let tree = rt.accessibility_json();
+    let tree = a11y_json(rt);
     let node = a11y_node(&tree, key).unwrap_or_else(|| panic!("no accessibility node keyed {key}"));
     node["states"]
         .as_array()
@@ -187,13 +189,37 @@ pub fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     settle(rt);
 }
 
+/// Turns the wheel down over the centre of the element keyed `key`, far enough to pass the end of
+/// what it scrolls, three times. Rune keeps the wheel on the viewport a turn began on for half a
+/// second, which is one settle, so the later turns begin with that viewport already at its end.
+///
+/// # Panics
+/// When nothing is keyed `key`.
+pub fn wheel_past_the_end<S: 'static>(rt: &mut Runtime<S>, key: &str) {
+    let [x, y, width, height] = rect(rt, key);
+    for _ in 0..3 {
+        rt.wheel(x + width / 2.0, y + height / 2.0, -2_000.0);
+        settle(rt);
+        settle(rt);
+    }
+}
+
 /// The tooltip the element keyed `key` shows once the pointer has rested on its centre past the
 /// hover delay: its text and its box (`[x, y, width, height]`), or `None` when it shows none.
 ///
 /// # Panics
 /// When nothing is keyed `key`.
 pub fn tooltip_of<S: 'static>(rt: &mut Runtime<S>, key: &str) -> Option<(String, [f32; 4])> {
-    let [x, y, width, height] = rect(rt, key);
+    let target = rect(rt, key);
+    tooltip_over(rt, target)
+}
+
+/// [`tooltip_of`] for an element drawn without a key, whose box is `target`.
+pub fn tooltip_over<S: 'static>(
+    rt: &mut Runtime<S>,
+    target: [f32; 4],
+) -> Option<(String, [f32; 4])> {
+    let [x, y, width, height] = target;
     rt.pointer_move(x + width / 2.0, y + height / 2.0);
     rt.frame(FRAME);
     rt.frame(rt.help_delay + FRAME);
@@ -226,6 +252,92 @@ pub fn text_visible<S: 'static>(rt: &Runtime<S>, needle: &str) -> bool {
             .is_some_and(|text| text.contains(needle))
             && element.visible[3] > 0.0
     })
+}
+
+/// Whether the box `inner` lies inside the box `outer`, both `[x, y, width, height]`.
+pub fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
+    x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
+}
+
+/// Whether the boxes share some area, both `[x, y, width, height]`; two that only touch do not.
+pub fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    (0..2).all(|axis| a[axis] < b[axis] + b[axis + 2] && b[axis] < a[axis] + a[axis + 2])
+}
+
+/// The texts inside the element keyed `key` that end past its right edge.
+///
+/// # Panics
+/// When nothing is keyed `key`, or no text is inside it.
+pub fn texts_past_the_right_edge<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
+    let outer = element(rt, key);
+    let edge = outer.rect[0] + outer.rect[2] + 0.5;
+    let within = format!("{}/", outer.path);
+    let texts: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|element| element.path.starts_with(&within))
+        .filter_map(|element| Some((element.rect[0] + element.rect[2], element.text?)))
+        .collect();
+    assert!(!texts.is_empty(), "{key} holds no text");
+    texts
+        .into_iter()
+        .filter(|(end, _)| *end > edge)
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// The color of the rolling number keyed `key`, taken from its first text that is drawn: a digit
+/// also holds a transparent text that only gives it its width.
+///
+/// # Panics
+/// When nothing is keyed `key`, or it draws no text.
+pub fn number_color<S: 'static>(rt: &Runtime<S>, key: &str) -> Color {
+    let within = format!("{}/", element(rt, key).path);
+    rt.elements()
+        .into_iter()
+        .filter(|element| element.path.starts_with(&within) && element.opacity > 0.0)
+        .find_map(|element| element.text_color)
+        .unwrap_or_else(|| panic!("{key} draws no text"))
+}
+
+/// Whether the box `rect` lies inside a window `size` large.
+pub fn inside_window(rect: [f32; 4], size: (f32, f32)) -> bool {
+    inside(rect, [0.0, 0.0, size.0, size.1])
+}
+
+/// The elements whose box passes an edge of a window `size` large, as `path: [x, y, width,
+/// height]`. What sits inside a scroll viewport is left out, since the viewport can bring it into
+/// view, and so are what sits in a box with no width or height, a closed pane, and a part of a
+/// text that passes only the top or the bottom edge: the digit strips of a rolling number, which
+/// the number clips. A viewport or a text that itself passes the edge is not.
+pub fn past_the_window<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> Vec<String> {
+    let elements = rt.elements();
+    elements
+        .iter()
+        .filter(|element| {
+            let scrolls = || {
+                element
+                    .parent
+                    .is_some_and(|parent| rt.scroll_at_bottom(&elements[parent].path).is_some())
+            };
+            let closed = || {
+                std::iter::successors(element.parent, |&at| elements[at].parent)
+                    .any(|at| elements[at].rect[2] < 0.5 || elements[at].rect[3] < 0.5)
+            };
+            let digit_strip = || {
+                let [x, _, width, _] = element.rect;
+                inside([x, 0.0, width, 0.0], [0.0, 0.0, size.0, 0.0])
+                    && std::iter::successors(element.parent, |&at| elements[at].parent)
+                        .any(|at| elements[at].role == "text")
+            };
+            !inside_window(element.rect, size)
+                && !element.exiting
+                && !scrolls()
+                && !closed()
+                && !digit_strip()
+        })
+        .map(|element| format!("{}: {:?}", element.path, element.rect))
+        .collect()
 }
 
 /// The key of the focused element, when it has one.
@@ -262,6 +374,17 @@ pub fn a11y_node<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
     a11y_nodes(tree)
         .into_iter()
         .find(|node| node["key"].as_str() == Some(key))
+}
+
+/// The accessibility tree of `rt` as `serde_json` reads it.
+///
+/// # Panics
+/// When Rune gives no tree, as it does when it is built without its `accessibility` feature.
+pub fn a11y_json<S: 'static>(rt: &Runtime<S>) -> Value {
+    let text = rune::rune_json::to_string(&rt.accessibility_json()).expect("a tree serializes");
+    let tree: Value = serde_json::from_str(&text).expect("the accessibility tree is JSON");
+    assert!(!tree.is_null(), "Rune gives no accessibility tree");
+    tree
 }
 
 #[cfg(test)]

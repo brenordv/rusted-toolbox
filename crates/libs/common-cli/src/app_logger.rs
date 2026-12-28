@@ -1,7 +1,9 @@
 use crate::tool_log_level::ToolLogLevel;
 use common_utils::file_system::{get_app_sub_folder, get_filename_with_current_date};
+use std::ffi::OsStr;
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use tracing::Level;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry};
@@ -64,6 +66,8 @@ pub struct AppLogger {
     to_file: bool,
     rotate_log_file_by_day: bool,
     log_level: String,
+    /// The extra filter directive of [`show_target_at_warn`](Self::show_target_at_warn).
+    warn_level_directive: Option<String>,
     log_file_folder: PathBuf,
 }
 
@@ -88,8 +92,18 @@ impl AppLogger {
             to_file,
             rotate_log_file_by_day,
             log_level: log_level.to_tracing_level(),
+            warn_level_directive: None,
             log_file_folder: get_app_sub_folder(app_name, "logs"),
         }
+    }
+
+    /// Shows the events of `target` down to `level` when the configured level is
+    /// warn. Every other configured level applies to `target` as it does to the
+    /// rest of the log, and `RUST_LOG` wins over both when it is set.
+    pub fn show_target_at_warn(mut self, target: &str, level: Level) -> Self {
+        let level = level.as_str().to_ascii_lowercase();
+        self.warn_level_directive = Some(format!("{target}={level}"));
+        self
     }
 
     /// Seeds `RUST_LOG` from this logger's configured level unless the user
@@ -128,23 +142,40 @@ impl AppLogger {
             TerminalTarget::Stderr
         };
 
+        let level = match &self.warn_level_directive {
+            Some(directive) if self.log_level == ToolLogLevel::Warn.to_tracing_level() => {
+                format!("{},{directive}", self.log_level)
+            }
+            Some(_) | None => self.log_level.clone(),
+        };
+
         Some(LayerPlan {
             terminal,
             file: self.to_file,
-            level: self.log_level.clone(),
+            level,
         })
     }
 
     /// Builds the terminal layer for the chosen stream. stdout keeps the default
-    /// timestamped format; stderr drops the timestamp and gates ANSI on whether
-    /// stderr is a TTY, so redirected output carries no escape codes.
+    /// timestamped format; stderr drops the timestamp. Both carry color only as
+    /// [`use_color`] says, so redirected output holds no escape codes.
     fn terminal_layer(target: &TerminalTarget) -> BoxedLayer {
+        let no_color = std::env::var_os("NO_COLOR");
+
         match target {
-            TerminalTarget::Stdout => tracing_subscriber::fmt::layer().boxed(),
+            TerminalTarget::Stdout => tracing_subscriber::fmt::layer()
+                .with_ansi(use_color(
+                    std::io::stdout().is_terminal(),
+                    no_color.as_deref(),
+                ))
+                .boxed(),
             TerminalTarget::Stderr => tracing_subscriber::fmt::layer()
                 .with_writer(std::io::stderr)
                 .without_time()
-                .with_ansi(std::io::stderr().is_terminal())
+                .with_ansi(use_color(
+                    std::io::stderr().is_terminal(),
+                    no_color.as_deref(),
+                ))
                 .boxed(),
         }
     }
@@ -264,6 +295,12 @@ impl AppLogger {
     }
 }
 
+/// Whether a stream gets colored log lines: it is a terminal, and `no_color` (the
+/// value of the `NO_COLOR` variable) is unset or empty.
+fn use_color(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
+    is_terminal && no_color.is_none_or(OsStr::is_empty)
+}
+
 /// Creates the log directory and any missing parents, owner-only (0o700) on
 /// Unix because log files can carry sensitive content (whurl execution logs
 /// include response bodies); a directory that already exists keeps its
@@ -374,6 +411,54 @@ mod tests {
                 .level,
             "error"
         );
+    }
+
+    #[test]
+    fn show_target_at_warn_adds_the_target_only_at_the_warn_level() {
+        let level_of = |level: ToolLogLevel| {
+            logger(level, false, false)
+                .show_target_at_warn("some::target", Level::INFO)
+                .plan(false)
+                .map(|plan| plan.level)
+        };
+
+        for (level, expected) in [
+            (ToolLogLevel::Trace, Some("trace")),
+            (ToolLogLevel::Debug, Some("debug")),
+            (ToolLogLevel::Info, Some("info")),
+            (ToolLogLevel::Warn, Some("warn,some::target=info")),
+            (ToolLogLevel::Warning, Some("warn,some::target=info")),
+            (ToolLogLevel::Error, Some("error")),
+            (ToolLogLevel::Disabled, None),
+        ] {
+            assert_eq!(level_of(level.clone()).as_deref(), expected, "{level:?}");
+        }
+    }
+
+    #[test]
+    fn show_target_at_warn_leaves_the_configured_level_alone() {
+        let logger = logger(ToolLogLevel::Warn, false, false).show_target_at_warn("t", Level::INFO);
+
+        assert_eq!(logger.tracing_level(), "warn");
+    }
+
+    #[test]
+    fn use_color_needs_a_terminal_and_no_no_color() {
+        for (is_terminal, no_color, expected) in [
+            (true, None, true),
+            (true, Some(""), true),
+            (true, Some("1"), false),
+            (true, Some("0"), false),
+            (false, None, false),
+            (false, Some(""), false),
+            (false, Some("1"), false),
+        ] {
+            assert_eq!(
+                use_color(is_terminal, no_color.map(OsStr::new)),
+                expected,
+                "terminal: {is_terminal}, NO_COLOR: {no_color:?}"
+            );
+        }
     }
 
     // Deliberately untested: an enabled `init` and `app_boot_up` install the global

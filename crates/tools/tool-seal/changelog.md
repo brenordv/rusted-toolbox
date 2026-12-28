@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+- An X25519 key from seal 1.1.0 or earlier gets an error that says why it is refused. The error for a
+  recipient also shows the expected `age1pq1...` form.
+- The help of `encrypt` and `watch` shows `age1pq1...` keys, and so does the error for a missing
+  recipient.
+- `seal watch` stops with an error and exit code 1 when its watch folder disappears. It used to
+  continue, and it never sealed the files of a new folder at the same path.
+- `seal` refuses `--app-header` and `--log-to-console` with exit code 2 when stdout holds an identity,
+  a sealed file, or an opened file. The header or the log lines used to go into that data.
+- Identity files and recipients files can be UTF-16 or start with a byte order mark. Windows
+  PowerShell 5.1 writes such a file for `seal keygen > key.txt`.
+
 ## 2.0.0
 - Built on `seal-crypto` 2.0.0: `keygen` writes a post-quantum identity
   (`AGE-SECRET-KEY-PQ-1...`, public key `age1pq1...`), and `encrypt`, `decrypt`, and `watch`

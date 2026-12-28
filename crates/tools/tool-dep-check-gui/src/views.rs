@@ -9,8 +9,8 @@ use crate::state::{DepCheckState, Input, PACKAGES_KEY, every_source_answered, is
 use common_gui_rune::keys::{is_chord, type_newline};
 use common_gui_rune::motion::CONTROL_PAIR;
 use common_gui_rune::parts::{
-    BadgeTone, EditorHeight, EditorSpec, ListHeight, ListRows, StatusLines, action_row, badge,
-    caption, field_label, issue, list_box, status_line, text_editor, warning,
+    BadgeTone, EditorHeight, EditorSpec, KeepsFocus, ListHeight, ListRows, StatusLines, action_row,
+    badge, caption, field_label, issue, list_box, status_line, text_editor, warning,
 };
 use common_gui_rune::tokens::{
     CONTROL_HEIGHT, SPACE_LG, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_CAPTION, TYPE_MONO,
@@ -459,11 +459,12 @@ fn actions(s: &DepCheckState, k: &Kit) -> El {
         } else {
             ButtonVariant::Submit
         })
-        .on_press_tx(|s: &mut DepCheckState, tx: &mut Tx| {
+        .on_press(|s: &mut DepCheckState, tx: &mut Tx| {
             dispatch(s, tx, Input::CheckPressed);
         })
         .build(k)
-        .key(CHECK_KEY);
+        .key(CHECK_KEY)
+        .keep_focus_while(s.is_checking());
     let status = s.status().map(|words| {
         status_line(
             k,

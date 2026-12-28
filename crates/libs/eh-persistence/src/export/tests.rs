@@ -1,8 +1,10 @@
 use super::*;
-use crate::paths::DataPaths;
 use crate::store::schema::test_messages::{checkpoint_for, message};
+use common_capture_store::export::ExportFormat;
+use common_capture_store::paths::DataPaths;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::MessageSink;
+use std::sync::atomic::Ordering;
 
 async fn archive(count: i64) -> (tempfile::TempDir, MessageStore, Vec<CapturedMessage>) {
     let root = tempfile::tempdir().unwrap();
@@ -65,6 +67,33 @@ async fn individual_exports_land_in_dated_folders_named_by_partition_and_sequenc
             .join("2026-07-02-T-12-30-01-000000000-0-1.txt")
             .exists()
     );
+}
+
+#[tokio::test]
+async fn a_conditioned_export_writes_only_the_messages_that_pass() {
+    let (root, store, _) = archive(4).await;
+
+    let outcome = store
+        .export_where(
+            &SearchQuery::default(),
+            &|message| message.key.sequence_number % 2 == 0,
+            &options(&root, ExportFormat::Csv, true),
+            |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+
+    let csv = std::fs::read_to_string(
+        root.path()
+            .join("export")
+            .join("2026-07")
+            .join("messages-2026-07.csv"),
+    )
+    .unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert_eq!(outcome.exported, 2);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].starts_with("orders,0,2,") && rows[1].starts_with("orders,0,4,"));
 }
 
 #[tokio::test]

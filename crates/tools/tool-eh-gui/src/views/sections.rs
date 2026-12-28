@@ -4,13 +4,49 @@
 
 use super::{details, export, read, send};
 use crate::app::dispatch;
-use crate::design::{icons, parts};
 use crate::state::{
     AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, SheetPurpose,
     error_preview, still_finishing_text,
 };
-use rune::{El, Tx};
+use common_gui_capture::views::ended_sentence;
+use common_gui_rune::notices::details_button;
+use common_gui_rune::tokens::CAPTION_ROW_HEIGHT;
+use common_gui_rune::{icons, parts};
+use rune::{Cx, El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
+
+/// Why the toolbar's Connect is disabled: a send runs, which keeps every sheet closed. `None`
+/// while it is not, and while the toolbar shows another button in its place.
+pub(super) fn connect_refused(s: &AppState) -> Option<&'static str> {
+    match &s.connection {
+        ConnectionState::Disconnected | ConnectionState::Failed(_) => {
+            s.send.is_running().then_some("A send is running")
+        }
+        ConnectionState::Connecting { .. }
+        | ConnectionState::Connected { .. }
+        | ConnectionState::Stopping { .. } => None,
+    }
+}
+
+/// [`connect_refused`] in a row over the section. The Send section holds the row all the time, so
+/// its editor stays where it is when a send starts and when it ends. The row is of a whole height,
+/// which keeps the section on whole points.
+pub fn reason_row(s: &AppState, k: &Kit) -> Option<El> {
+    let refused = connect_refused(s);
+    (refused.is_some() || s.section == Section::Send).then(|| {
+        parts::toolbar_reason(k, refused)
+            .h(CAPTION_ROW_HEIGHT)
+            .center_y()
+    })
+}
+
+/// "1 partition", or "{count} partitions".
+pub(super) fn partitions(count: usize) -> String {
+    match count {
+        1 => "1 partition".to_owned(),
+        count => format!("{count} partitions"),
+    }
+}
 
 /// Connect, disabled while a send runs (a running send keeps every sheet closed).
 fn connect_button(s: &AppState, k: &Kit) -> El {
@@ -41,7 +77,7 @@ fn still_finishing(k: &Kit, waited: &[Job]) -> El {
     )
 }
 
-pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
+pub fn read(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(waited) = s.waited() {
         return still_finishing(k, waited);
     }
@@ -63,7 +99,7 @@ pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
             None,
         ),
         ConnectionState::Connected { partitions, .. } => {
-            read::content(s, k, dark, partitions.len(), layer)
+            read::content(s, cx, k, dark, partitions.len(), layer)
         }
         ConnectionState::Stopping { .. } => parts::empty_state(
             k,
@@ -82,7 +118,7 @@ pub fn read(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
 fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
     let preview = error_preview(&failure.text);
     let note = preview.cut.then(|| {
-        details::button(k, details::FAILURE_KEY, |s: &mut AppState, _: &mut Tx| {
+        details_button(k, details::FAILURE_KEY, |s: &mut AppState, _: &mut Tx| {
             details::open_failure(s);
         })
     });
@@ -105,7 +141,7 @@ fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
             &format!(
                 "{} Captured messages are safe in the archive; eh export or the Export \
                  section can write what is missing.",
-                preview.shown
+                ended_sentence(&preview.shown)
             ),
             note,
             Some(connect_button(s, k)),
@@ -113,10 +149,10 @@ fn failed(s: &AppState, k: &Kit, failure: &Failure) -> El {
     }
 }
 
-pub fn sidebar(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
     match s.section {
-        Section::Read => read::rules::sidebar(s, k, layer),
-        Section::Export => export::sidebar::sidebar(s, k, layer),
+        Section::Read => read::rules::sidebar(s, cx, k, layer),
+        Section::Export => export::sidebar(s, cx, k, layer),
         Section::Send => send::sidebar::sidebar(s, k, layer),
     }
 }

@@ -3,12 +3,13 @@
 //! The form holds no validation rules of its own: names go through the engine's validators, and
 //! required fields follow the config model (which fields each auth method reads).
 
+use common_capture_store::config_file::StoredSecret;
+use common_capture_store::export::DiskWriteMode;
 use common_utils::string_utils::{SecretString, non_blank};
 use eh_core::connection::{DEFAULT_CONSUMER_GROUP, validated_event_hub_name, validated_namespace};
 use eh_persistence::config::{
-    AuthMethodConfig, CredentialKindConfig, SensitiveValues, StoredSecret, TargetConfig, ToolConfig,
+    AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };
-use eh_persistence::export::DiskWriteMode;
 use rune::TextEdit;
 
 /// How the app authenticates to the event hub.
@@ -54,22 +55,6 @@ impl CredentialChoice {
             Self::ManagedIdentity => 1,
             Self::ClientSecret => 2,
         }
-    }
-}
-
-/// The disk-write modes in the order the sheet shows them.
-pub const DISK_WRITE_MODES: [DiskWriteMode; 3] = [
-    DiskWriteMode::Off,
-    DiskWriteMode::Immediate,
-    DiskWriteMode::AtEnd,
-];
-pub const DISK_WRITE_LABELS: [&str; 3] = ["Off", "Immediate", "At end"];
-
-pub fn disk_write_index(mode: DiskWriteMode) -> usize {
-    match mode {
-        DiskWriteMode::Off => 0,
-        DiskWriteMode::Immediate => 1,
-        DiskWriteMode::AtEnd => 2,
     }
 }
 
@@ -139,12 +124,13 @@ impl SecretSource {
     }
 
     /// Matches the field to what a finished save left in the secrets file. Text typed after the
-    /// save began stays typed.
+    /// save began stays typed; an empty field, as a session that took the text leaves it, stands
+    /// for the saved secret.
     fn settle(&mut self, saved: &SavedSecret) {
         match saved {
             SavedSecret::Unused if self.stored => *self = Self::typed(),
             SavedSecret::Typed(value)
-                if !self.stored && self.edit.text.trim() == value.expose() =>
+                if self.is_empty() || (!self.stored && self.edit.text.trim() == value.expose()) =>
             {
                 *self = Self::stored();
             }
@@ -183,11 +169,13 @@ impl PartialEq for SavedSecret {
 
 impl Eq for SavedSecret {}
 
-/// What a Save in flight writes for each secret, so its result can update the form.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a Save in flight writes, so its result can update the form.
+#[derive(Clone, Debug, PartialEq)]
 pub struct PendingSave {
     connection_string: SavedSecret,
     client_secret: SavedSecret,
+    /// The settings the form described when the save began.
+    config: Box<ToolConfig>,
 }
 
 /// What is wrong with each field, for the fields the chosen auth method shows.
@@ -253,6 +241,8 @@ pub struct ConnectForm {
     /// Settings the sheet does not show (capture and export settings, `content_only`), kept from
     /// a recalled config so saving does not drop them.
     base: ToolConfig,
+    /// The settings the last save that landed wrote; `None` before one lands.
+    saved: Option<Box<ToolConfig>>,
 }
 
 impl std::fmt::Debug for ConnectForm {
@@ -292,6 +282,7 @@ impl Default for ConnectForm {
             received_msg_path: TextEdit::new(base.storage.disk_write.received_msg_path.as_str()),
             names_from_launch_folder: false,
             base,
+            saved: None,
         }
     }
 }
@@ -442,6 +433,7 @@ impl ConnectForm {
                 .connection_string
                 .saving(self.auth == AuthChoice::ConnectionString),
             client_secret: self.client_secret.saving(self.uses_client_secret()),
+            config: Box::new(self.to_config().0),
         }
     }
 
@@ -450,6 +442,20 @@ impl ConnectForm {
     pub fn settle_after_save(&mut self, saved: &PendingSave) {
         self.connection_string.settle(&saved.connection_string);
         self.client_secret.settle(&saved.client_secret);
+        self.saved = Some(saved.config.clone());
+    }
+
+    /// Whether the form still describes what the last save wrote: the same settings, and no
+    /// secret in use that is typed or missing.
+    pub fn is_as_saved(&self) -> bool {
+        let uses_connection_string = self.auth == AuthChoice::ConnectionString;
+        let secrets_kept = [
+            (&self.connection_string, uses_connection_string),
+            (&self.client_secret, self.uses_client_secret()),
+        ]
+        .into_iter()
+        .all(|(secret, used)| !used || secret.is_stored());
+        secrets_kept && self.saved.as_deref() == Some(&self.to_config().0)
     }
 
     /// Forgets stored secrets: they belong to a data folder's secrets file, and the data folder

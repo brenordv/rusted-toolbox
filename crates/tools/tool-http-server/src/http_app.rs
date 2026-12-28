@@ -1,7 +1,11 @@
+use crate::access_log::with_access_log;
 use crate::conditional::{if_range_allows, not_modified, strong_etag};
-use crate::models::{DirEntry, FileEntry, ServerConfig};
+use crate::models::{DirEntry, FileEntry, MediaKind, ServerConfig, media_kind};
 use crate::range::{RangeOutcome, parse_byte_range};
+use crate::reachable::{banner, reachable_addresses};
+use crate::shown_path::shown_path;
 use crate::zip_stream::{serve_directory_zip, serve_selection_zip};
+use anyhow::{Context, Result};
 use common_cli::broken_pipe::{BrokenPipe, write_out};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use std::collections::HashSet;
@@ -9,12 +13,13 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 use tracing::{debug, error, info, warn};
 use warp::http::StatusCode;
 use warp::http::header::{
     ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderValue,
-    LAST_MODIFIED,
+    LAST_MODIFIED, LOCATION,
 };
 use warp::{Filter, Reply};
 
@@ -23,7 +28,9 @@ const STREAM_BUFFER_SIZE: usize = 64 * 1024;
 
 /// Characters percent-encoded inside href path segments: everything that would
 /// terminate the path early (`?`, `#`), break out of a quoted attribute
-/// (`"`, `'`, `<`, `>`, backtick), or corrupt decoding (`%`, space).
+/// (`"`, `'`, `<`, `>`, backtick), corrupt decoding (`%`, space), end a URL
+/// scheme (`:`, or `backup:2026.txt` is a link to the scheme `backup`), or
+/// read as a slash in a browser (`\`).
 const HREF_SEGMENT_ENCODE: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
@@ -33,7 +40,9 @@ const HREF_SEGMENT_ENCODE: &AsciiSet = &CONTROLS
     .add(b'`')
     .add(b'#')
     .add(b'?')
-    .add(b'%');
+    .add(b'%')
+    .add(b':')
+    .add(b'\\');
 
 /// The request headers that drive conditional and ranged file responses.
 #[derive(Clone, Copy, Default)]
@@ -50,10 +59,11 @@ struct RequestHeaders<'a> {
 const MAX_PICKS: usize = 512;
 
 /// The query parameters the server understands. Parsed from the raw query
-/// string so repeated `pick` keys survive; everything else in the query is
-/// ignored, as it always was.
+/// string so repeated `pick` keys survive; a redirect hands on `raw`, and
+/// nothing else reads the rest of the query.
 #[derive(Debug, Default, PartialEq)]
 struct QueryOptions {
+    raw: String,
     download: Option<String>,
     picks: Vec<String>,
 }
@@ -65,7 +75,10 @@ struct QueryOptions {
 /// are collected in request order.
 fn parse_query(raw: &str) -> Result<QueryOptions, serde_urlencoded::de::Error> {
     let pairs: Vec<(String, String)> = serde_urlencoded::from_str(raw)?;
-    let mut options = QueryOptions::default();
+    let mut options = QueryOptions {
+        raw: raw.to_string(),
+        ..Default::default()
+    };
     for (key, value) in pairs {
         match key.as_str() {
             "download" => options.download = Some(value),
@@ -78,8 +91,8 @@ fn parse_query(raw: &str) -> Result<QueryOptions, serde_urlencoded::de::Error> {
 
 /// Extracts the raw query string, or an empty string when the request has no
 /// query at all (warp's `query::raw` rejects that case instead of defaulting).
-fn raw_query_or_empty() -> impl Filter<Extract = (String,), Error = std::convert::Infallible> + Clone
-{
+pub(crate) fn raw_query_or_empty()
+-> impl Filter<Extract = (String,), Error = std::convert::Infallible> + Clone {
     warp::query::raw().or_else(|_| async { Ok::<_, std::convert::Infallible>((String::new(),)) })
 }
 
@@ -142,17 +155,26 @@ fn build_routes(
         )
 }
 
-pub async fn start_server(config: ServerConfig) {
-    // Create a filter for logging requests
-    let log_filter = create_request_logger();
-
-    let routes = build_routes(config.root_path.clone(), config.serve_hidden).with(log_filter);
+/// Listens on the configured address, prints the banner, and serves requests
+/// until Ctrl+C.
+///
+/// # Errors
+/// Fails before the banner when the address cannot be bound, for example when
+/// another program holds the port.
+pub async fn start_server(config: ServerConfig) -> Result<()> {
+    let routes = with_access_log(build_routes(config.root_path.clone(), config.serve_hidden));
 
     let addr: SocketAddr = (config.host, config.port).into();
+    let listener = TcpListener::bind(addr).await.with_context(|| {
+        format!("Cannot listen on {addr} (choose another --port, or check --host)")
+    })?;
 
     // The banner is informational; a dead stdout must not stop the server.
-    let banner = format!("Server running at http://{}\n", addr);
-    if let Err(error) = write_out(&mut std::io::stdout(), banner.as_bytes()) {
+    let banner_text = banner(
+        addr,
+        &reachable_addresses(config.host, if_addrs::get_if_addrs),
+    );
+    if let Err(error) = write_out(&mut std::io::stdout(), banner_text.as_bytes()) {
         if error.is::<BrokenPipe>() {
             debug!("Startup banner skipped: stdout closed by the consumer");
         } else {
@@ -161,8 +183,7 @@ pub async fn start_server(config: ServerConfig) {
     }
 
     warp::serve(routes)
-        .bind(addr)
-        .await
+        .incoming(listener)
         .graceful(async {
             match tokio::signal::ctrl_c().await {
                 Ok(()) => info!("Shutdown signal received, stopping server"),
@@ -173,6 +194,8 @@ pub async fn start_server(config: ServerConfig) {
         })
         .run()
         .await;
+
+    Ok(())
 }
 
 async fn handle_request(
@@ -232,6 +255,9 @@ async fn resolve_and_serve(
 
     // Remove the leading slash and resolve a path
     let relative_path = decoded_path.trim_start_matches('/');
+    if leaves_the_root_on_join(relative_path) {
+        return Err(warp::reject::not_found());
+    }
     let file_path = if relative_path.is_empty() {
         root_path.clone()
     } else {
@@ -249,25 +275,14 @@ async fn resolve_and_serve(
         Err(_) => return Err(warp::reject::not_found()),
     };
 
-    if !canonical_file_path.starts_with(&canonical_root_path) {
-        return Err(warp::reject::not_found());
-    }
-
     // Block access to hidden files/directories unless explicitly enabled.
     // Both the URL path and the canonicalized target are screened: the URL
     // check alone would let a non-hidden symlink inside the root alias a
     // hidden sibling into view.
-    if !serve_hidden {
-        if contains_hidden_segment(relative_path) {
-            return Err(warp::reject::not_found());
-        }
-        if let Ok(canonical_relative) = canonical_file_path.strip_prefix(&canonical_root_path)
-            && canonical_relative
-                .components()
-                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            return Err(warp::reject::not_found());
-        }
+    if !may_be_served(&canonical_file_path, &canonical_root_path, serve_hidden)
+        || (!serve_hidden && contains_hidden_segment(relative_path))
+    {
+        return Err(warp::reject::not_found());
     }
 
     if !canonical_file_path.exists() {
@@ -281,9 +296,8 @@ async fn resolve_and_serve(
         // An explicit download request wins over index files, so a directory
         // carrying an index.html can still be fetched as an archive. A request
         // with `pick` parameters serves exactly the validated selection or
-        // fails whole: the access log records only the URI path, so a silent
-        // fallback to the full directory would be indistinguishable from an
-        // intended whole-directory download.
+        // fails whole: a fallback to the full directory would hand the client
+        // files that it did not pick.
         if query.download.as_deref() == Some("zip") {
             if query.picks.is_empty() {
                 return serve_directory_zip(&canonical_file_path, serve_hidden, head_only).await;
@@ -292,13 +306,24 @@ async fn resolve_and_serve(
             return serve_selection_zip(&canonical_file_path, roots, serve_hidden, head_only).await;
         }
 
-        // Check for index files
+        // Check for index files. One that links outside the root, or to a
+        // hidden file, is no index, just as its own URL is a 404.
         let index_files = ["index.html", "index.htm"];
         for index_file in &index_files {
             let index_path = canonical_file_path.join(index_file);
-            if index_path.exists() && index_path.is_file() {
-                return serve_file(&index_path, headers).await;
+            let is_index = index_path.canonicalize().is_ok_and(|target| {
+                target.is_file() && may_be_served(&target, &canonical_root_path, serve_hidden)
+            });
+            if !is_index {
+                continue;
             }
+            // The page's relative links resolve against the folder only when
+            // the URL ends in a slash.
+            return if request_path.is_empty() || request_path.ends_with('/') {
+                serve_file(&index_path, headers).await
+            } else {
+                Ok(redirect_to_folder(request_path, &query.raw))
+            };
         }
 
         // No index file found, serve directory listing
@@ -314,12 +339,47 @@ async fn resolve_and_serve(
     }
 }
 
+/// Whether a canonical path lies inside the canonical root and, unless hidden
+/// entries are served, has no hidden segment below it.
+fn may_be_served(canonical: &Path, canonical_root: &Path, serve_hidden: bool) -> bool {
+    canonical
+        .strip_prefix(canonical_root)
+        .is_ok_and(|relative| {
+            serve_hidden
+                || !relative
+                    .components()
+                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        })
+}
+
+/// Redirects a folder URL to its form with a trailing slash, query included.
+/// The location is relative to the last raw path segment and starts with `./`,
+/// so no request path (`//host/sub` for one) can turn it into another host or
+/// a scheme. A 307, because browsers keep a permanent redirect for the same
+/// address and port, where the next run can serve another folder.
+fn redirect_to_folder(request_path: &str, raw_query: &str) -> warp::reply::Response {
+    let last_segment = request_path.rsplit('/').next().unwrap_or_default();
+    let mut location = format!("./{last_segment}/");
+    if !raw_query.is_empty() {
+        location.push('?');
+        location.push_str(raw_query);
+    }
+
+    let mut response = StatusCode::TEMPORARY_REDIRECT.into_response();
+    insert_header_checked(
+        &mut response,
+        LOCATION,
+        &utf8_percent_encode(&location, CONTROLS).to_string(),
+    );
+    response
+}
+
 /// Resolves the request's `pick` parameters against the canonicalized listed
 /// directory into the canonical paths a selection archive will read.
 /// All-or-nothing: any invalid pick fails the whole request, so a selection
 /// is never served silently lighter than asked. One warning names the
-/// offenders (capped) before the rejection, since the access log records only
-/// the URI path and would otherwise show a bare 404.
+/// offenders (capped) before the rejection, since the request line in the
+/// access log does not say which of the picks caused its 404.
 fn validate_picks(
     listed_dir: &Path,
     picks: &[String],
@@ -327,7 +387,7 @@ fn validate_picks(
 ) -> Result<Vec<PathBuf>, warp::Rejection> {
     if picks.len() > MAX_PICKS {
         warn!(
-            dir = %listed_dir.display(),
+            dir = %shown_path(listed_dir),
             picks = picks.len(),
             limit = MAX_PICKS,
             "Selection rejected: too many pick parameters"
@@ -356,7 +416,7 @@ fn validate_picks(
     if !invalid.is_empty() {
         let shown: Vec<&str> = invalid.iter().take(5).copied().collect();
         warn!(
-            dir = %listed_dir.display(),
+            dir = %shown_path(listed_dir),
             invalid = invalid.len(),
             picks = ?shown,
             "Selection rejected: invalid pick parameters"
@@ -365,7 +425,7 @@ fn validate_picks(
     }
     if duplicates > 0 {
         debug!(
-            dir = %listed_dir.display(),
+            dir = %shown_path(listed_dir),
             duplicates,
             "Dropped duplicate picks from the selection"
         );
@@ -386,10 +446,10 @@ fn resolve_pick(listed_dir: &Path, pick: &str, serve_hidden: bool) -> Option<Pat
     if pick.is_empty() || pick == "." || pick == ".." || pick.contains(['/', '\\']) {
         return None;
     }
-    // The pick must parse as exactly one normal path component. This also
-    // rejects Windows drive-relative forms like `C:name`, which carry a
-    // prefix component without any separator and would otherwise resolve
-    // against the process's per-drive working directory in `Path::join`.
+    if leaves_the_root_on_join(pick) {
+        return None;
+    }
+    // The pick must parse as exactly one normal path component.
     let mut components = Path::new(pick).components();
     if !matches!(
         (components.next(), components.next()),
@@ -408,20 +468,7 @@ fn resolve_pick(listed_dir: &Path, pick: &str, serve_hidden: bool) -> Option<Pat
     }
 
     let canonical = candidate.canonicalize().ok()?;
-    if !canonical.starts_with(listed_dir) {
-        return None;
-    }
-    if !serve_hidden {
-        let relative = canonical.strip_prefix(listed_dir).ok()?;
-        if relative
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            return None;
-        }
-    }
-
-    Some(canonical)
+    may_be_served(&canonical, listed_dir, serve_hidden).then_some(canonical)
 }
 
 /// Serves a file as a streamed response. Without a `Range` header the whole
@@ -448,14 +495,14 @@ async fn serve_file(
     let mut file = match tokio::fs::File::open(file_path).await {
         Ok(file) => file,
         Err(error) => {
-            warn!(path = %file_path.display(), error = %error, "Failed to open an existing file");
+            warn!(path = %shown_path(file_path), error = %error, "Failed to open an existing file");
             return Err(warp::reject::not_found());
         }
     };
     let metadata = match file.metadata().await {
         Ok(metadata) => metadata,
         Err(error) => {
-            warn!(path = %file_path.display(), error = %error, "Failed to stat an existing file");
+            warn!(path = %shown_path(file_path), error = %error, "Failed to stat an existing file");
             return Err(warp::reject::not_found());
         }
     };
@@ -483,7 +530,7 @@ async fn serve_file(
         return Ok(response);
     }
     if headers.if_none_match.is_some() || headers.if_modified_since.is_some() {
-        debug!(path = %file_path.display(), "Conditional validators stale; serving the full response");
+        debug!(path = %shown_path(file_path), "Conditional validators stale; serving the full response");
     }
 
     let range_header = if if_range_allows(
@@ -495,7 +542,7 @@ async fn serve_file(
         headers.range
     } else {
         if headers.range.is_some() {
-            debug!(path = %file_path.display(), "If-Range validator mismatch; serving the whole file");
+            debug!(path = %shown_path(file_path), "If-Range validator mismatch; serving the whole file");
         }
         None
     };
@@ -517,7 +564,7 @@ async fn serve_file(
     if span.start != 0
         && let Err(error) = file.seek(std::io::SeekFrom::Start(span.start)).await
     {
-        warn!(path = %file_path.display(), error = %error, "Failed to seek to the requested range");
+        warn!(path = %shown_path(file_path), error = %error, "Failed to seek to the requested range");
         return Err(warp::reject::not_found());
     }
 
@@ -626,7 +673,7 @@ async fn collect_directory_entries(
             Err(e) => {
                 warn!(
                     "Directory listing truncated: reading an entry of [{}] failed: {}",
-                    dir_path.display(),
+                    shown_path(dir_path),
                     e
                 );
                 break;
@@ -677,11 +724,15 @@ async fn serve_directory_listing(
     request_path: &str,
     serve_hidden: bool,
 ) -> Result<warp::reply::Response, warp::Rejection> {
-    let (directories, files) = collect_directory_entries(dir_path, request_path, serve_hidden)
+    // A browser reads a link that starts with `//` as the address of another
+    // host, so every link is built from the path with one leading slash.
+    let listed_path = format!("/{}", request_path.trim_start_matches('/'));
+
+    let (directories, files) = collect_directory_entries(dir_path, &listed_path, serve_hidden)
         .await
         .map_err(|_| warp::reject::not_found())?;
 
-    let html = render_directory_listing(request_path, &directories, &files);
+    let html = render_directory_listing(&listed_path, &directories, &files);
 
     // The explicit length is what a HEAD response reports once its body is
     // stripped; hyper would otherwise see an empty body and claim 0.
@@ -800,6 +851,26 @@ fn render_directory_listing(
             font-size: 0.9em;
             cursor: pointer;
         }}
+        .media-preview {{
+            margin-left: 8px;
+            padding: 4px 10px;
+            font: inherit;
+            font-size: 0.85em;
+            color: #007bff;
+            background: transparent;
+            border: 1px solid #007bff;
+            border-radius: 4px;
+            cursor: pointer;
+        }}
+
+        .media-preview:hover {{
+            background: #007bff;
+            color: white;
+        }}
+
+        #media-dialog::backdrop {{
+            background: rgba(0, 0, 0, 0.75);
+        }}
     </style>
 </head>
 <body>
@@ -862,22 +933,42 @@ fn render_directory_listing(
     // Add files
     for (name, path, size) in files {
         let size_str = format_file_size(*size);
+
+        let type_cell = match media_kind(name) {
+            Some(MediaKind::Video) => {
+                r#"Video <button
+                type="button"
+                class="media-preview"
+                data-media-kind="video"
+                hidden>Preview</button>"#
+            }
+            Some(MediaKind::Audio) => {
+                r#"Audio <button
+                type="button"
+                class="media-preview"
+                data-media-kind="audio"
+                hidden>Preview</button>"#
+            }
+            None => "File",
+        };
+
         html.push_str(&format!(
             r#"<tr>
-                <td class="select"><input type="checkbox" name="pick" value="{}"></td>
-                <td><a href="{}" class="file">📄 {}</a></td>
-                <td>File</td>
-                <td class="size">{}</td>
-            </tr>"#,
+            <td class="select"><input type="checkbox" name="pick" value="{}"></td>
+            <td><a href="{}" class="file">📄 {}</a></td>
+            <td>{}</td>
+            <td class="size">{}</td>
+        </tr>"#,
             html_escape(name),
             html_escape(path),
             html_escape(name),
+            type_cell,
             size_str
         ));
     }
 
     html.push_str(
-        r#"        </tbody>
+        r##"        </tbody>
         </table>
         <p class="download"><button type="submit" name="download" value="zip" class="zip">📦 Download selected as .zip</button></p>
         </form>
@@ -907,12 +998,182 @@ fn render_directory_listing(
             });
             sync();
         })();
+ </script>
+
+    <dialog id="media-dialog"
+            aria-labelledby="media-title"
+            style="
+                width: min(900px, 90vw);
+                max-height: 90vh;
+                box-sizing: border-box;
+                border: none;
+                border-radius: 10px;
+                padding: 20px;
+                background: #18181b;
+                color: #f4f4f5;
+            ">
+
+        <div style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+        ">
+            <strong id="media-title"
+                    style="overflow-wrap: anywhere;"></strong>
+
+            <button id="media-close" type="button">
+                Close
+            </button>
+        </div>
+
+        <div id="media-player"></div>
+
+        <p id="media-error"
+           role="alert"
+           style="color: #fca5a5;"
+           hidden>
+            This media file could not be played.
+            Your browser may not support its format or codec.
+        </p>
+
+        <p style="margin-bottom: 0;">
+            <a id="media-download"
+               style="color: #93c5fd;"
+               download>
+                Download original file
+            </a>
+        </p>
+    </dialog>
+
+    <script>
+    (function () {
+        "use strict";
+
+        const dialog = document.getElementById("media-dialog");
+        const title = document.getElementById("media-title");
+        const container = document.getElementById("media-player");
+        const error = document.getElementById("media-error");
+        const download = document.getElementById("media-download");
+        const closeButton = document.getElementById("media-close");
+
+        if (typeof dialog.showModal !== "function") {
+            return;
+        }
+
+        let currentMedia = null;
+
+        function releaseMedia() {
+            if (currentMedia !== null) {
+                const media = currentMedia;
+                currentMedia = null;
+
+                media.pause();
+                media.removeAttribute("src");
+                media.load();
+                media.remove();
+            }
+
+            container.replaceChildren();
+            download.removeAttribute("href");
+            error.hidden = true;
+            title.textContent = "";
+        }
+
+        function openPreview(url, filename, kind) {
+            if (kind !== "video" && kind !== "audio") {
+                return;
+            }
+
+            const mediaUrl = new URL(url, document.baseURI);
+
+            if (mediaUrl.origin !== window.location.origin) {
+                return;
+            }
+
+            releaseMedia();
+
+            const media = document.createElement(kind);
+
+            media.controls = true;
+            media.preload = "metadata";
+            media.style.width = "100%";
+
+            if (kind === "video") {
+                media.playsInline = true;
+                media.style.maxHeight = "65vh";
+                media.style.background = "#000";
+                media.style.borderRadius = "6px";
+            }
+
+            media.addEventListener("error", function () {
+                if (currentMedia === media && dialog.open) {
+                    error.hidden = false;
+                }
+            });
+
+            title.textContent = filename;
+            download.href = mediaUrl.href;
+
+            currentMedia = media;
+            container.appendChild(media);
+
+            dialog.showModal();
+            media.src = mediaUrl.href;
+        }
+
+        document.querySelectorAll(".media-preview")
+            .forEach(function (button) {
+                const row = button.closest("tr");
+                const link = row.querySelector("a.file");
+                const pick = row.querySelector('input[name="pick"]');
+
+                if (!link || !pick) {
+                    return;
+                }
+
+                button.addEventListener("click", function () {
+                    openPreview(
+                        link.href,
+                        pick.value,
+                        button.dataset.mediaKind
+                    );
+                });
+
+                button.hidden = false;
+            });
+
+        closeButton.addEventListener("click", function () {
+            dialog.close();
+        });
+
+        dialog.addEventListener("close", function () {
+            if (!dialog.open) {
+                releaseMedia();
+            }
+        });
+    })();
     </script>
 </body>
-</html>"#,
+</html>"##,
     );
 
     html
+}
+
+/// Whether `Path::join` on the root gives something other than a path below it
+/// for this decoded path. A path with a prefix or a root (`C:\x`, `\x`)
+/// replaces the root, and for a UNC path (`\\host\share`) the first look at the
+/// file system contacts that host. On Windows a `:` after the first component
+/// names a stream of a file, which no listing shows. `..` is not covered here:
+/// it needs the canonical path.
+fn leaves_the_root_on_join(relative_path: &str) -> bool {
+    let has_prefix_or_root = Path::new(relative_path)
+        .components()
+        .any(|component| matches!(component, Component::Prefix(_) | Component::RootDir));
+
+    has_prefix_or_root || (cfg!(windows) && relative_path.contains(':'))
 }
 
 /// Returns `true` if any segment of the given relative path starts with a dot,
@@ -923,7 +1184,7 @@ fn contains_hidden_segment(path: &str) -> bool {
     path.split(['/', '\\']).any(|s| s.starts_with('.'))
 }
 
-fn format_file_size(size: u64) -> String {
+pub(crate) fn format_file_size(size: u64) -> String {
     const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
     let mut size = size as f64;
     let mut unit_index = 0;
@@ -938,32 +1199,6 @@ fn format_file_size(size: u64) -> String {
     } else {
         format!("{:.1} {}", size, UNITS[unit_index])
     }
-}
-
-// Create a function that returns a warp log configuration (not a filter)
-fn create_request_logger() -> warp::log::Log<impl Fn(warp::log::Info) + Copy> {
-    warp::log::custom(|info| {
-        let headers = info.request_headers();
-        let user_agent = headers
-            .get("user-agent")
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("unknown");
-        let content_length = headers
-            .get("content-length")
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("0");
-
-        info!(
-            target: "http_server::access_log",
-            "HTTP request completed - {} {} {} - {}ms - {} bytes - UA: {}",
-            info.method(),
-            info.path(),
-            info.status(),
-            info.elapsed().as_millis(),
-            content_length,
-            user_agent
-        );
-    })
 }
 
 #[cfg(test)]
@@ -1332,6 +1567,30 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn paths_with_a_prefix_a_root_or_a_stream_name_leave_the_root() {
+        for path in [
+            r"\\host\share\x",
+            r"\/host\share\x",
+            r"\\?\C:\x",
+            r"\x",
+            "C:foo",
+            "C:/foo",
+            "a.txt:s",
+            "sub/a.txt:s",
+        ] {
+            assert!(leaves_the_root_on_join(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn plain_relative_paths_stay_below_the_root() {
+        for path in ["", "a.txt", "sub/a b.txt", "sub/", "../outside.txt"] {
+            assert!(!leaves_the_root_on_join(path), "{path}");
+        }
+    }
+
     #[test]
     fn parent_link_goes_up_one_level_despite_trailing_slash() {
         let html = render_directory_listing("/sub/", &[], &[]);
@@ -1357,6 +1616,16 @@ mod tests {
         assert_eq!(encode_href_segment(r#"a"b"#), "a%22b");
         assert_eq!(encode_href_segment("a'b c"), "a%27b%20c");
         assert_eq!(encode_href_segment("100%.txt"), "100%25.txt");
+    }
+
+    #[test]
+    fn encode_href_segment_leaves_no_scheme_and_no_backslash() {
+        assert_eq!(encode_href_segment("backup:2026.txt"), "backup%3A2026.txt");
+        assert_eq!(
+            encode_href_segment("javascript:alert(1)"),
+            "javascript%3Aalert(1)"
+        );
+        assert_eq!(encode_href_segment(r"a\b.txt"), "a%5Cb.txt");
     }
 
     #[test]
@@ -1644,7 +1913,7 @@ mod tests {
 
         let query = QueryOptions {
             download: Some("zip".to_string()),
-            picks: Vec::new(),
+            ..Default::default()
         };
         let response = handle_request(
             dir.path().to_path_buf(),
@@ -1673,7 +1942,7 @@ mod tests {
 
         let query = QueryOptions {
             download: Some("zip".to_string()),
-            picks: Vec::new(),
+            ..Default::default()
         };
         let result = handle_request(
             dir.path().to_path_buf(),
@@ -1716,6 +1985,226 @@ mod tests {
 
         assert_eq!(response.status(), 200);
         assert_eq!(response.body().as_ref(), b"hello world");
+    }
+
+    async fn get(dir: &Path, path: &str) -> warp::http::Response<impl AsRef<[u8]> + use<>> {
+        warp::test::request()
+            .path(path)
+            .reply(&routes_for(dir))
+            .await
+    }
+
+    /// A folder with one file, whose own path holds no hidden segment.
+    #[cfg(windows)]
+    fn visible_tempdir_with_a_txt() -> tempfile::TempDir {
+        let dir = tempfile::Builder::new().prefix("https").tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "alpha").unwrap();
+        dir
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn route_absolute_path_of_a_file_inside_the_root_is_404() {
+        let dir = visible_tempdir_with_a_txt();
+        let absolute = dir.path().join("a.txt").display().to_string();
+
+        for separator in ["/", "%5C"] {
+            let path = format!("/{}", absolute.replace('\\', separator));
+            assert_eq!(get(dir.path(), &path).await.status(), 404, "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn route_named_stream_of_a_file_is_404() {
+        let dir = visible_tempdir_with_a_txt();
+        fs::write(dir.path().join("a.txt:note"), "hidden note").unwrap();
+
+        assert_eq!(get(dir.path(), "/a.txt:note").await.status(), 404);
+        assert_eq!(get(dir.path(), "/a.txt%3Anote").await.status(), 404);
+        assert_eq!(get(dir.path(), "/a.txt").await.status(), 200);
+    }
+
+    fn dir_with_an_index_in(sub: &str) -> tempfile::TempDir {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+        fs::write(dir.path().join(sub).join("index.html"), "<h1>sub</h1>").unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn route_folder_with_an_index_redirects_to_its_trailing_slash() {
+        let dir = dir_with_an_index_in("host/sub");
+
+        for (path, location) in [
+            ("/host/sub", "./sub/"),
+            ("/host/sub?x=1&y=a%20b", "./sub/?x=1&y=a%20b"),
+            ("//host/sub", "./sub/"),
+            ("/host/s%75b", "./s%75b/"),
+        ] {
+            let response = get(dir.path(), path).await;
+
+            assert_eq!(response.status(), 307, "{path}");
+            assert_eq!(response.headers()["location"], location, "{path}");
+            assert!(response.body().as_ref().is_empty(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn route_listing_behind_extra_leading_slashes_links_only_to_this_server() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("sub/deep")).unwrap();
+        fs::write(dir.path().join("sub/deep/a.txt"), "alpha").unwrap();
+
+        for (path, title, links) in [
+            ("//", "/", vec!["/?download=zip", "sub", "sub?download=zip"]),
+            (
+                "//sub",
+                "/sub",
+                vec!["/sub?download=zip", "/", "/sub/deep?download=zip"],
+            ),
+            (
+                "///sub/deep/",
+                "/sub/deep/",
+                vec!["/sub/deep/?download=zip", "/sub", "/sub/deep/a.txt"],
+            ),
+        ] {
+            let response = get(dir.path(), path).await;
+            let html = String::from_utf8_lossy(response.body().as_ref()).into_owned();
+
+            assert_eq!(response.status(), 200, "{path}");
+            assert!(!html.contains(r#"href="//"#), "{path}");
+            assert!(
+                html.contains(&format!("<h1>Index of {title}</h1>")),
+                "{path}"
+            );
+            for link in links {
+                assert!(
+                    html.contains(&format!(r#"href="{link}""#)),
+                    "{path}: {link}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn access_log_leaves_every_answer_as_the_route_gives_it() {
+        let dir = dir_with_an_index_in("sub");
+        fs::write(dir.path().join("a.txt"), "alpha").unwrap();
+        let unlogged = routes_for(dir.path());
+        let logged = with_access_log(routes_for(dir.path()));
+        let non_utf8 = HeaderValue::from_bytes(b"\xFF").unwrap();
+        let plain = HeaderValue::from_static("bytes=0-1");
+
+        for (method, path, range, status) in [
+            ("GET", "/a.txt", &plain, 206),
+            ("HEAD", "/a.txt", &plain, 206),
+            ("GET", "/sub", &plain, 307),
+            ("GET", "/none", &plain, 404),
+            ("GET", "/a.txt", &non_utf8, 400),
+            ("POST", "/a.txt", &plain, 405),
+        ] {
+            let request = || {
+                warp::test::request()
+                    .method(method)
+                    .path(path)
+                    .header("range", range)
+            };
+            let expected = request().reply(&unlogged).await;
+            let actual = request().reply(&logged).await;
+
+            assert_eq!(actual.status(), status, "{method} {path}");
+            assert_eq!(actual.status(), expected.status(), "{method} {path}");
+            assert_eq!(actual.headers(), expected.headers(), "{method} {path}");
+            assert_eq!(actual.body(), expected.body(), "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn route_redirect_encodes_a_raw_non_ascii_path() {
+        let dir = dir_with_an_index_in("café");
+
+        let response = get(dir.path(), "/café").await;
+
+        assert_eq!(response.status(), 307);
+        assert_eq!(response.headers()["location"], "./caf%C3%A9/");
+    }
+
+    #[tokio::test]
+    async fn route_index_answers_without_a_redirect_at_a_trailing_slash() {
+        let dir = dir_with_an_index_in("sub");
+        fs::write(dir.path().join("index.html"), "<h1>home</h1>").unwrap();
+
+        for (path, body) in [
+            ("/", "<h1>home</h1>"),
+            ("/sub/", "<h1>sub</h1>"),
+            ("/sub/?x=1", "<h1>sub</h1>"),
+        ] {
+            let response = get(dir.path(), path).await;
+
+            assert_eq!(response.status(), 200, "{path}");
+            assert_eq!(response.body().as_ref(), body.as_bytes(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn route_folder_without_an_index_lists_without_a_redirect() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+
+        assert_eq!(get(dir.path(), "/sub").await.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn route_zip_of_a_folder_with_an_index_does_not_redirect() {
+        let _lock = crate::zip_stream::ZIP_TEST_LOCK.lock().await;
+        let dir = dir_with_an_index_in("sub");
+
+        let response = get(dir.path(), "/sub?download=zip").await;
+
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            zip_entry_names(response.body().as_ref()),
+            vec!["index.html"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn route_index_that_links_outside_the_root_is_not_served() {
+        let outside = tempdir().unwrap();
+        fs::write(outside.path().join("private.txt"), "private").unwrap();
+        let dir = tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("private.txt"),
+            dir.path().join("index.html"),
+        )
+        .unwrap();
+
+        let listing = get(dir.path(), "/").await;
+        assert_eq!(listing.status(), 200);
+        assert!(String::from_utf8_lossy(listing.body().as_ref()).contains("Index of /"));
+
+        fs::write(dir.path().join("index.htm"), "second").unwrap();
+        assert_eq!(get(dir.path(), "/").await.body().as_ref(), b"second");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn route_index_that_links_to_a_hidden_file_needs_the_hidden_flag() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join(".secret"), "secret").unwrap();
+        std::os::unix::fs::symlink(dir.path().join(".secret"), dir.path().join("index.html"))
+            .unwrap();
+
+        let listing = get(dir.path(), "/").await;
+        assert!(String::from_utf8_lossy(listing.body().as_ref()).contains("Index of /"));
+
+        let shown = warp::test::request()
+            .path("/")
+            .reply(&build_routes(dir.path().to_path_buf(), true))
+            .await;
+        assert_eq!(shown.body().as_ref(), b"secret");
     }
 
     #[tokio::test]
@@ -2181,8 +2670,14 @@ mod tests {
         assert!(parse_query("junk=%zz").is_ok());
         assert!(parse_query("junk=%FF").is_ok());
 
-        // Unknown keys are ignored.
-        assert_eq!(parse_query("foo=bar").unwrap(), QueryOptions::default());
+        // Unknown keys are ignored, and stay in the raw query.
+        assert_eq!(
+            parse_query("foo=bar").unwrap(),
+            QueryOptions {
+                raw: "foo=bar".to_string(),
+                ..Default::default()
+            }
+        );
     }
 
     #[test]
@@ -2229,6 +2724,17 @@ mod tests {
         let listed = dir.path().canonicalize().unwrap();
 
         assert!(resolve_pick(&listed, "C:name.txt", false).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolve_pick_rejects_the_named_stream_of_a_file() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "x").unwrap();
+        fs::write(dir.path().join("a.txt:note"), "hidden note").unwrap();
+        let listed = dir.path().canonicalize().unwrap();
+
+        assert!(resolve_pick(&listed, "a.txt:note", false).is_none());
     }
 
     #[cfg(unix)]
@@ -2310,7 +2816,7 @@ mod tests {
         let dirs = vec![(r#"<sub>'"x"#.to_string(), "/%3Csub%3E'%22x".to_string())];
         let other = render_directory_listing("/nested", &dirs, &[]);
         assert_eq!(script_of(&html), script_of(&other));
-        assert_eq!(html.matches("<script>").count(), 1);
+        assert_eq!(html.matches("<script>").count(), 2);
     }
 
     #[test]

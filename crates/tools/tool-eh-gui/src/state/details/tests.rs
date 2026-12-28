@@ -1,8 +1,9 @@
 use super::*;
 use crate::form::ConnectForm;
 use crate::state::Input;
-use chrono::TimeDelta;
+use chrono::{TimeDelta, Utc};
 use common_cli::app_logger::FileLogging;
+use common_gui_rune::notices::FEEDBACK_FOR;
 
 fn state() -> AppState {
     AppState::new(None, ConnectForm::default(), None, FileLogging::Off)
@@ -23,7 +24,7 @@ fn opening_keeps_line_breaks_maps_each_line_and_closes_the_pill_popover() {
 
     open(&mut s, "first\u{202E} line\r\nsecond\tline");
 
-    let details = s.details.as_ref().unwrap();
+    let details = s.details().unwrap();
     assert_eq!(details.title, "Couldn't connect");
     assert_eq!(details.text, "first  line\nsecond line");
     assert_eq!(details.copied_until, None);
@@ -38,7 +39,7 @@ fn closing_closes_and_closing_again_changes_nothing() {
     let first = s.apply(Input::CloseDetails);
     let second = s.apply(Input::CloseDetails);
 
-    assert!(s.details.is_none());
+    assert!(s.details().is_none());
     assert!(first.changed);
     assert!(!second.changed);
 }
@@ -50,7 +51,7 @@ fn a_copy_while_closed_changes_nothing() {
     let out = s.apply(Input::DetailsCopied(Utc::now()));
 
     assert!(!out.changed);
-    assert!(s.details.is_none());
+    assert!(s.details().is_none());
 }
 
 #[test]
@@ -61,13 +62,13 @@ fn copied_shows_until_its_time_is_up() {
     s.apply(Input::DetailsCopied(at));
 
     let early = s.apply(Input::Tick(at + TimeDelta::milliseconds(1_000)));
-    let still = s.details.as_ref().unwrap().copied_until;
+    let still = s.details().unwrap().copied_until;
     let due = s.apply(Input::Tick(at + FEEDBACK_FOR));
 
     assert_eq!(still, Some(at + FEEDBACK_FOR));
     assert!(!early.changed);
     assert!(due.changed);
-    assert_eq!(s.details.as_ref().unwrap().copied_until, None);
+    assert_eq!(s.details().unwrap().copied_until, None);
 }
 
 #[test]
@@ -77,5 +78,5 @@ fn closing_the_window_closes_the_modal() {
 
     s.apply(Input::WindowClosed(Utc::now()));
 
-    assert!(s.details.is_none());
+    assert!(s.details().is_none());
 }

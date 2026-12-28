@@ -11,6 +11,7 @@ use azure_messaging_eventhubs::builders::ProducerClientBuilder;
 use azure_messaging_eventhubs::models::EventData;
 use azure_messaging_eventhubs::{EventDataBatch, EventDataBatchOptions, ProducerClient};
 use chrono::{DateTime, Utc};
+use common_capture::pacing::{Pacing, checked_count};
 use common_mock_data::template::Template;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -20,13 +21,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use tracing::{debug, info};
-
-/// The most events one run sends.
-pub const MAX_SEND_COUNT: u64 = 1_000_000;
-/// The longest pause between two paced events, in milliseconds.
-pub const MAX_SEND_INTERVAL_MS: u64 = 3_600_000;
-/// The longest pause between two paced events.
-pub const MAX_SEND_INTERVAL: Duration = Duration::from_millis(MAX_SEND_INTERVAL_MS);
 
 /// One event to publish. `Debug` shows the body's length, the content type,
 /// whether a correlation id is set, and how many properties there are; never
@@ -201,49 +195,6 @@ impl Routing {
     }
 }
 
-/// How fast a run sends: as many events per batch as fit, or one event at a
-/// time with a fixed interval between the starts of two sends.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Pacing {
-    interval: Option<Duration>,
-}
-
-impl Pacing {
-    /// As fast as batches go.
-    pub fn batched() -> Self {
-        Self::default()
-    }
-
-    /// One event per batch, each send starting `interval` after the previous
-    /// one started (later when a send takes longer than that).
-    ///
-    /// # Errors
-    /// Fails when `interval` is under 1 ms or above [`MAX_SEND_INTERVAL`].
-    pub fn interval(interval: Duration) -> anyhow::Result<Self> {
-        if interval < Duration::from_millis(1) || interval > MAX_SEND_INTERVAL {
-            anyhow::bail!(
-                "The interval must be between 1 ms and {MAX_SEND_INTERVAL_MS} ms (one hour)"
-            );
-        }
-        Ok(Self {
-            interval: Some(interval),
-        })
-    }
-
-    /// The interval between sends, when the run is paced.
-    pub fn get(self) -> Option<Duration> {
-        self.interval
-    }
-
-    /// "batched" or "every <n> ms".
-    pub fn describe(self) -> String {
-        match self.interval {
-            Some(interval) => format!("every {} ms", interval.as_millis()),
-            None => "batched".to_owned(),
-        }
-    }
-}
-
 /// What one run sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendPlan {
@@ -256,13 +207,11 @@ impl SendPlan {
     /// A plan for `count` events.
     ///
     /// # Errors
-    /// Fails when `count` is 0 or above [`MAX_SEND_COUNT`].
+    /// Fails when `count` is 0 or above
+    /// [`MAX_SEND_COUNT`](common_capture::pacing::MAX_SEND_COUNT).
     pub fn new(count: u64, routing: Routing, pacing: Pacing) -> anyhow::Result<Self> {
-        if !(1..=MAX_SEND_COUNT).contains(&count) {
-            anyhow::bail!("The count must be between 1 and {MAX_SEND_COUNT}");
-        }
         Ok(Self {
-            count,
+            count: checked_count(count)?,
             routing,
             pacing,
         })

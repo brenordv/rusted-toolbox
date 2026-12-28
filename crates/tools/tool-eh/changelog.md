@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+- `--save-config` keeps the other secrets in the data folder. It removes only a secret that the
+  replaced `config.json` used. If `config.json` cannot be written, the stored secrets stay as they
+  were.
+- Output to a file or a pipe has no colors and no cursor codes. The progress line appears there one
+  time, with the last counts. Notices are plain when stderr is not a terminal.
+- A failed write to a condensed file (`--condense-output`) leaves the file as it was. It could leave
+  a part of a message in a txt or csv file, and a json file that no later export could append to.
+- A `config.json` from a newer version gives the error about its schema version, also when it has
+  unknown fields.
+- The error for an invalid `config.json` hides all of a quoted value that contains an escaped quote.
+- The help of `eh export` no longer names `--save-config`, which `export` does not have.
+- The error for one failed partition says "partition 3 failed", or "Partition 3 failed before the
+  stop" for a run that you stopped.
+- `person.birthday` and `commerce.product-description` in a template give correct values, as in
+  mock.
+
 ## 2.0.0
 - The profile workspace is `~/.rusted-toolbox/eh/profiles` (it was `~/.eh/profiles`), shared
   with eh-gui as before. The first command that uses the workspace (`--profile`,
@@ -14,6 +31,14 @@
   logs.
 - With no home folder, locating the workspace fails as before, now also for a home folder that
   is not an absolute path.
+- Internal: the command-line code that eh shares with other capture tools moved to
+  `common-capture-cli`. The behavior of eh does not change. Log lines from the moved code now
+  use the `common_capture_cli::render` and `common_capture_cli::export` targets. A `RUST_LOG`
+  filter on `eh` no longer matches them. The warning for a preview line that eh cannot write now
+  shows the full error chain (`failed to write output: <io error>`), not the io error alone.
+- The help of `eh send` describes `{{sequence}}` as "not a number the service assigns".
+- A build of eh alone now wraps its help text at the width of the terminal, as a build of the
+  whole workspace already did.
 
 ## 1.0.0
 - Initial release, replacing `eh-read` and `eh-export` 1.1.0 with one binary: `eh read`

@@ -2,9 +2,10 @@
 
 Everything the EventHub tools keep on disk: the message archive, search over
 it, the txt/csv/json exporters, the disk-write modes, and `config.json` with a
-local secrets store. Built on [redb](https://github.com/cberner/redb) 5.0.0
-and `eh-core`'s message model; the GUI and CLI never open redb
-themselves.
+local secrets store. Built on `common-capture-store` (the data folder, the
+archive, search, export, the disk-write modes, and the secrets store over
+[redb](https://github.com/cberner/redb) 5.0.1) and `eh-core`'s message model;
+the GUI and CLI never open redb themselves.
 
 ## Data folder
 
@@ -16,7 +17,8 @@ themselves.
 └── <received_msg_path>/<YYYY-MM-DD>/...   # disk-write dumps
 ```
 
-`DataPaths` is the only code that knows this layout; `inbound_dir` and
+`common-capture-store`'s `DataPaths` is the only code that knows this layout,
+with the file names from `EH_TOOL`; `inbound_dir` and
 `export_dir` place a configured folder in it (an absolute one as given). On
 Unix the folder is created 0o700 and both redb files and every dump file
 0o600 (an existing file is tightened when opened). On Windows the files
@@ -99,7 +101,7 @@ reopen a failed archive. Reads keep working on a handle whose writes failed.
 The `test-support` feature (dev-only) makes `store::test_support` public:
 `failing_store`, an in-memory archive whose writes fail on a flag, and
 `store_with_dead_writer`, an archive whose writer thread dies on its first
-batch.
+batch. It turns on the same feature of `common-capture-store`.
 
 ### Opening and closing
 
@@ -108,7 +110,8 @@ batch.
 says so. Handles are cheap clones; `close().await` on the last one stops the
 writer, closes redb, and returns any error; dropping the last handle does the
 same and only logs errors. The synchronous methods (`get`, `search`,
-`export`, `export_one`) block; call them from `spawn_blocking` on a runtime.
+`search_where`, `export`, `export_where`, `export_one`) block; call them from
+`spawn_blocking` on a runtime.
 
 The file never shrinks: there is no retention, purge, or compaction yet.
 
@@ -120,6 +123,10 @@ own `matches` decides, so search and capture apply exactly the same rules.
 A message without an enqueue time matches no time filter. Each page reads its
 own snapshot, so a message overwritten between pages can move across the
 cursor.
+
+`search_where` and `export_where` take one more condition on each message. The
+condition runs before the page limit, so a page is full while more messages
+pass.
 
 ## Export
 
@@ -139,12 +146,15 @@ exported.
 Condensed json is always a complete pretty-printed array. A csv file is never
 appended to under another header: the metadata and content-only layouts do
 not mix, and a condensed csv written with the earlier five-column metadata
-header is refused. A file that fails is counted (`first_error` names one) and
-the export continues; a cancelled export leaves every written file complete.
+header is refused. A failed write to a condensed file leaves the file as it was.
+A file that fails is counted (`first_error` names one) and the export continues;
+a cancelled export leaves every written file complete.
 
-The export log is global, not per destination (as in the old tool): with
-skipping on, exporting a range to csv and then to json exports nothing the
-second time. An individual file that was deleted is exported again. A crash
+The export log is global, not per destination (as in the old tool). With
+skipping on, an export with one file per message skips a message already
+exported only if its file exists, so another format or folder gets every
+message. An export with condensed files skips every message already exported: a
+range exported to csv and then to json exports nothing the second time. A crash
 between writing a page of files and logging them can export up to 512
 messages twice, duplicating entries in condensed files.
 
@@ -158,8 +168,9 @@ is not touched).
 
 ### Disk-write modes
 
-`WritingSink` wraps the store as the engine's sink and writes newly stored
-messages that pass the current capture filters to
+`WritingSink` wraps the store as the engine's sink and, through
+`common-capture-store`'s `DiskWriter`, writes newly stored messages that pass
+the current capture filters to
 `<inbound>/<YYYY-MM-DD>/<time>--<partition>-<sequence>.txt`:
 
 - `Immediate`: as each message is stored. A write failure fails that store, so
@@ -176,6 +187,12 @@ never written (an `Immediate` failure, or a run future dropped between the
 store and the dump) is still in the archive; `eh export` writes it.
 
 ## config.json and secrets
+
+`common_capture_store::config_file` reads and writes the file. `ToolConfig`
+implements its `ToolConfigFile` with eh's marker and schema version, and
+`load_config` and `save_config` add eh's checks and secrets. `ConfigLoad`,
+`StoredSecret`, `DiskWriteSettings`, `ExportSettings`, and `CONFIG_FILE_NAME`
+come from that module.
 
 `config.json` in the working directory recalls a run's settings. It is only
 read when it carries `"tool": "eh"`; any other `config.json` (including one
@@ -201,10 +218,15 @@ Secrets never go into it:
 `"stored": "local-db"` means the connection string is in `secrets.redb`.
 Client secrets are stored under their client id. A Key Vault config keeps only
 the vault URL and secret name; the fetched connection string is never written
-anywhere. Saving removes stored secrets the new config no longer uses (the
-freed bytes are not scrubbed), so keep one `config.json` per data folder: two
-working directories saving into one shared data folder would undo each
-other's secrets.
+anywhere. Saving removes a stored secret only when the replaced `config.json`
+used it, the new one does not, and both name the same data folder (the freed
+bytes are not scrubbed). Working directories can therefore share a data folder
+and keep the client secrets of different client ids. Two of them that use the
+same client id share one secret. The connection string has one fixed name, so
+two of them that use a connection string also share one. The last save of a
+shared secret wins, and a change to another client id or auth method removes it
+for both. When `config.json` cannot be written, the secrets file is put back as
+it was.
 
 This keeps secrets out of plain sight and out of git, but it is not
 encryption: anyone who can read the data folder can read them.
@@ -221,14 +243,18 @@ ships both could point `eh read` at someone else's event hub and dump folders.
 
 ## Workspace (profiles)
 
-`workspace::Workspace` is a folder of saved connection profiles, one subfolder
+The workspace code is in `common_capture_store::workspace`. `EH_WORKSPACE` at
+the crate root is eh's `WorkspaceSpec`: pass it to `Workspace::locate`, and
+name `ToolConfig` in `Workspace::list::<ToolConfig>()`.
+
+`Workspace` is a folder of saved connection profiles, one subfolder
 each, laid out like a working directory (`config.json` beside its data
 folder). `Workspace::locate` uses the absolute folder in `EH_WORKSPACE`, or
 `<home>/.rusted-toolbox/eh/profiles`; a relative `EH_WORKSPACE` is an error. Without the
 variable it first moves profiles only in the old folder, `<home>/.eh/profiles`, to the new
 one in one rename, and returns a `ProfilesAdoption` saying what it found (the old folder stays
 the workspace when the move fails); `ProfilesAdoption::report` logs it once logging is up.
-`Workspace::locate_with` takes the variable's value and the home folder as arguments.
+`Workspace::locate_with` takes the spec, the variable's value, and the home folder as arguments.
 
 - `ProfileName::parse` allows 1 to 64 ASCII letters, digits, `-`, `_`, and
   `.`, starting with a letter or digit, not ending with `.`, and not a Windows

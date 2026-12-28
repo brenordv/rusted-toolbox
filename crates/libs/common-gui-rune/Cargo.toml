@@ -1,7 +1,7 @@
 [package]
 name = "common-gui-rune"
-version = "1.4.0"
-description = "Shared Rune design system: the kits and surface ladder, tokens, motion roles, parts, the system appearance, and a window watch"
+version = "1.5.0"
+description = "Shared Rune design system: the kits and surface ladder, tokens, motion roles, parts, toasts and error details, icons, the system appearance, and a window watch"
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
@@ -10,9 +10,16 @@ license.workspace = true
 [features]
 # Dev-only headless test helpers and contrast-contract helpers. A consumer lists this crate
 # under [dev-dependencies] with the feature on; release builds leave it out.
-test-harness = ["dep:serde_json"]
+test-harness = ["dep:serde_json", "rune/json"]
 # Dev-only `window::run_demo`, for a tool's demo binary. Release builds leave it out.
-demo = []
+# `keys-overlay` draws the typed keys and the taps that a recording shows.
+demo = ["rune/devtools", "rune/keys-overlay"]
+
+[[test]]
+name = "watched_exit"
+path = "tests/watched_exit.rs"
+harness = false
+required-features = ["test-harness"]
 
 [dependencies]
 # Internal
@@ -20,14 +27,17 @@ common-utils = { workspace = true }
 
 # External
 anyhow = { workspace = true }
+chrono = { workspace = true }
 rune = { workspace = true }
 rune-kit = { workspace = true }
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true }
+unicode-segmentation = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["UI_ViewManagement"] }
 
 [dev-dependencies]
+rune = { workspace = true, features = ["json"] }
 rstest = { workspace = true }
 serde_json = { workspace = true }

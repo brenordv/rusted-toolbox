@@ -135,6 +135,9 @@ mock internet.password --length 20
 # Generate an integer within a range
 mock random.integer --min 10 --max 100
 
+# Generate an integer below zero
+mock random.integer --min -10 --max -1
+
 # Generate a float with precision
 mock random.float --min 0 --max 1 --precision 4
 

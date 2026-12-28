@@ -256,6 +256,13 @@ mod tests {
         FileTimes::new().set_accessed(pinned).set_modified(pinned)
     }
 
+    /// Creates the empty file `path` for a test that compares its times. Virus
+    /// scanners and search indexers read new files at a time of their own,
+    /// which moves the access time; an empty file gives them nothing to read.
+    fn create_empty_file(path: &std::path::Path) {
+        fs::write(path, "").unwrap();
+    }
+
     /// Pins both timestamps of `path` to a fixed past instant and returns the
     /// values read back from the filesystem. Starting from a pinned past
     /// instant makes "updated" and "unchanged" assertions unambiguous
@@ -450,12 +457,7 @@ mod tests {
     fn test_touch_file_integration_access_only() {
         let temp_dir = TempDir::new().unwrap();
         let file_path = temp_dir.path().join("test_access.txt");
-        fs::write(&file_path, "test").unwrap();
-
-        // Let any file-content scanner triggered by the write above finish, so
-        // a scan does not bump the access time mid-test, then pin the
-        // timestamps.
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        create_empty_file(&file_path);
         let (original_atime, original_mtime) = pin_file_times(&file_path);
 
         let mut args = create_test_touch_args();
@@ -478,12 +480,7 @@ mod tests {
     fn test_touch_file_integration_modify_only() {
         let temp_dir = TempDir::new().unwrap();
         let file_path = temp_dir.path().join("test_modify.txt");
-        fs::write(&file_path, "test").unwrap();
-
-        // Let any file-content scanner triggered by the write above finish, so
-        // a scan does not bump the access time mid-test, then pin the
-        // timestamps.
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        create_empty_file(&file_path);
         let (original_atime, original_mtime) = pin_file_times(&file_path);
 
         let mut args = create_test_touch_args();
@@ -506,12 +503,7 @@ mod tests {
     fn test_touch_file_integration_both_times() {
         let temp_dir = TempDir::new().unwrap();
         let file_path = temp_dir.path().join("test_both.txt");
-        fs::write(&file_path, "test").unwrap();
-
-        // Let any file-content scanner triggered by the write above finish, so
-        // a scan does not bump the access time mid-test, then pin the
-        // timestamps.
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        create_empty_file(&file_path);
         let (original_atime, original_mtime) = pin_file_times(&file_path);
 
         let mut args = create_test_touch_args();
@@ -548,7 +540,7 @@ mod tests {
     fn update_file_times_rejects_a_time_before_1601_and_leaves_the_file_alone() {
         let temp_dir = TempDir::new().unwrap();
         let file_path = temp_dir.path().join("too_old.txt");
-        fs::write(&file_path, "test").unwrap();
+        create_empty_file(&file_path);
         let (original_atime, original_mtime) = pin_file_times(&file_path);
         // One day before 1601-01-01T00:00:00Z, where Windows file time starts.
         let too_old = FileTime::from_unix_time(-11_644_473_600 - 86_400, 0);
@@ -583,11 +575,7 @@ mod tests {
     fn touch_file_updates_a_read_only_files_times() {
         let temp_dir = TempDir::new().unwrap();
         let file_path = temp_dir.path().join("read_only.txt");
-        fs::write(&file_path, "test").unwrap();
-
-        // Let any file-content scanner triggered by the write above finish,
-        // then make the file read-only and pin its timestamps.
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        create_empty_file(&file_path);
         let mut permissions = fs::metadata(&file_path).unwrap().permissions();
         permissions.set_readonly(true);
         fs::set_permissions(&file_path, permissions).unwrap();

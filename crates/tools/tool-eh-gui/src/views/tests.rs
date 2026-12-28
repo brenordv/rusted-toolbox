@@ -1,11 +1,9 @@
 use super::*;
-use crate::archive::results::{More, Results};
-use crate::archive::{ArchiveEffect, ArchiveInput};
+use crate::archive::{ArchiveEffect, ArchiveInput, Results};
 use crate::bridge::UiDelivery;
-use crate::design::tokens::WINDOW_MIN;
 use crate::form::{AuthChoice, CredentialChoice};
-use crate::read::rows::ROW_CAP;
-use crate::state::{Effect, Input};
+use crate::state::{ConnectionState, Effect, Failure, FailureStage, Input};
+use crate::test_harness::Harness;
 use crate::test_harness::builders::{
     connected, export_results, export_state, open_sheet, record, send_running, send_state, state,
     template_state, with_rows,
@@ -14,10 +12,13 @@ use crate::test_harness::{
     command, focused_key, has_key, has_text, press, press_key, rect, row_visible, runtime,
     runtime_at, settle, text_visible,
 };
+use common_capture::stats::StatsSnapshot;
+use common_capture_store::export::ExportOutcome;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::archive::{ArchiveRows, More};
+use common_gui_capture::list::ROW_CAP;
+use common_gui_rune::tokens::WORKSPACE_MIN;
 use eh_core::engine::EngineEvent;
-use eh_core::stats::StatsSnapshot;
-use eh_persistence::export::ExportOutcome;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 const MARKER: &str = "SharedAccessKey=marker-55219";
@@ -42,6 +43,56 @@ fn a_disconnected_window_offers_connect_and_opens_the_sheet() {
     assert!(has_key(&rt, "connect-form"));
 }
 
+#[rstest::rstest]
+#[case::no_full_stop(
+    "Partitions 1, 3 failed before the stop",
+    "Partitions 1, 3 failed before the stop. Captured messages are safe"
+)]
+#[case::full_stop(
+    "The run failed: the hub is gone.",
+    "The run failed: the hub is gone. Captured messages are safe"
+)]
+fn a_failed_session_says_why_and_where_its_messages_are_in_two_sentences(
+    #[case] failure: &str,
+    #[case] shown: &str,
+) {
+    let mut s = state();
+    s.connection = ConnectionState::Failed(Failure {
+        stage: FailureStage::Run,
+        text: failure.to_owned(),
+    });
+
+    let rt = runtime(s);
+
+    assert!(has_text(&rt, shown));
+}
+
+#[rstest::rstest]
+#[case::one(
+    1,
+    "Connection: Connected · 1 partition",
+    "Reading 1 partition. New messages appear here as they arrive."
+)]
+#[case::two(
+    2,
+    "Connection: Connected · 2 partitions",
+    "Reading 2 partitions. New messages appear here as they arrive."
+)]
+fn a_session_counts_its_partitions_in_words(
+    #[case] partitions: usize,
+    #[case] pill: &str,
+    #[case] waiting: &str,
+) {
+    let (s, _) = send_state();
+    let mut h = Harness::new(s, WORKSPACE_MIN);
+    h.start_session(partitions);
+
+    h.command(Key::Command('1'));
+
+    assert_eq!(h.label_of("pill").as_deref(), Some(pill));
+    assert!(h.has_text(waiting));
+}
+
 #[test]
 fn the_sheet_shows_only_the_chosen_methods_secret_field() {
     let mut s = state();
@@ -64,7 +115,7 @@ fn a_typed_secret_reaches_neither_the_element_tree_nor_accessibility() {
     s.form.connection_string.edit_mut().replace_text(MARKER);
     let mut rt = runtime(s);
     let hidden = (
-        rt.accessibility_json().to_string(),
+        common_gui_rune::test_harness::a11y_json(&rt).to_string(),
         format!("{:?}", rt.elements()),
     );
 
@@ -76,7 +127,7 @@ fn a_typed_secret_reaches_neither_the_element_tree_nor_accessibility() {
     rt.invalidate();
     settle(&mut rt);
     let revealed = (
-        rt.accessibility_json().to_string(),
+        common_gui_rune::test_harness::a11y_json(&rt).to_string(),
         format!("{:?}", rt.elements()),
     );
 
@@ -110,19 +161,19 @@ fn a_closed_sheet_mounts_no_dialog_and_no_secret_field(
 
 #[test]
 fn the_sheets_buttons_stay_on_screen_in_the_smallest_window() {
-    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WINDOW_MIN);
+    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WORKSPACE_MIN);
 
     let [_, y, _, height] = rect(&rt, "sheet-connect");
 
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Connect at {y}+{height}"
     );
 }
 
 #[test]
 fn a_form_taller_than_the_sheet_scrolls_inside_it() {
-    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WINDOW_MIN);
+    let rt = runtime_at(open_sheet(AuthChoice::KeyVault), WORKSPACE_MIN);
 
     let viewport = rect(&rt, "connect-scroll")[3];
     let form = rect(&rt, "connect-form")[3];
@@ -179,7 +230,7 @@ fn the_toolbar_fits_the_smallest_window_while_connected() {
         .enable_all()
         .build()
         .unwrap();
-    let rt = runtime_at(connected(&tokio), WINDOW_MIN);
+    let rt = runtime_at(connected(&tokio), WORKSPACE_MIN);
 
     let [export_x, _, export_width, _] = rect(&rt, "segment1");
     let [pill_x, ..] = rect(&rt, "pill");
@@ -300,11 +351,11 @@ fn the_pill_counts_session_log_lines_until_its_popover_opens() {
         stats: None,
     }));
     let mut rt = runtime(s);
-    assert_eq!(rt.state.read.session_log_unseen, 1);
+    assert_eq!(rt.state.read.log.unseen(), 1);
 
     press(&mut rt, "pill");
 
-    assert_eq!(rt.state.read.session_log_unseen, 0);
+    assert_eq!(rt.state.read.log.unseen(), 0);
     assert!(rt.elements().iter().any(|element| {
         element
             .text
@@ -320,7 +371,7 @@ fn a_stale_feed_shows_on_the_pill() {
         .build()
         .unwrap();
     let mut s = connected(&tokio);
-    s.read.feed_stale = true;
+    s.read.live.feed_stale = true;
 
     let rt = runtime(s);
 
@@ -354,7 +405,7 @@ fn the_find_shortcut_focuses_the_quick_search() {
     });
     settle(&mut rt);
 
-    assert!(rt.state.read.search_edit.focused);
+    assert!(rt.state.read.list.search_edit.focused);
 }
 
 #[test]
@@ -403,7 +454,7 @@ fn clicking_a_row_opens_the_inspector_and_escape_closes_it() {
 #[case::no_matches(
     Results::Shown {
         generation: 1,
-        rows: crate::archive::results::ArchiveRows::default(),
+        rows: ArchiveRows::default(),
         more: More::End,
     },
     "export-no-matches"
@@ -459,7 +510,7 @@ fn a_running_export_shows_its_counts_and_cancel() {
 
     assert!(matches!(
         rt.state.archive.bulk,
-        crate::archive::bulk::BulkExport::Running {
+        common_gui_capture::archive::BulkExport::Running {
             cancel_requested: true,
             ..
         }
@@ -485,7 +536,7 @@ fn a_finished_export_shows_done_which_returns_to_idle() {
 
     assert!(matches!(
         rt.state.archive.bulk,
-        crate::archive::bulk::BulkExport::Idle
+        common_gui_capture::archive::BulkExport::Idle
     ));
     assert!(has_key(&rt, "bulk-export"));
 }
@@ -545,7 +596,7 @@ fn the_export_options_fit_inside_their_popover() {
         cx >= x && cy >= y && cx + cw <= x + w + 0.5 && cy + ch <= y + h + 0.5
     };
     assert!(rt.state.archive.options_open);
-    assert!(w >= crate::design::tokens::FORM_POPOVER_WIDTH);
+    assert!(w >= common_gui_rune::tokens::FORM_POPOVER_WIDTH);
     assert!(inside("bulk-options-panel"));
     assert!(inside("bulk-destination"));
 }
@@ -582,14 +633,14 @@ fn send_runtime(s: AppState, size: (f32, f32)) -> Runtime<AppState> {
 
 #[test]
 fn the_third_segment_shows_the_send_section_with_send_on_screen_at_the_smallest_size() {
-    let mut rt = runtime_at(state(), WINDOW_MIN);
+    let mut rt = runtime_at(state(), WORKSPACE_MIN);
 
     press(&mut rt, "segment2");
 
     let [_, y, _, height] = rect(&rt, crate::views::send::SEND_BUTTON_KEY);
     assert_eq!(rt.state.section, crate::state::Section::Send);
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Send at {y}+{height}"
     );
 }
@@ -638,7 +689,7 @@ fn return_in_the_body_types_a_newline_and_sends_nothing() {
 
     press_key(&mut rt, Key::Enter);
 
-    assert_eq!(rt.state.send.composer.body.text, "\n");
+    assert_eq!(rt.state.send.composer.common.body.text, "\n");
     assert_eq!(sends.sends(), 0);
 }
 
@@ -753,11 +804,11 @@ fn picking_paced_reveals_the_interval_and_batched_removes_it() {
     let mut rt = runtime(s);
     let hidden = has_key(&rt, crate::views::send::sidebar::INTERVAL_KEY);
 
-    rt.state.send.composer.pacing = crate::send::compose::PacingChoice::Paced;
+    rt.state.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Paced;
     rt.invalidate();
     settle(&mut rt);
     let shown = has_key(&rt, crate::views::send::sidebar::INTERVAL_KEY);
-    rt.state.send.composer.pacing = crate::send::compose::PacingChoice::Batched;
+    rt.state.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Batched;
     rt.invalidate();
     settle(&mut rt);
 
@@ -768,12 +819,12 @@ fn picking_paced_reveals_the_interval_and_batched_removes_it() {
 #[test]
 fn an_invalid_interval_shows_its_issue_reachable_in_the_smallest_window() {
     let (mut s, _) = send_state();
-    s.send.composer.pacing = crate::send::compose::PacingChoice::Paced;
+    s.send.composer.common.pacing = common_gui_capture::compose::PacingChoice::Paced;
     s.send.composer.routing = crate::send::compose::RoutingChoice::PartitionKey;
-    s.send.composer.interval.replace_text("0");
+    s.send.composer.common.interval.replace_text("0");
     s.apply(Input::Send(crate::send::SendInput::SendPressed));
 
-    let mut rt = runtime_at(s, WINDOW_MIN);
+    let mut rt = runtime_at(s, WORKSPACE_MIN);
     let issue = "Enter an interval from 1 to 3,600,000 ms (one hour)";
     let shown_at_first = text_visible(&rt, issue);
 
@@ -794,13 +845,13 @@ fn an_invalid_interval_shows_its_issue_reachable_in_the_smallest_window() {
 #[test]
 fn a_send_with_issues_moves_focus_into_the_first_invalid_field() {
     let (mut s, sends) = send_state();
-    s.send.composer.count.replace_text("0");
+    s.send.composer.common.count.replace_text("0");
     let mut rt = send_runtime(s, (1280.0, 800.0));
 
     press(&mut rt, crate::views::send::SEND_BUTTON_KEY);
 
     assert_eq!(sends.sends(), 0);
-    assert!(rt.state.send.composer.count.focused);
+    assert!(rt.state.send.composer.common.count.focused);
 }
 
 #[test]
@@ -812,7 +863,7 @@ fn pasting_into_the_body_with_template_on_recompiles_it() {
     rt.paste("{{random.integer min=4 max=4}}");
     settle(&mut rt);
 
-    let template = rt.state.send.composer.template().template();
+    let template = rt.state.send.composer.common.template().template();
     assert_eq!(template.map(|t| t.placeholder_count()), Some(1));
     assert!(has_text(&rt, "4"));
 }
@@ -821,16 +872,17 @@ fn pasting_into_the_body_with_template_on_recompiles_it() {
 fn return_in_the_body_with_template_on_recompiles_it() {
     let (s, _) = template_state("{{nope}}");
     let mut rt = send_runtime(s, (1280.0, 800.0));
-    rt.state.send.composer.body = rune::TextEdit::new("{{random.integer}}");
-    let stale = rt.state.send.composer.template().issue().is_some();
+    rt.state.send.composer.common.body = rune::TextEdit::new("{{random.integer}}");
+    let stale = rt.state.send.composer.common.template().issue().is_some();
     press(&mut rt, crate::views::send::BODY_KEY);
     press_key(&mut rt, Key::End);
 
     press_key(&mut rt, Key::Enter);
 
     assert!(stale);
-    assert_eq!(rt.state.send.composer.body.text, "{{random.integer}}\n");
-    assert!(rt.state.send.composer.template().template().is_some());
+    let common = &rt.state.send.composer.common;
+    assert_eq!(common.body.text, "{{random.integer}}\n");
+    assert!(common.template().template().is_some());
 }
 
 #[test]
@@ -877,19 +929,19 @@ fn the_placeholder_list_opens_and_mod_enter_closes_it() {
     assert!(listed);
     assert!(clock_listed);
     assert!(counter_listed);
-    assert!(!rt.state.send.composer.placeholders_open);
+    assert!(!rt.state.send.composer.common.placeholders_open);
 }
 
 #[test]
 fn the_placeholder_list_stays_inside_the_smallest_window() {
     let (mut s, _) = template_state("{{person.email}}");
-    s.send.composer.placeholders_open = true;
+    s.send.composer.common.placeholders_open = true;
 
-    let rt = runtime_at(s, WINDOW_MIN);
+    let rt = runtime_at(s, WORKSPACE_MIN);
 
     let [_, y, _, height] = rect(&rt, crate::views::send::template::PLACEHOLDER_LIST_KEY);
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "list at {y}+{height}"
     );
 }
@@ -912,17 +964,17 @@ fn a_template_issue_at_the_smallest_size_keeps_eight_editor_lines_and_send_on_sc
     let (mut s, _) = template_state("{{person.fullname}}");
     s.apply(Input::Send(crate::send::SendInput::SendPressed));
 
-    let rt = runtime_at(s, WINDOW_MIN);
+    let rt = runtime_at(s, WORKSPACE_MIN);
 
     let editor = rect(&rt, crate::views::send::BODY_KEY)[3];
     let [_, y, _, height] = rect(&rt, crate::views::send::SEND_BUTTON_KEY);
     assert!(has_text(&rt, "Fix 1 field to send"));
     assert!(
-        editor >= 8.0 * crate::design::tokens::TYPE_MONO.line_px(),
+        editor >= 8.0 * common_gui_rune::tokens::TYPE_MONO.line_px(),
         "editor {editor}"
     );
     assert!(
-        y >= 0.0 && y + height <= WINDOW_MIN.1,
+        y >= 0.0 && y + height <= WORKSPACE_MIN.1,
         "Send at {y}+{height}"
     );
 }
@@ -934,7 +986,7 @@ fn a_template_issue_at_the_smallest_size_keeps_eight_editor_lines_and_send_on_sc
 )]
 #[case::cut("{{internet.password length=20000}}", "Sample cut at 16 KB")]
 #[case::over_cap(
-    &"x".repeat(crate::send::compose::BODY_CAP + 1),
+    &"x".repeat(common_gui_capture::compose::BODY_CAP + 1),
     "No sample for bodies over 1 MB"
 )]
 #[case::no_placeholders("plain", "The template has no placeholders; every event is the same")]
@@ -958,8 +1010,8 @@ fn regenerate_draws_a_new_sample() {
     press(&mut rt, crate::views::send::template::REGENERATE_KEY);
 
     assert!(matches!(
-        rt.state.send.composer.template(),
-        crate::send::template::TemplateState::Ready { generation: 1, .. }
+        rt.state.send.composer.common.template(),
+        common_gui_capture::compose::TemplateState::Ready { generation: 1, .. }
     ));
 }
 

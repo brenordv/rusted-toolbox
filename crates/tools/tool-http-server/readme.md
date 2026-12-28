@@ -22,7 +22,7 @@ serving static websites, testing frontends, or sharing files during development.
   as one zip (`?download=zip&pick=<name>&pick=<name>` from scripts)
 - Directory browsing with file size display and navigation
 - Automatic index file serving (index.html, index.htm)
-- Request logging with detailed access information
+- One log line for each request, with client, path, status, size, and time
 - Configurable host, port, and root directory
 - Graceful shutdown on Ctrl+C: in-flight requests are drained before the process exits
 - Async HTTP server powered by Warp
@@ -39,7 +39,7 @@ The browser recording is headless, so it shows no download bar: after "Download 
 ## Command-line options
 - `-a, --path <PATH>`: Directory to serve as web root (default: current directory)
 - `-p, --port <PORT>`: Port number to listen on (default: 4200)
-- `--host <HOST>`: Host address to bind the server to (default: 127.0.0.1). Long-only, since `-h` prints help
+- `-o, --host <HOST>`: IP address to listen on (default: 127.0.0.1). The short form is `-o`, because `-h` prints the help
 - `-s, --serve-hidden`: Serve hidden files and directories (names starting with `.`). Off by default
 
 The shared tool flags are also available: `--app-header` prints a header with the tool name,
@@ -95,7 +95,13 @@ https --host 0.0.0.0
 **Output:**
 ```
 Server running at http://0.0.0.0:4200
+Reachable at http://192.168.1.100:4200
 ```
+With `--host 0.0.0.0` or `--host ::`, the banner adds one `Reachable at` line for each address of
+the machine. The list holds the addresses of the network interfaces that are up, without loopback
+and link-local addresses. `--host 0.0.0.0` lists IPv4 addresses only, and `--host ::` lists IPv6
+addresses only. Virtual adapters (WSL, Docker, a VPN) are in the list too. A line shows
+an address of the machine: a firewall can still stop a different device.
 
 ### Specific host and port
 **Command:**
@@ -127,6 +133,12 @@ names containing characters like `#`, `?`, or quotes render safely and link corr
 The server automatically looks for and serves these index files in order:
 1. `index.html`
 2. `index.htm`
+
+A request for such a folder without the slash at the end gets a 307 redirect: `/docs` goes to
+`/docs/`. The relative links of the page work only with that slash. The redirect keeps the query.
+
+An index file that is a link to a file outside the root directory, or to a hidden file, is not
+served. With `--serve-hidden`, a link to a hidden file is served.
 
 ### Range requests and streaming
 Files are streamed in 64 KiB chunks and every file response carries `Accept-Ranges: bytes` and an
@@ -191,7 +203,8 @@ still be downloaded. Hidden entries follow the same policy as the rest of the se
 unless `--serve-hidden` is on, and a hidden directory itself cannot be downloaded without it.
 Symlinks are not followed and not archived, and empty subdirectories are not recorded. A file the
 server cannot read is skipped and logged at warn level, so check the log if an archive comes back
-lighter than expected.
+lighter than expected. Each entry has the modification time of its file, in the local time of the
+server.
 
 At most 4 archives build at the same time; further requests get a 503 until a slot frees up. Each
 build costs real CPU (compression), which is worth keeping in mind before exposing the server
@@ -206,18 +219,44 @@ https -a /path/to/website --serve-hidden
 ```
 
 ### Security features
-- **Path traversal protection**: Prevents access to files outside the root directory
+- **Path traversal protection**: Prevents access to files outside the root directory. On Windows, a
+  request path with a drive, a network host, or a `:` gets a 404
 - **Hidden file protection**: Files and directories starting with `.` are hidden and inaccessible by default. Both directory listings and direct URL access are blocked unless `--serve-hidden` is enabled
 - **Listing output escaping**: Directory listings HTML-escape untrusted names and percent-encode link targets
 - **Method restriction**: Only GET and HEAD requests are allowed; everything else gets a 405
   with `Allow: GET, HEAD`
 
 ### Request logging
-Each request is logged at info level. The default log level is warn, so pass `--log-level info` to
-see access logs:
+The server prints one line on stderr for each request:
 ```
-HTTP request completed - GET /path/file.html 200 - 15ms - 0 bytes - UA: Mozilla/5.0...
+ INFO http_server::access_log: 192.168.1.20:52144 GET /photos/cat.jpg 200 120.6 KB 9ms
+ INFO http_server::access_log: 192.168.1.20:52145 GET /photos?download=zip 200 - 1ms
+ INFO http_server::access_log: 192.168.1.20:52146 GET /missing.txt 404 - 0ms
 ```
+
+The line has these parts, in this order:
+- The address and port of the client.
+- The method, and the path with its query. Special characters stay percent-encoded.
+- The status of the response.
+- The size that the response announces, or `-` when it announces none. A zip download announces no
+  size.
+- The time until the response started, not the time until the download ended.
+
+These settings change what you see:
+- `--log-level error` hides the request lines and the warnings.
+- `RUST_LOG=warn` hides the request lines and keeps the warnings.
+- `--log-level debug` adds the user agent of each request.
+- `--log-to-file` and `--log-to-console` add the date and the time to each line. The lines on
+  stderr have none.
+
+When a client stops a zip download, the server logs it and continues:
+```
+ERROR warp::server::run: server connection error: ...
+ WARN https::zip_stream: Client disconnected during a zip download; the server continues dir=... roots=1
+```
+The `ERROR` line comes from the web server library. Next to a `Client disconnected` line, it means
+only that the client closed the connection. A stopped download of a plain file gives the `ERROR`
+line alone. Next to a `Zip production failed` line, it means that the server could not read a file.
 
 ### Graceful shutdown
 Press Ctrl+C to stop the server. The listener closes, in-flight requests finish, one info line is

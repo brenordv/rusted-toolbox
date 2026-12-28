@@ -5,8 +5,6 @@ use super::Harness;
 use super::builders::{BILLING, billing_config, listing, profile, state, with_profiles};
 use super::services::ServiceCall;
 use crate::bridge::UiDelivery;
-use crate::bridge::test_support::detached_session;
-use crate::design::tokens::WINDOW_SIZE;
 use crate::form::ConnectForm;
 use crate::read::ReadInput;
 use crate::read::test_support::captured;
@@ -14,16 +12,21 @@ use crate::send::run::Names;
 use crate::send::{SendInput, SendRequest};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest};
 use crate::state::{AppState, Input, Section};
-use crate::views::{
-    BODY_KEY, COUNT_KEY, NAME_ISSUE_KEY, NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY,
-    NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY,
-};
+use crate::views::{BODY_KEY, COUNT_KEY};
+use common_capture::pacing::Pacing;
+use common_capture::stats::StatsSnapshot;
+use common_capture_store::config_file::ConfigLoad;
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::bridge::test_support::detached_session;
+use common_gui_capture::views::profiles::{
+    GROUP_KEY as PROFILE_GROUP_KEY, NAME_ISSUE_KEY, NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY,
+    NEW_PROFILE_SAVE_KEY, PICKER_KEY,
+};
+use common_gui_rune::tokens::WORKSPACE_SIZE;
 use eh_core::connection::target_names;
 use eh_core::engine::{EngineCommand, EngineEvent};
-use eh_core::producer::{Pacing, SendEnd, SendSummary};
-use eh_core::stats::StatsSnapshot;
-use eh_persistence::config::{ConfigLoad, resolve_target_with};
+use eh_core::producer::{SendEnd, SendSummary};
+use eh_persistence::config::resolve_target_with;
 use rune::Key;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -62,7 +65,7 @@ pub fn namespace_of(request: &ConnectRequest) -> String {
 /// Journey 1: connect with `connection_string` from the empty state, start the session, and
 /// capture [`CAPTURED`] messages.
 pub fn connect_and_capture(connection_string: &str) -> Capturing {
-    let mut h = Harness::new(state(), WINDOW_SIZE);
+    let mut h = Harness::new(state(), WORKSPACE_SIZE);
     h.press("empty-connect");
     assert!(h.state().sheet.is_some(), "the sheet opened");
     h.type_into("connection-string", connection_string);
@@ -116,8 +119,8 @@ pub fn connect_and_capture(connection_string: &str) -> Capturing {
     }));
     h.deliver(Input::Read(ReadInput::ListFlush));
     h.tick();
-    assert_eq!(h.state().read.rows.displayed().len(), CAPTURED);
-    assert!(h.has_key("p0-s0"), "the first row is mounted");
+    assert_eq!(h.state().read.list.rows().displayed().len(), CAPTURED);
+    assert!(h.has_key("p0-s49"), "the newest row is mounted");
     assert_eq!(h.label_of("stat-received").as_deref(), Some("Received 50"));
     Capturing {
         harness: h,
@@ -153,7 +156,7 @@ pub fn pick_with_pointer(h: &mut Harness, label: &str) -> u64 {
 /// Journey 5: types `connection_string` into the sheet over the test workspace, switches to
 /// `billing` (which drops it), and saves there. Returns the harness and the save's request.
 pub fn switch_dropping_a_typed_secret(connection_string: &str) -> (Harness, SaveRequest) {
-    let mut h = Harness::new(with_profiles(state()), WINDOW_SIZE);
+    let mut h = Harness::new(with_profiles(state()), WORKSPACE_SIZE);
     open_listed_sheet(&mut h);
     h.type_into("connection-string", connection_string);
     let request = pick_with_pointer(&mut h, BILLING);
@@ -185,7 +188,7 @@ pub const NEW_PROFILE: &str = "orders-new";
 /// saves the form as [`NEW_PROFILE`] and answers the save and its load. Returns the harness and
 /// the create's request.
 pub fn save_as_profile(connection_string: &str) -> (Harness, CreateRequest) {
-    let mut h = Harness::new(with_profiles(state()), WINDOW_SIZE);
+    let mut h = Harness::new(with_profiles(state()), WORKSPACE_SIZE);
     open_listed_sheet(&mut h);
     h.type_into("connection-string", connection_string);
     h.press(NEW_PROFILE_KEY);
@@ -240,7 +243,7 @@ pub fn send_batched(connection_string: &str) -> (Harness, SendRequest) {
         .replace_text(connection_string);
     let mut h = Harness::new(
         AppState::new(None, form, None, FileLogging::Off),
-        WINDOW_SIZE,
+        WORKSPACE_SIZE,
     );
     h.command(Key::Command('3'));
     assert_eq!(h.state().section, Section::Send);

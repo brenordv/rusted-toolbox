@@ -1,17 +1,21 @@
 //! The demo's profile workspace: two profiles that load and one that can't, written under the
-//! demo's temporary root, and the seeded sheet states over them.
+//! demo's temporary root beside a launch folder's `config.json`, and the seeded sheet states over
+//! them.
 
 use super::DEMO_CONNECTION_STRING;
-use crate::services::{listed_profiles, open_secrets};
+use super::hub::{DEMO_HUB, DEMO_NAMESPACE};
+use crate::services::listed_profiles;
 use crate::state::{AppState, Effect, Input, SheetPurpose};
 use anyhow::Context;
+use common_capture_store::config_file::{CONFIG_FILE_NAME, StoredSecret};
+use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::open_secrets;
+use common_capture_store::workspace::Workspace;
 use common_utils::string_utils::SecretString;
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::{
-    AuthMethodConfig, CONFIG_FILE_NAME, CredentialKindConfig, SensitiveValues, StoredSecret,
-    TargetConfig, ToolConfig, save_config,
+    AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig, save_config,
 };
-use eh_persistence::paths::DataPaths;
-use eh_persistence::workspace::Workspace;
 use std::path::Path;
 use tokio::runtime::Handle;
 use tracing::debug;
@@ -36,7 +40,8 @@ pub fn workspace(root: &Path) -> Workspace {
 }
 
 /// Writes the demo's profiles: `orders-dev` (a stored connection string), `billing` (Entra
-/// ID), and `scratch`, which can't load. Each data folder stays inside its profile folder.
+/// ID), and `scratch`, which can't load. The launch folder, which is `root`, gets a `config.json`
+/// that names the demo's event hub. Each data folder stays inside the folder that names it.
 ///
 /// # Errors
 /// Fails when a folder, a secrets file, or a `config.json` cannot be written.
@@ -54,21 +59,11 @@ pub fn seed_profiles(root: &Path) -> anyhow::Result<()> {
         connection_string: Some(SecretString::from(DEMO_CONNECTION_STRING.to_owned())),
         client_secret: None,
     };
-    save_profile(workspace.root(), ORDERS_DEV, &orders, &given)?;
-    let billing = ToolConfig::new(TargetConfig {
-        namespace: Some("billing.servicebus.windows.net".to_owned()),
-        event_hub: Some("invoices".to_owned()),
-        consumer_group: "$Default".to_owned(),
-        auth: AuthMethodConfig::Credential {
-            credential: CredentialKindConfig::DeveloperTools,
-        },
-    });
-    save_profile(
-        workspace.root(),
-        BILLING,
-        &billing,
-        &SensitiveValues::default(),
-    )?;
+    save_folder(&workspace.root().join(ORDERS_DEV), &orders, &given)?;
+    let billing = entra_id("billing.servicebus.windows.net", "invoices");
+    let no_secrets = SensitiveValues::default();
+    save_folder(&workspace.root().join(BILLING), &billing, &no_secrets)?;
+    save_folder(root, &entra_id(DEMO_NAMESPACE, DEMO_HUB), &no_secrets)?;
     let scratch = workspace.root().join(SCRATCH);
     std::fs::create_dir_all(&scratch).context("Failed to create the demo's broken profile")?;
     std::fs::write(scratch.join(CONFIG_FILE_NAME), BROKEN_CONFIG)
@@ -77,17 +72,26 @@ pub fn seed_profiles(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn save_profile(
-    root: &Path,
-    name: &str,
-    config: &ToolConfig,
-    given: &SensitiveValues,
-) -> anyhow::Result<()> {
-    let dir = root.join(name);
-    std::fs::create_dir_all(&dir).with_context(|| format!("Failed to create profile {name}"))?;
+/// `event_hub` of `namespace`, signed in to with Entra ID.
+fn entra_id(namespace: &str, event_hub: &str) -> ToolConfig {
+    ToolConfig::new(TargetConfig {
+        namespace: Some(namespace.to_owned()),
+        event_hub: Some(event_hub.to_owned()),
+        consumer_group: "$Default".to_owned(),
+        auth: AuthMethodConfig::Credential {
+            credential: CredentialKindConfig::DeveloperTools,
+        },
+    })
+}
+
+/// Writes `config` as `dir`'s `config.json`, and `given` into the secrets file it names.
+fn save_folder(dir: &Path, config: &ToolConfig, given: &SensitiveValues) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir).context("Failed to create a folder of the demo's profiles")?;
     let paths = DataPaths::new(dir.join(&config.storage.base_data_folder));
-    open_secrets(&paths, |secrets| save_config(&dir, config, secrets, given))
-        .with_context(|| format!("Failed to save profile {name}"))
+    open_secrets(&paths, &EH_TOOL, |secrets| {
+        save_config(dir, config, secrets, given)
+    })
+    .with_context(|| format!("Failed to save {}", dir.join(CONFIG_FILE_NAME).display()))
 }
 
 /// Opens the sheet on `state` and answers its listing on the spot (a seeded state runs no

@@ -1,8 +1,8 @@
 use super::*;
-use crate::cli_utils::{CliArgs, Commands, FormatArg};
+use crate::cli_utils::{Commands, try_parse_from};
 use crate::interactive::scripted::{Asked, Reply, ScriptedPrompter};
 use crate::send_cli::DEFAULT_SEND_COUNT;
-use clap::Parser;
+use common_capture_cli::args::FormatArg;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, TargetConfig};
 use rstest::rstest;
 
@@ -68,7 +68,7 @@ fn tokens(ran: Ran) -> Vec<String> {
 }
 
 fn parsed(tokens: &[String]) -> Commands {
-    CliArgs::try_parse_from(tokens).unwrap().command
+    try_parse_from(tokens).unwrap().command
 }
 
 fn read_replies() -> Vec<Reply> {
@@ -141,7 +141,7 @@ fn a_read_parses_as_the_read_the_menu_meant() {
     let Commands::Read(args) = parsed(&tokens(ran)) else {
         panic!("not a read");
     };
-    assert_eq!(args.data.profile.as_deref(), Some("orders-dev"));
+    assert_eq!(args.data.profile.profile.as_deref(), Some("orders-dev"));
     assert_eq!(args.consumer_group.as_deref(), Some("eh-local"));
     assert!(!args.ignore_checkpoint);
 }
@@ -443,8 +443,8 @@ fn an_export_starts_from_the_saved_format_and_parses() {
     let Commands::Export(args) = parsed(&tokens(ran)) else {
         panic!("not an export");
     };
-    assert_eq!(args.format, Some(FormatArg::Json));
-    assert_eq!(args.include_metadata, Some(true));
+    assert_eq!(args.flags.format, Some(FormatArg::Json));
+    assert_eq!(args.flags.include_metadata, Some(true));
 }
 
 #[rstest]

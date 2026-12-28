@@ -49,6 +49,30 @@ pub fn generate_product(_options: &MockOptions) -> Result<String> {
     Ok(format!("{adjective} {noun}"))
 }
 
+const VERBS: [&str; 5] = [
+    "designed to",
+    "built to",
+    "engineered to",
+    "created to",
+    "developed to",
+];
+
+/// What a product does, each as it reads after one of [`VERBS`].
+const BENEFITS: [&str; 12] = [
+    "improve productivity",
+    "reduce costs",
+    "enhance efficiency",
+    "streamline operations",
+    "accelerate growth",
+    "minimize risks",
+    "maximize ROI",
+    "deliver value",
+    "ensure compliance",
+    "optimize performance",
+    "simplify management",
+    "increase revenue",
+];
+
 /// Generate a random product description of at most `options.length` bytes
 /// (default 100).
 ///
@@ -80,34 +104,11 @@ pub fn generate_product_description(options: &MockOptions) -> Result<String> {
         "cost-effective solution",
     ];
 
-    let benefits = [
-        "improves productivity",
-        "reduces costs",
-        "enhances efficiency",
-        "streamlines operations",
-        "accelerates growth",
-        "minimizes risks",
-        "maximizes ROI",
-        "delivers value",
-        "ensures compliance",
-        "optimizes performance",
-        "simplifies management",
-        "increases revenue",
-    ];
-
-    let verbs = [
-        "designed to",
-        "built to",
-        "engineered to",
-        "created to",
-        "developed to",
-    ];
-
     let mut description = String::new();
 
     loop {
-        let verb = verbs[rand::rng().random_range(0..verbs.len())];
-        let benefit = benefits[rand::rng().random_range(0..benefits.len())];
+        let verb = VERBS[rand::rng().random_range(0..VERBS.len())];
+        let benefit = BENEFITS[rand::rng().random_range(0..BENEFITS.len())];
         let feature = features[rand::rng().random_range(0..features.len())];
 
         let sentence = format!("This product is {verb} {benefit} through {feature}. ");
@@ -241,7 +242,19 @@ mod tests {
         assert_eq!(generate_product_description(&opts).unwrap(), "");
     }
 
-    // The sentence template spans roughly 64 to 91 bytes, so the cases below
+    #[test]
+    fn every_benefit_starts_with_a_base_verb() {
+        for verb in VERBS {
+            for benefit in BENEFITS {
+                let phrase = format!("{verb} {benefit}");
+                let (_, after_to) = phrase.split_once(" to ").unwrap();
+                let first_word = after_to.split(' ').next().unwrap();
+                assert!(!first_word.ends_with('s'), "{phrase}");
+            }
+        }
+    }
+
+    // The sentence template spans roughly 63 to 90 bytes, so the cases below
     // cover a mid-word cut (3), a word-boundary cut (10, 50), the band where a
     // sentence only sometimes fits (70), and multi-sentence output (200).
     #[rstest]

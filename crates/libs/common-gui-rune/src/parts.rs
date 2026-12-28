@@ -1,6 +1,18 @@
 //! Parts every Rune window shares: the styled pieces the kit lacks. Views compose these and
 //! kit components. A tool's own parts live in that tool.
 
+mod form_pane;
+mod workspace;
+
+pub use form_pane::{FORM_ACTIONS_KEY, FORM_EDGE_KEY, FormPaneKeys, form_pane};
+pub use workspace::{
+    LabelSide, Metric, SheetFrame, body_editor, body_text, column_label, empty_state,
+    empty_state_with_note, floating_bar, floating_pill, footer_status, form_popover,
+    labeled_switch, list_frame, list_icon, list_row, list_text, live_numbers, metadata_card,
+    pill_face, popover_body, sample_block, sheet, sheet_footer, small_icon, stat_tile, status_dot,
+    toolbar_reason, warning_badge, warning_count,
+};
+
 use crate::motion::CONTROL_PAIR;
 use crate::tokens::{
     CONTROL_HEIGHT, HAIRLINE, RADIUS_BADGE, RADIUS_CONTROL, REVEAL_OFFSET, SPACE_LG, SPACE_MD,
@@ -9,8 +21,8 @@ use crate::tokens::{
 use crate::{Surface, surface};
 use common_utils::string_utils::{display_line, error_preview};
 use rune::{
-    Color, El, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col, el, row,
-    spacer, text, text_input,
+    Color, El, KeyEvent, LiveRegion, OverscrollBehavior, ScrollSpec, TextEdit, TextStyle,
+    Transition, Tx, col, el, row, spacer, text, text_input,
 };
 use rune_kit::{Kit, ScrollBar, SegmentedControl, State, TextInput};
 
@@ -77,24 +89,67 @@ pub fn reveal(content: El) -> El {
 /// [`SPACE_LG`] side insets. `status` leads and takes the width `buttons` leave; with none,
 /// nothing is mounted in its place. The status wraps or cuts as the caller built it.
 pub fn action_row(k: &Kit, key: &str, status: Option<El>, buttons: Vec<El>) -> El {
+    col()
+        .w_full()
+        .child(hairline(k))
+        .child(status_and_buttons(key, status, buttons))
+}
+
+/// [`action_row`] under a centred form column at most `form_width` wide, in an area with
+/// [`SPACE_LG`] side insets: the hairline still spans the area, and the status and the buttons end
+/// at the column's edges.
+pub fn form_action_row(
+    k: &Kit,
+    key: &str,
+    form_width: f32,
+    status: Option<El>,
+    buttons: Vec<El>,
+) -> El {
+    col()
+        .w_full()
+        .items_center()
+        .child(hairline(k))
+        .child(status_and_buttons(key, status, buttons).max_w(form_width + 2.0 * SPACE_LG))
+}
+
+/// The row of an action row, keyed `key`, with its insets.
+fn status_and_buttons(key: &str, status: Option<El>, buttons: Vec<El>) -> El {
     // A row, so a status that grows takes the width; in a column it would grow in height and
     // leave the wrapper with none of its own.
     let status = match status {
         Some(status) => row().grow(1.0).min_w(0.0).center_y().child(status),
         None => spacer(),
     };
-    col().w_full().child(hairline(k)).child(
-        row()
-            .key(key)
-            .w_full()
-            .min_h(CONTROL_HEIGHT + 2.0 * SPACE_MD)
-            .gap(SPACE_MD)
-            .center_y()
-            .px(SPACE_LG)
-            .py(SPACE_MD)
-            .child(status)
-            .child(row().gap(SPACE_SM).center_y().children(buttons)),
-    )
+    row()
+        .key(key)
+        .w_full()
+        .min_h(CONTROL_HEIGHT + 2.0 * SPACE_MD)
+        .gap(SPACE_MD)
+        .center_y()
+        .px(SPACE_LG)
+        .py(SPACE_MD)
+        .child(status)
+        .child(row().gap(SPACE_SM).center_y().children(buttons))
+}
+
+/// A button that can keep the keyboard focus when its own press makes it unavailable: while the
+/// work or the dialog the press started goes on, or because the press left it nothing to do.
+pub trait KeepsFocus {
+    /// Lets this built button, which the kit draws as disabled or `Loading`, hold the focus while
+    /// `unavailable`. It still ignores every press and reads as disabled. Without this, the focus
+    /// of a button that becomes disabled moves to the control next to it, where the next key goes.
+    #[must_use]
+    fn keep_focus_while(self, unavailable: bool) -> Self;
+}
+
+impl KeepsFocus for El {
+    fn keep_focus_while(self, unavailable: bool) -> Self {
+        if unavailable {
+            self.disabled(false).focusable(true).aria_disabled(true)
+        } else {
+            self
+        }
+    }
 }
 
 /// A segmented choice keyed `key` over `labels`, named `label` for assistive technology, with
@@ -255,8 +310,8 @@ pub struct EditorSpec<'a> {
 /// A multi-line editor for short lines such as `key=value`: the look of [`text_editor`], a
 /// fixed `spec.height` that never grows, long lines broken anywhere (values such as ids and
 /// URLs have no spaces), and a viewport that scrolls only once there is text, so an empty box
-/// never takes the wheel from a scrolling pane around it. `on_key` sees every key first, as in
-/// [`text_editor`].
+/// never takes the wheel from a scrolling pane around it; such a pane also needs
+/// [`show_focused_editor`]. `on_key` sees every key first, as in [`text_editor`].
 pub fn lines_editor<S: 'static>(
     k: &Kit,
     spec: EditorSpec<'_>,
@@ -319,6 +374,7 @@ pub fn text_editor<S: 'static>(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .overscroll_behavior_y(OverscrollBehavior::Contain)
             .scroll_bar(k);
     }
     let mut shell = col()
@@ -342,6 +398,27 @@ pub fn text_editor<S: 'static>(
         }
     }
     shell
+}
+
+/// Scrolls the pane around the editor keyed `key` until the editor shows, once each time the
+/// keyboard brings the focus to it. Rune scrolls only the nearest viewport around a focused
+/// input, and that one is the editor's own.
+///
+/// `layer` must sit outside the pane: the element this pushes reports its place when it mounts
+/// and each time it moves, and inside the pane it would move with every scroll.
+pub fn show_focused_editor<S: 'static>(key: &'static str, edit: &TextEdit, layer: &mut Vec<El>) {
+    if !edit.focused {
+        return;
+    }
+    layer.push(
+        el().key(format!("{key}-focused"))
+            .absolute(0.0, 0.0)
+            .on_layout_tx(move |_: &mut S, _: [f32; 4], tx: &mut Tx| {
+                if tx.focus_visible() {
+                    tx.scroll_into_view(key);
+                }
+            }),
+    );
 }
 
 /// The height of a list box that shows `rows` rows.
@@ -397,6 +474,7 @@ pub fn list_box(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .overscroll_behavior_y(OverscrollBehavior::Contain)
             .child(column)
             .scroll_bar(k),
     };
@@ -483,8 +561,14 @@ pub fn badge(k: &Kit, label: &str, tone: BadgeTone, width: f32) -> El {
 }
 
 #[cfg(test)]
+mod focus_tests;
+#[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod pane_tests;
 #[cfg(test)]
 mod row_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workspace_tests;

@@ -2,11 +2,11 @@
 //! through the public store API.
 
 use crate::read::test_support::captured;
+use common_capture_store::paths::DataPaths;
+use common_capture_store::search::{SearchCursor, SearchPage, SearchQuery};
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::CapturedMessage;
-use eh_persistence::paths::DataPaths;
-use eh_persistence::search::{SearchCursor, SearchPage, SearchQuery};
 use eh_persistence::store::MessageStore;
 use std::num::NonZeroUsize;
 use tempfile::TempDir;
@@ -56,7 +56,7 @@ impl SeededArchive {
     }
 
     /// A page of at most `limit` messages after `after`.
-    pub fn page(&self, limit: usize, after: Option<SearchCursor>) -> SearchPage {
+    pub fn page(&self, limit: usize, after: Option<SearchCursor>) -> SearchPage<CapturedMessage> {
         self.store
             .search(&SearchQuery {
                 limit: NonZeroUsize::new(limit),
@@ -73,7 +73,10 @@ pub fn cursor() -> SearchCursor {
 }
 
 /// A page of `items` followed by `next`.
-pub fn page(items: Vec<CapturedMessage>, next: Option<SearchCursor>) -> SearchPage {
+pub fn page(
+    items: Vec<CapturedMessage>,
+    next: Option<SearchCursor>,
+) -> SearchPage<CapturedMessage> {
     SearchPage {
         items,
         next,

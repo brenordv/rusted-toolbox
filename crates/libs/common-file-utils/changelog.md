@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+- `write_via_temp` no longer fails on Windows when another program, such as a virus scanner, has
+  the destination open for a moment. It tries the rename again for half a second. A destination
+  that stays open still fails with its content kept. Each new try writes one `debug` line.
+
 ## 2.4.0
 - New `adoption` module: `adopt(legacy, target, shape)` moves a tool's data from its old
   default place to its new one when only the old place holds it, and returns an `Adoption`

@@ -12,31 +12,28 @@ use tracing::error;
 #[cfg(any(test, feature = "demo"))]
 use tracing::warn;
 
-/// The graphics backend Rune draws with on each platform, for the text of a window failure.
-pub const GPU_BACKENDS: &str = "DirectX 12 on Windows, Vulkan on Linux, Metal on macOS";
-
-/// What `tool` needs when its window could not be created, for the log line that reports it.
-pub fn gpu_hint(tool: &str) -> String {
-    format!("{tool} needs a GPU that supports {GPU_BACKENDS}")
-}
-
-/// Logs, once, that `tool`'s window could not be created and why, with [`gpu_hint`]. The
-/// caller picks the exit.
+/// Logs, once, that `tool`'s window could not be created and why. The caller picks the exit.
 pub fn report_failure(tool: &str, reason: &str) {
-    error!(
-        tool,
-        reason = %reason,
-        hint = %gpu_hint(tool),
-        "the window could not be created"
-    );
+    error!(tool, reason = %reason, "the window could not be created");
 }
 
-/// Runs `app` until it quits, watched by [`spawn_window_watch`] with `hooks`. Rune reads none of
-/// the process's arguments: the tool's own parser owns the command line. Returns why the window
-/// could not be created, when the watch ended the app for that.
+/// Runs `app`, watched by [`spawn_window_watch`] with `hooks`. Rune reads none of the process's
+/// arguments: the tool's own parser owns the command line.
+///
+/// A normal quit ends the process inside this call with exit code 0, drops nothing, and runs
+/// nothing after the call. A process that called [`rune::orderly_exit`] first gets `Ok(None)`
+/// for it instead, once Rune has dropped the app's state.
+///
+/// An app that keeps running without a window is ended by the watch when its window cannot be
+/// created. That quit is always an orderly one: the call returns `Ok` with the reason.
+///
+/// Two things end the process inside this call even in an orderly exit: Quit on macOS, and a GPU
+/// thread that is still stuck after ten seconds. The exit code is 0 then too.
 ///
 /// # Errors
-/// When the event loop cannot start; the error carries `context`.
+/// When the event loop cannot start, fails, or loses its display, or when the first window of an
+/// app that does not keep running without one cannot be created. The error carries `context`,
+/// with Rune's reason as its cause. A missing GPU alone is no error: the CPU draws the window.
 pub fn run_watched<S: 'static>(
     app: App<S>,
     hooks: WatchHooks<S>,
@@ -50,12 +47,18 @@ pub fn run_watched<S: 'static>(
     Ok(watch.failure())
 }
 
-/// Runs `app` for a demo recording until it quits. Rune reads its flags from the process's
-/// arguments. The system appearance is read once and applied before the first frame, and
-/// `hooks.shown` runs from `on_ready`, which a headless run reaches only with `--realtime`.
+/// Runs `app` for a demo recording. Rune reads its flags from the process's arguments. The
+/// system appearance is read once and applied before the first frame, and `hooks.shown` runs
+/// from `on_ready`, which a headless run reaches only with `--realtime` or `--inspect-socket`.
+///
+/// A headless run returns at its end. The quit of a real window ends the process inside this
+/// call with exit code 0, and nothing after the call runs, unless the process called
+/// [`rune::orderly_exit`] first.
 ///
 /// # Errors
-/// When the event loop cannot start; the error carries `context`.
+/// When Rune refuses a flag, the headless run fails, the event loop cannot start, fails, or
+/// loses its display, or the first window of an app that does not keep running without one
+/// cannot be created. The error carries `context`, with Rune's reason as its cause.
 #[cfg(feature = "demo")]
 pub fn run_demo<S: 'static>(
     app: App<S>,
@@ -97,8 +100,9 @@ const POLL: Duration = Duration::from_millis(250);
 const POLLS_PER_APPEARANCE_READ: u32 = 4;
 
 /// Why the window counts as not created, when it does: `error` once [`WINDOW_GRACE`] has
-/// passed without the window having been seen on screen. Rune keeps running windowless when
-/// it cannot create the window (no GPU adapter or device), so its error alone ends nothing.
+/// passed without the window having been seen on screen. It decides only for an app that keeps
+/// running without a window, where this error is all that Rune leaves; any other app ends with
+/// its first window.
 pub fn window_failure(waited: Duration, shown: bool, error: Option<String>) -> Option<String> {
     if shown || waited < WINDOW_GRACE {
         return None;
@@ -139,7 +143,8 @@ impl Drop for WindowWatch {
 /// Starts one thread that looks at `handle`'s window four times a second. It applies
 /// `hooks.shown` once when the window is first on screen, applies `hooks.appearance` when the
 /// system appearance is first read and when it changes (read once a second), and, when
-/// [`window_failure`] gives a reason, keeps it for [`WindowWatch::failure`] and quits the app.
+/// [`window_failure`] gives a reason, keeps it for [`WindowWatch::failure`], asks Rune for an
+/// orderly exit, and quits the app, so the app's run returns.
 pub fn spawn_window_watch<S: 'static>(handle: AppHandle<S>, hooks: WatchHooks<S>) -> WindowWatch {
     let failure = Arc::new(Mutex::new(None));
     let stop = Arc::new(AtomicBool::new(false));
@@ -164,6 +169,9 @@ pub fn spawn_window_watch<S: 'static>(handle: AppHandle<S>, hooks: WatchHooks<S>
             let error = if shown { None } else { handle.window_error() };
             if let Some(reason) = window_failure(started.elapsed(), shown, error) {
                 *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason);
+                // Asked for here, not before the run, so that a user's quit never waits for the
+                // app's state to drop. The state of an app that showed no window holds no work.
+                rune::orderly_exit();
                 handle.quit();
                 return;
             }
@@ -183,6 +191,8 @@ pub fn spawn_window_watch<S: 'static>(handle: AppHandle<S>, hooks: WatchHooks<S>
 mod tests {
     use super::*;
     use rstest::rstest;
+    #[cfg(windows)]
+    use rune::{AppSpec, el};
 
     const REASON: &str = "no adapter";
 
@@ -221,13 +231,31 @@ mod tests {
         assert_eq!(read, None);
     }
 
+    /// Windows only: Rune there builds no event loop off the main thread, so the run fails before
+    /// anything opens. The app is windowless, so it opens nothing even where the loop starts.
+    #[cfg(windows)]
     #[test]
-    fn the_gpu_hint_names_the_tool_and_the_backends() {
-        let hint = gpu_hint("alert");
+    fn an_app_that_cannot_start_gives_the_context_and_the_reason_from_rune() {
+        let run = || {
+            let spec = AppSpec::new("test", (100.0, 100.0), || (), |_, _| el());
+            let hooks = WatchHooks {
+                shown: |_, _| false,
+                appearance: |_, _| false,
+            };
+            run_watched(App::new(spec).windowless(), hooks, "Could not start").map_err(|error| {
+                error
+                    .chain()
+                    .map(ToString::to_string)
+                    .collect::<Vec<String>>()
+            })
+        };
 
-        assert_eq!(
-            hint,
-            format!("alert needs a GPU that supports {GPU_BACKENDS}")
-        );
+        let chain = thread::spawn(run).join().unwrap().unwrap_err();
+
+        let [context, reason] = chain.as_slice() else {
+            panic!("expected the context and one cause, got {chain:?}");
+        };
+        assert_eq!(context, "Could not start");
+        assert!(reason.starts_with("event loop: "), "{reason}");
     }
 }

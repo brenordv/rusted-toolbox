@@ -11,8 +11,8 @@ use crate::state::{AppState, Input, Tab};
 use common_cli::app_logger::FileLogging;
 use common_gui_rune::keys::is_chord;
 use common_gui_rune::parts::{
-    LineFieldSpec, ListHeight, ListRows, StatusLines, Tone, action_row, caption, detail_row,
-    line_field, list_box, reveal, section_header, status_line, warning,
+    KeepsFocus, LineFieldSpec, ListHeight, ListRows, StatusLines, Tone, caption, detail_row,
+    form_action_row, line_field, list_box, reveal, section_header, status_line, warning,
 };
 use common_gui_rune::tokens::{
     CONTROL_HEIGHT, HAIRLINE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_BODY, TYPE_CAPTION,
@@ -108,9 +108,10 @@ pub fn view(s: &AppState, k: &Kit, cx: &mut Cx<AppState>) -> El {
     if let Some(captions) = standing_captions(s, k) {
         tab = tab.child(captions);
     }
-    tab.child(action_row(
+    tab.child(form_action_row(
         k,
         KEYS_ACTIONS_KEY,
+        FORM_MAX_WIDTH,
         tab_status(s, k, Tab::Keys, KEYS_STATUS_KEY),
         Vec::new(),
     ))
@@ -157,7 +158,7 @@ fn book(s: &AppState, (k, confirm_kit): (&Kit, &Kit)) -> El {
         .and_then(|(on_label, words)| (!on_label).then_some(words.as_str()));
     let add = Button::new("Add recipient")
         .variant(ButtonVariant::Neutral)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Keys(KeysInput::AddPressed));
         })
         .build(k)
@@ -186,7 +187,7 @@ fn book(s: &AppState, (k, confirm_kit): (&Kit, &Kit)) -> El {
             LineFieldSpec {
                 key: PUBLIC_KEY_KEY,
                 label: "Public key",
-                placeholder: "age1…",
+                placeholder: "age1pq1…",
                 issue: key_issue,
             },
             &s.keys.key,
@@ -223,7 +224,7 @@ fn book_row(k: &Kit, entry: &BookEntry, armed: Option<&Kit>) -> El {
     let label = display_line(entry.label.chars());
     let copy = Button::new("Copy")
         .variant(ButtonVariant::Ghost)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Keys(KeysInput::CopyEntry(id)));
         })
         .build(k)
@@ -235,7 +236,7 @@ fn book_row(k: &Kit, entry: &BookEntry, armed: Option<&Kit>) -> El {
     let delete = if let Some(confirm_kit) = armed {
         Button::new("Confirm delete")
             .variant(ButtonVariant::Danger)
-            .on_press_tx(press_delete)
+            .on_press(press_delete)
             .build(confirm_kit)
             .border(HAIRLINE, k.c.danger.fg)
             .key(delete_key(id.number()))
@@ -243,7 +244,7 @@ fn book_row(k: &Kit, entry: &BookEntry, armed: Option<&Kit>) -> El {
     } else {
         Button::new("Delete")
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(press_delete)
+            .on_press(press_delete)
             .build(k)
             .key(delete_key(id.number()))
             .label(format!("Delete {label}"))
@@ -287,11 +288,12 @@ fn key_pair(s: &AppState, k: &Kit) -> El {
             ButtonVariant::Neutral
         })
         .disabled(!running && (s.blocked().is_some() || s.dialog.is_some() || confirming.is_some()))
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
             dispatch(s, tx, Input::Keys(KeysInput::GeneratePressed));
         })
         .build(k)
-        .key(GENERATE_KEY);
+        .key(GENERATE_KEY)
+        .keep_focus_while(running || s.dialog.is_some() || confirming.is_some());
     let mut group = col()
         .w_full()
         .child(section_header(k, "Your key pair").mb(SPACE_SM))
@@ -301,14 +303,14 @@ fn key_pair(s: &AppState, k: &Kit) -> El {
         let replace = Button::new("Replace key file")
             .variant(ButtonVariant::Outline)
             .disabled(s.blocked().is_some())
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 dispatch(s, tx, Input::Keys(KeysInput::ReplacePressed));
             })
             .build(k)
             .key(REPLACE_KEY);
         let cancel = Button::new("Cancel")
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 dispatch(s, tx, Input::Keys(KeysInput::CancelPressed));
             })
             .build(k)
@@ -339,7 +341,7 @@ fn key_pair(s: &AppState, k: &Kit) -> El {
             .any(|entry| entry.public_key == generated.public_key);
         let copy = Button::new("Copy")
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 dispatch(s, tx, Input::Keys(KeysInput::CopyGenerated));
             })
             .build(k)
@@ -348,7 +350,7 @@ fn key_pair(s: &AppState, k: &Kit) -> El {
         let add = Button::new("Add to recipient book")
             .variant(ButtonVariant::Ghost)
             .disabled(in_book)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
                 dispatch(s, tx, Input::Keys(KeysInput::AddGeneratedPressed));
             })
             .build(k)

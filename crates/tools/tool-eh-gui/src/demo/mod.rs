@@ -11,28 +11,33 @@ pub use profiles::seed_profiles;
 pub use seed::seed_archive;
 
 use crate::app::dispatch;
-use crate::archive::bulk::BulkRequest;
-use crate::archive::{ArchiveInput, PageRequest};
-use crate::bridge::{EngineSession, SessionSink, UiPort, spawn_session};
+use crate::archive::{ArchiveInput, BulkRequest, PageRequest};
+use crate::bridge::{EngineSession, SessionPort, session_channels};
 use crate::form::ConnectForm;
-use crate::read::ExportOneRequest;
-use crate::read::search::RebuildRequest;
-use crate::send::compose::PacingChoice;
+use crate::read::{ExportOneRequest, ReadInput, RebuildRequest};
 use crate::send::{SendInput, SendRequest};
 use crate::services::{
-    AppPort, ConnectRequest, CreateRequest, SaveRequest, Services, apply_from_runtime,
-    created_profile, filter_hook, gate, listed_profiles, loaded_profile, open_secrets,
-    report_ready, spawn_bulk_export, spawn_export_one, spawn_list_flush, spawn_rebuild,
-    spawn_search_archive, spawn_tick,
+    AppPort, ConnectRequest, CreateRequest, SaveRequest, Services, created_profile, filter_hook,
+    listed_profiles, loaded_profile, spawn_tick,
 };
-use crate::state::{AppState, Input, Section, SheetPurpose, ToastInput, ToastKind};
+use crate::state::{AppState, Input, Section, SheetPurpose};
 use crate::tasks::StoreSlot;
 use anyhow::Context;
+use common_capture_store::export::{DiskWriteConfig, ExportOptions};
+use common_capture_store::paths::DataPaths;
+use common_capture_store::secret_store::open_secrets;
+use common_capture_store::workspace::{ConfigHome, Workspace};
 use common_cli::app_logger::FileLogging;
+use common_gui_capture::bridge::{SessionSink, spawn_session};
+use common_gui_capture::compose::PacingChoice;
+use common_gui_capture::runtime::{
+    apply_from_runtime, gate, report_ready, spawn_bulk_export, spawn_export_one, spawn_list_flush,
+    spawn_rebuild, spawn_search_archive,
+};
+use common_gui_rune::notices::{ToastInput, ToastKind};
+use eh_persistence::EH_TOOL;
 use eh_persistence::config::save_config;
-use eh_persistence::export::{DiskWriteConfig, ExportOptions, WritingSink};
-use eh_persistence::paths::DataPaths;
-use eh_persistence::workspace::Workspace;
+use eh_persistence::export::WritingSink;
 use rune::AppHandle;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -380,12 +385,12 @@ pub fn initial_state(
         }
         Scenario::SendPaced => {
             compose_demo_send(&mut state, "10");
-            state.send.composer.pacing = PacingChoice::Paced;
+            state.send.composer.common.pacing = PacingChoice::Paced;
             dispatch(&mut state, Input::Send(SendInput::SendPressed));
         }
         Scenario::SendTemplate => {
             compose_demo_send(&mut state, "100");
-            let composer = &mut state.send.composer;
+            let composer = &mut state.send.composer.common;
             composer.body.replace_text(ORDER_TEMPLATE);
             composer.set_template(true);
         }
@@ -457,10 +462,11 @@ fn compose_demo_send(state: &mut AppState, count: &str) {
     state.section = Section::Send;
     let composer = &mut state.send.composer;
     composer
+        .common
         .body
         .replace_text("{\n  \"orderId\": 1,\n  \"sku\": \"A-17\",\n  \"quantity\": 2\n}");
     composer.content_type.replace_text("application/json");
-    composer.count.replace_text(count);
+    composer.common.count.replace_text(count);
 }
 
 /// Services that keep everything under the demo's temporary root and never touch the network:
@@ -506,13 +512,14 @@ impl Services for DemoServices {
             scenario: self.scenario,
         };
         self.rt.spawn(async move {
-            let port: Arc<dyn UiPort> = Arc::new(AppPort(handle.clone()));
+            let port: Arc<SessionPort> = Arc::new(AppPort(handle.clone()));
             let (start, started) = oneshot::channel();
             let result = session
                 .prepare(attempt, &request, port, started)
                 .await
                 .map_err(|error| format!("{error:#}"));
-            report_ready(&handle, attempt, result, start);
+            let ready = Input::SessionReady { attempt, result };
+            report_ready(&handle, attempt, ready, start);
         });
     }
 
@@ -523,7 +530,7 @@ impl Services for DemoServices {
         let dir = save_dir(&root, &request.dir);
         self.rt.spawn(async move {
             let saved = tokio::task::spawn_blocking(move || {
-                open_secrets(&data_paths(&root), |secrets| {
+                open_secrets(&data_paths(&root), &EH_TOOL, |secrets| {
                     save_config(&dir, &request.config, secrets, &request.given)
                 })
             })
@@ -551,10 +558,10 @@ impl Services for DemoServices {
         });
     }
 
-    fn load_profile(&self, request: u64, dir: PathBuf) {
+    fn load_profile(&self, request: u64, home: ConfigHome) {
         let handle = self.handle.clone();
         self.rt.spawn(async move {
-            let loaded = loaded_profile(request, &dir).await;
+            let loaded = loaded_profile(request, home.dir()).await;
             apply_from_runtime(&handle, loaded);
         });
     }
@@ -587,7 +594,9 @@ impl Services for DemoServices {
     }
 
     fn rebuild_search(&self, request: RebuildRequest) {
-        spawn_rebuild(&self.rt, self.handle.clone(), request);
+        spawn_rebuild(&self.rt, self.handle.clone(), request, |rebuilt| {
+            Input::Read(ReadInput::SearchRebuilt(rebuilt))
+        });
     }
 
     /// Reads the demo's own archive whatever the request names; the destination is the one
@@ -602,6 +611,7 @@ impl Services for DemoServices {
             self.handle.clone(),
             Arc::clone(&self.slot),
             request,
+            Input::inspector,
         );
     }
 
@@ -705,11 +715,11 @@ impl DemoSession {
         &self,
         attempt: u64,
         request: &ConnectRequest,
-        port: Arc<dyn UiPort>,
+        port: Arc<SessionPort>,
         start: oneshot::Receiver<()>,
     ) -> anyhow::Result<EngineSession> {
         let paths = data_paths(&self.root);
-        let store = self.slot.acquire_for_session(&paths).await?;
+        let store = self.slot.acquire_for_session(&paths).await?.0;
         let disk_write = &request.config.storage.disk_write;
         let filters = request.config.capture.filters.clone();
         let sink = WritingSink::new(
@@ -734,7 +744,7 @@ impl DemoSession {
             &self.rt,
             attempt,
             gate(start),
-            channels,
+            session_channels(channels),
             run,
             SessionSink {
                 finish,

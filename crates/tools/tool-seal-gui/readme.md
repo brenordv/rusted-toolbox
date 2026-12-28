@@ -17,12 +17,16 @@ Three tabs, switched from the header row or with `mod+1`, `mod+2`, and `mod+3`:
   run can start. Outputs land next to each input (`report.pdf` becomes
   `report.pdf.age`) or in a folder you choose. A row whose output exists is
   skipped unless "Overwrite existing files" is checked, and the row says so
-  before you start. Every row shows its own result; one failed file never stops
-  the rest, and the status line counts the batch and ends with a summary.
+  before you start. A run never replaces one of its own files, even with that box
+  checked. When an earlier row of the run already wrote the output of a row, the
+  row fails and its error names the output. With the box checked, a row also fails
+  when its output is another file in the list. Every row shows
+  its own result; one failed file never stops the rest, and the status line
+  counts the batch and ends with a summary.
 - **Keys**: generate a key pair (the identity file is written where you choose
   in the save dialog; only the public key comes back, with "Copy" and "Add to
   recipient book"). Picking a file that already exists asks once more, in the
-  window, before replacing it. The recipient book holds named `age1...` keys
+  window, before replacing it. The recipient book holds named `age1pq1...` keys
   the other two tabs offer as checkboxes; "Delete" asks once more ("Confirm
   delete") before an entry goes, and labels must be unique. The About group
   shows where the log file is.
@@ -31,7 +35,13 @@ Each tab has one status line at the bottom: what runs, what another tab runs,
 or what your last action found. It stays until your next input on that tab.
 Everything cryptographic runs through the same `seal-crypto` engine as the
 CLI, on one background thread, so the window stays live during large files.
-Files sealed here open with any age-compatible tool and the other way round.
+
+seal-gui accepts only post-quantum keys. Files sealed here open with any age
+tool that supports these keys, for example `age` 1.3.0 or later. seal-gui also
+opens files that such a tool sealed to your post-quantum key. It refuses the
+X25519 keys (`age1...` and `AGE-SECRET-KEY-1...`) that seal-gui 2.0.1 and
+earlier made. To open a file sealed to such a key, use seal-gui 2.0.1 or the
+`age` CLI.
 
 ## Demo
 
@@ -115,13 +125,37 @@ One background thread runs one job at a time; a button that would start a
 second one is disabled while one runs, and the status line says which (a Files
 batch is one job, however many files it holds). If the thread ever stops, a
 caption on every tab says so and the window needs a restart; nothing hangs.
-Closing the window during a job lets that job finish before the program exits.
+
+When you close the window during a job, the window goes at once. The program
+stays until the job ends.
+
+- The close does not cancel the job, and nothing in the window cancels a
+  running job.
+- Wait for the log line `job finished` or `job failed` before you use the files
+  or seal them again. The default log level shows both lines. The level `warn`
+  hides `job finished`.
+- The line `the worker thread stopped without being asked to` means that the
+  job did not finish.
+- Before you delete the originals, make sure that the `job finished` line shows
+  `failed=0` and `skipped=0`. A skipped file has an older output.
+- During the wait, seal-gui can write this line to stderr every three seconds:
+  `rune: still quitting ... ms after the quit started: ...`. The line is normal.
+- These causes can still cut a running job:
+  - Quit on macOS
+  - a sign-out
+  - Ctrl+C in the terminal
+  - a close of the console or terminal window
+  - a GPU thread that is stuck for 10 seconds
+- On Windows, a start from Explorer opens a console window too. It stays open
+  during the wait. Do not close it before the job ends.
+- A cut Unseal can leave a file `.tmp*` with readable content in the output
+  folder. Delete that file.
 
 ## Linux
 
 File dialogs go through the XDG desktop portal (most desktops ship one; on a
 minimal system install `xdg-desktop-portal` and a backend for your desktop).
-Wayland delivers no dropped files to the window, so use "Add files…" there.
+The Files list takes dropped files on X11 and on Wayland.
 
 ## Exit codes
 
