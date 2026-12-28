@@ -173,7 +173,7 @@ impl AppState {
         }
         match result {
             Ok(profile) => self.profile_saved(profile, out),
-            Err(text) => self.profile_save_failed(text),
+            Err(text) => self.profile_save_failed(text, out),
         }
     }
 

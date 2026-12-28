@@ -1,11 +1,13 @@
 use super::*;
 use crate::test_log::LogCapture;
-use crate::views::test_support::{press_labeled, top_of_text};
+use crate::views::test_support::{press_labeled, top_of_text, with_role};
 use common_gui_rune::Ds;
 use common_gui_rune::test_harness::{
-    answer_dialog, deliver, has_text, is_disabled, press, runtime_at, type_into,
+    answer_dialog, deliver, focus_is_inside, has_text, is_disabled, press, press_key, runtime_at,
+    type_into,
 };
-use rune::{Cx, FileDialogKind, Runtime};
+use rstest::rstest;
+use rune::{Cx, FileDialogKind, Key, Runtime};
 use std::path::Path;
 
 const SIZE: (f32, f32) = (640.0, 800.0);
@@ -167,6 +169,53 @@ fn a_stored_secret_offers_only_replace_which_makes_it_typed() {
     assert!(!rt.state.stored);
     assert!(has_text(&rt, PASSWORD.hint));
     assert!(!has_text(&rt, "Saved in local store"));
+}
+
+fn press_replace(rt: &mut Runtime<Host>) {
+    press_labeled(rt, "button", "Replace");
+}
+
+/// Tabs to Replace and presses it with Space.
+///
+/// # Panics
+/// When Tab does not reach it.
+fn press_replace_with_the_keyboard(rt: &mut Runtime<Host>) {
+    let on_replace = |rt: &Runtime<Host>| {
+        with_role(rt, "button")
+            .iter()
+            .any(|button| button.focused && button.label.as_deref() == Some("Replace"))
+    };
+    for _ in 0..5 {
+        press_key(rt, Key::Tab);
+        if on_replace(rt) {
+            press_key(rt, Key::Text(" ".into()));
+            return;
+        }
+    }
+    panic!("Tab does not reach Replace");
+}
+
+#[rstest]
+#[case::pointer(press_replace, false)]
+#[case::keyboard(press_replace_with_the_keyboard, true)]
+fn replace_moves_the_focus_to_the_field_it_opens(
+    #[case] replace: fn(&mut Runtime<Host>),
+    #[case] ring: bool,
+) {
+    let mut rt = show(Host {
+        stored: true,
+        ..Host::default()
+    });
+
+    replace(&mut rt);
+
+    let ringed = rt
+        .elements()
+        .iter()
+        .any(|element| element.focused && element.focus_visible);
+    assert!(!rt.state.stored);
+    assert!(focus_is_inside(&rt, &typed_input_key(PASSWORD.key)));
+    assert_eq!(ringed, ring);
 }
 
 #[test]

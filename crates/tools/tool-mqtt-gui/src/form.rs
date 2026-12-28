@@ -55,18 +55,30 @@ impl Password {
     }
 }
 
-/// A typed password a running save stores, and the name it stores it under. `Debug` shows
-/// neither.
+/// What a running save writes: the settings the form described when it began, and a typed
+/// password with the name it stores it under. `Debug` shows none of them.
 #[derive(Clone)]
 pub struct PendingSave {
     typed: Option<(String, SecretString)>,
+    config: Box<MqttConfig>,
+}
+
+impl PendingSave {
+    /// Whether the save stores another password than `password` for the broker and the user name
+    /// of `target`.
+    pub fn replaces(&self, target: &TargetConfig, password: &SecretString) -> bool {
+        let (Some((name, typed)), Some(username)) = (&self.typed, &target.auth.username) else {
+            return false;
+        };
+        *name == password_secret_name(target, username) && typed != password
+    }
 }
 
 impl std::fmt::Debug for PendingSave {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PendingSave")
             .field("stores_a_typed_password", &self.typed.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -114,6 +126,8 @@ pub struct ConnectForm {
     /// Settings the sheet does not show (export settings), kept from a loaded config so saving
     /// does not drop them. The read rules the Read section holds replace its filters.
     base: MqttConfig,
+    /// The settings the last save that landed wrote; `None` before one lands.
+    saved: Option<Box<MqttConfig>>,
 }
 
 impl std::fmt::Debug for ConnectForm {
@@ -171,6 +185,7 @@ impl ConnectForm {
             disk_write: base.storage.disk_write.mode,
             received_msg_path: TextEdit::new(base.storage.disk_write.received_msg_path.as_str()),
             base,
+            saved: None,
         }
     }
 
@@ -267,17 +282,27 @@ impl ConnectForm {
         self.broker_edited();
     }
 
-    /// What a save of the form as it is now stores for the password.
+    /// What a save of the form as it is now writes.
     pub fn pending_save(&self) -> PendingSave {
         PendingSave {
             typed: self.password_name().zip(self.given_password()),
+            config: Box::new(self.to_config().0),
         }
     }
 
-    /// Marks the password as stored once `saved` landed, and wipes its text, also when a session
-    /// took the text before the save answered. A password, broker, or user name edited since the
-    /// save began leaves the field as it is.
+    /// Whether the form still describes what the last save wrote: the same settings, and no
+    /// password typed or missing.
+    pub fn is_as_saved(&self) -> bool {
+        !self.password_is_typed()
+            && !self.password_is_missing()
+            && self.saved.as_deref() == Some(&self.to_config().0)
+    }
+
+    /// Records what `saved` wrote once it landed, marks its password as stored, and wipes the
+    /// password's text, also when a session took the text before the save answered. A password,
+    /// broker, or user name edited since the save began leaves the field as it is.
     pub fn settle_after_save(&mut self, saved: &PendingSave) {
+        self.saved = Some(saved.config.clone());
         let Some((name, password)) = &saved.typed else {
             return;
         };

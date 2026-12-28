@@ -2,11 +2,12 @@ use super::*;
 use crate::Ds;
 use crate::keys::is_chord;
 use crate::test_harness::{
-    clipboard_text, focus_is_inside, focused_key, has_key, label_of, press, press_key, runtime_at,
-    runtime_with_keys, settle, use_memory_clipboard,
+    bottom, clipboard_text, focus_is_inside, focused_key, has_key, inside_window, label_of, press,
+    press_key, rect, runtime_at, runtime_with_keys, settle, use_memory_clipboard,
 };
-use crate::toast::{card_key, close_key, details_key};
-use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, Tx, col};
+use crate::toast::{TOAST_INSET_BOTTOM, card_key, close_key, details_key};
+use crate::tokens::SPACE_SM;
+use rune::{Cx, El, Key, KeyEvent, Mods, Runtime, ScrollSpec, Tx, col};
 
 const SIZE: (f32, f32) = (960.0, 600.0);
 const OPEN_KEY: &str = "open-details";
@@ -42,10 +43,10 @@ impl NoticeHost for Host {
     }
 }
 
-fn view(host: &Host, _: &mut Cx<Host>) -> El {
+fn view(host: &Host, cx: &mut Cx<Host>) -> El {
     let k = host.ds.kit(true);
     let mut layer = Vec::new();
-    toast_stack(host, k, &mut layer);
+    toast_stack(host, cx, k, None, &mut layer);
     details_sheet(host, k, &mut layer);
     let body = col().w_full().h_full().child(details_button(
         k,
@@ -182,8 +183,27 @@ fn the_hotkey_fans_out_onto_the_front_card_and_escape_folds() {
     );
 }
 
-/// [`view`]'s toasts over an open sheet.
-fn view_under_a_sheet(host: &Host, _: &mut Cx<Host>) -> El {
+/// [`view`]'s toasts over an open sheet of one line, which ends far over the window's foot.
+fn view_under_a_sheet(host: &Host, cx: &mut Cx<Host>) -> El {
+    under_a_sheet(host, cx, col().child(rune::text("body")))
+}
+
+/// [`view`]'s toasts over a sheet whose form is taller than the window, so its footer is at the
+/// window's foot.
+fn view_under_a_tall_sheet(host: &Host, cx: &mut Cx<Host>) -> El {
+    let form = col()
+        .key("form-scroll")
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(col().w_full().h(2_000.0));
+    under_a_sheet(host, cx, form)
+}
+
+fn under_a_sheet(host: &Host, cx: &mut Cx<Host>, body: El) -> El {
     let k = host.ds.kit(true);
     let mut layer = Vec::new();
     crate::parts::sheet(
@@ -194,12 +214,59 @@ fn view_under_a_sheet(host: &Host, _: &mut Cx<Host>) -> El {
             width: 400.0,
         },
         |_: &mut Host, _: &mut Tx| {},
-        col().child(rune::text("body")),
+        body,
         rune::row().child(details_button(k, OPEN_KEY, |_: &mut Host, _: &mut Tx| {})),
         &mut layer,
     );
-    toast_stack(host, k, &mut layer);
+    toast_stack(host, cx, k, Some("form"), &mut layer);
     rune_kit::root(col(), layer)
+}
+
+#[test]
+fn over_a_tall_sheet_the_stack_stands_on_its_footer_folded_and_fanned_out() {
+    let mut rt = runtime_with_keys(host(long_three()), view_under_a_tall_sheet, keys, SIZE);
+    let footer = rect(&rt, "footer");
+    let folded = rect(&rt, "toast-stack");
+
+    hotkey(&mut rt);
+
+    let fanned = rect(&rt, "toast-stack");
+    assert!(inside_window(footer, SIZE), "{footer:?}");
+    assert!(fanned[3] > folded[3], "{folded:?} {fanned:?}");
+    for stack in [folded, fanned] {
+        let gap = footer[1] - (stack[1] + stack[3]);
+        assert!((gap - SPACE_SM).abs() < 0.05, "{stack:?} {footer:?}");
+    }
+}
+
+#[test]
+fn a_stack_that_meets_a_footer_only_when_fanned_out_does_not_move_off_it() {
+    let mut rt = runtime_with_keys(host(long_three()), view_under_a_sheet, keys, SIZE);
+    let folded = rect(&rt, "toast-stack");
+
+    hotkey(&mut rt);
+
+    let fanned = rect(&rt, "toast-stack");
+    let foot = |[_, y, _, height]: [f32; 4]| y + height;
+    assert!(fanned[3] > folded[3], "{folded:?} {fanned:?}");
+    assert!(
+        (foot(folded) - foot(fanned)).abs() < 0.05,
+        "{folded:?} {fanned:?}"
+    );
+}
+
+#[rstest]
+#[case::no_sheet(view)]
+#[case::a_sheet_it_does_not_meet(view_under_a_sheet)]
+fn a_stack_that_meets_no_footer_stands_at_its_usual_place(
+    #[case] view: fn(&Host, &mut Cx<Host>) -> El,
+) {
+    let mut notices = Notices::default();
+    danger(&mut notices, "broken");
+
+    let rt = runtime_at(host(notices), view, SIZE);
+
+    assert_eq!(bottom(&rt, "toast-stack"), SIZE.1 - TOAST_INSET_BOTTOM);
 }
 
 fn shift_tab(rt: &mut Runtime<Host>) {

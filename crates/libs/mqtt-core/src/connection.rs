@@ -123,7 +123,7 @@ impl fmt::Debug for Credentials {
     }
 }
 
-/// The client id of one connection.
+/// The client id of one target, the same for each of its connections.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientId(String);
 
@@ -175,7 +175,7 @@ pub struct TargetInput {
     pub tls: TlsChoice,
     pub username: Option<String>,
     pub password: Option<SecretString>,
-    /// For this connection only; never saved. `None` gives a fresh generated id.
+    /// For this run only; never saved. `None` gives a fresh generated id.
     pub client_id: Option<String>,
 }
 

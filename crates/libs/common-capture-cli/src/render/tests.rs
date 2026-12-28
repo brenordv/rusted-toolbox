@@ -122,8 +122,38 @@ fn the_last_counts_stay_on_their_own_line(#[case] terminal: bool, #[case] summar
 #[rstest::rstest]
 #[case::finished(true)]
 #[case::failed(false)]
-fn a_line_that_never_drew_writes_nothing_when_it_finishes(#[case] summary_follows: bool) {
-    let mut line = ExportProgressLine::new(Vec::new(), true);
+fn an_export_into_a_file_writes_its_latest_counts_once_and_plain(#[case] summary_follows: bool) {
+    let mut line = ExportProgressLine::new(Vec::new(), false);
+    let first = Instant::now();
+
+    for (exported, after_ms) in [(0, 0), (3, 10), (7, 400), (8, 401)] {
+        line.draw(
+            &ExportOutcome {
+                exported,
+                ..ExportOutcome::default()
+            },
+            first + Duration::from_millis(after_ms),
+        );
+    }
+    line.finish(summary_follows);
+
+    let out = text(line.into_inner());
+    assert!(out.starts_with("Exported: 8 | "), "{out:?}");
+    assert_eq!(out.matches('\n').count(), 1, "{out:?}");
+    assert!(out.ends_with('\n'), "{out:?}");
+    assert!(!out.contains('\u{1b}'), "{out:?}");
+}
+
+#[rstest::rstest]
+#[case::finished_on_a_terminal(true, true)]
+#[case::failed_on_a_terminal(true, false)]
+#[case::finished_into_a_file(false, true)]
+#[case::failed_into_a_file(false, false)]
+fn a_line_that_never_drew_writes_nothing_when_it_finishes(
+    #[case] terminal: bool,
+    #[case] summary_follows: bool,
+) {
+    let mut line = ExportProgressLine::new(Vec::new(), terminal);
 
     line.finish(summary_follows);
 
@@ -277,6 +307,80 @@ fn renderer_line_blue_styles_the_text_and_ends_the_line() {
     let out = text(renderer.into_parts().0);
     assert_eq!(out, format!("{}\n", "message one".blue()));
     assert!(out.contains('\u{1b}'), "{out:?}");
+}
+
+#[test]
+fn a_run_into_files_writes_its_latest_status_once_and_no_escape_byte() {
+    let mut renderer = Renderer {
+        out_terminal: false,
+        ..renderer()
+    }
+    .with_err_terminal(false);
+
+    renderer.status("Received: 1");
+    renderer.notice("Partition 1 failed");
+    renderer.status("Received: 2");
+    renderer.line("message one", LineStyle::Blue).unwrap();
+    renderer.line("message two", LineStyle::Plain).unwrap();
+    renderer.finish_line();
+    renderer.finish_line();
+    renderer.block("Run ended\n");
+
+    let (out, err) = renderer.into_parts();
+    assert_eq!(
+        text(out),
+        "message one\nmessage two\nReceived: 2\nRun ended\n"
+    );
+    assert_eq!(text(err), "Partition 1 failed\n");
+}
+
+#[test]
+fn a_block_writes_the_latest_status_before_it_into_a_file() {
+    let mut renderer = Renderer {
+        out_terminal: false,
+        ..renderer()
+    };
+
+    renderer.status("Received: 2");
+    renderer.block("Run ended\n");
+
+    assert_eq!(text(renderer.into_parts().0), "Received: 2\nRun ended\n");
+}
+
+#[test]
+fn a_status_into_a_file_is_not_cut() {
+    let mut renderer = Renderer {
+        out_terminal: false,
+        ..Renderer::new(Vec::new(), Vec::new(), false, 10)
+    };
+
+    renderer.status("Received: 2 | Stored: 2");
+    renderer.finish_line();
+
+    assert_eq!(text(renderer.into_parts().0), "Received: 2 | Stored: 2\n");
+}
+
+#[rstest::rstest]
+#[case::stderr_is_a_file(true, false)]
+#[case::stdout_is_a_file(false, true)]
+fn each_stream_has_colors_only_when_it_is_a_terminal(
+    #[case] out_terminal: bool,
+    #[case] err_terminal: bool,
+) {
+    let mut renderer = Renderer {
+        out_terminal,
+        ..renderer()
+    }
+    .with_err_terminal(err_terminal);
+
+    renderer.status("Received: 1");
+    renderer.notice("a notice");
+    renderer.line("a preview", LineStyle::Blue).unwrap();
+    renderer.finish_line();
+
+    let (out, err) = renderer.into_parts();
+    assert_eq!(out.contains(&0x1b), out_terminal, "{}", text(out));
+    assert_eq!(err.contains(&0x1b), err_terminal, "{}", text(err));
 }
 
 #[test]

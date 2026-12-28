@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use tracing::{info, warn};
+use tracing::info;
 
 /// Where the run is. One task owns it.
 enum State {
@@ -156,6 +156,7 @@ pub(super) async fn run<L: BrokerLink>(
             (Wake::Timer, None) => {}
         }
     };
+    pump.shut_down().await;
 
     let elapsed = started.elapsed();
     let end_name = match &end {
@@ -173,7 +174,7 @@ pub(super) async fn run<L: BrokerLink>(
         "Publish run ended"
     );
     if let PublishEnd::Failed(error) = &end {
-        warn!(
+        info!(
             sent = run.sent,
             confirmed = run.confirmed,
             error = %error,
@@ -419,12 +420,17 @@ impl<R: LinkRequests, P: FnMut(&PublishProgress)> Run<'_, R, P> {
                     | LinkError::Refused(_)
                     | LinkError::Tls(_)
                     | LinkError::PacketTooLarge { .. }
-                    | LinkError::Closed => format!(
-                        "The connection dropped: {error}; {} of {} sent publications were not \
-                         confirmed, so the broker may or may not have them",
-                        self.sent.saturating_sub(self.confirmed),
-                        self.sent
-                    ),
+                    | LinkError::Closed => {
+                        let unconfirmed = match self.sent.saturating_sub(self.confirmed) {
+                            0 => String::new(),
+                            count => format!(
+                                "; {count} of {} sent publications were not confirmed, so the \
+                                 broker may or may not have them",
+                                self.sent
+                            ),
+                        };
+                        format!("The connection dropped: {error}{unconfirmed}")
+                    }
                 };
                 self.fail(text);
             }
@@ -455,7 +461,7 @@ impl<R: LinkRequests, P: FnMut(&PublishProgress)> Run<'_, R, P> {
             )),
             Timer::Stall => {
                 self.stall_warned = true;
-                warn!(
+                info!(
                     sent = self.sent,
                     confirmed = self.confirmed,
                     waited_ms = millis(ACK_STALL_WARN),

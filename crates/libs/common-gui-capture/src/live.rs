@@ -78,8 +78,8 @@ impl LiveStats {
         let Some(last) = self.last_delivery_at else {
             return false;
         };
-        let limit =
-            TimeDelta::from_std(self.feedback_interval * STALE_INTERVALS).unwrap_or(TimeDelta::MAX);
+        let limit = TimeDelta::from_std(self.feedback_interval.saturating_mul(STALE_INTERVALS))
+            .unwrap_or(TimeDelta::MAX);
         let silent = now - last;
         let stale = silent > limit;
         if stale == self.feed_stale {

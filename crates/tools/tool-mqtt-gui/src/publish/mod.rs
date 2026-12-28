@@ -31,7 +31,7 @@ pub enum Destination {
     /// The broker the connection form names.
     Form(TargetConfig),
     /// The broker of the session that prepares, runs, or finishes. `password_gone` is true when
-    /// it signed in with a typed password that nothing has stored.
+    /// it signed in with a typed password that nothing has stored and that it did not keep.
     Session {
         config: Arc<MqttConfig>,
         password_gone: bool,

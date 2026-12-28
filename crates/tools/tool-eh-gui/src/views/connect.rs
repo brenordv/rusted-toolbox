@@ -23,6 +23,8 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, row, spacer};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, SegmentedControl, TextField};
 use std::path::PathBuf;
 
+/// The sheet's key, the prefix of its parts' keys.
+pub const SHEET_KEY: &str = "connect";
 /// The key of the footer's save status caption.
 pub const SAVE_STATUS_KEY: &str = "save-status";
 /// The most lines the footer's save status caption shows.
@@ -173,7 +175,7 @@ pub fn sheet(s: &AppState, k: &Kit, layer: &mut Vec<El>) {
     parts::sheet(
         k,
         SheetFrame {
-            key: "connect",
+            key: SHEET_KEY,
             title,
             width: SHEET_WIDTH,
         },
@@ -332,7 +334,7 @@ fn footer(s: &AppState, k: &Kit, purpose: SheetPurpose) -> El {
         SaveStatus::Saving(SaveTo::NewProfile { name, .. }) => {
             Some(format!("Saving profile {}", name.as_str()))
         }
-        SaveStatus::Saved => Some("Saved config.json".to_owned()),
+        SaveStatus::Saved => s.form.is_as_saved().then(|| "Saved config.json".to_owned()),
         SaveStatus::Failed(error) => Some(error_preview(&format!("Not saved: {error}")).shown),
     };
     let status = match caption {

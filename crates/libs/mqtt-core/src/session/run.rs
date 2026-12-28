@@ -10,10 +10,10 @@ use super::{
 };
 use crate::connection::{MAX_INCOMING_PACKET_BYTES, Qos, TopicFilter};
 use crate::link::{
-    BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkRequests, PumpItem, PumpTask, Queued,
-    Reconnect,
+    BrokerLink, IncomingPublish, LinkError, LinkEvent, LinkRequests, PUMP_CAPACITY, PumpItem,
+    PumpTask, Queued, Reconnect,
 };
-use crate::models::ReceivedMessage;
+use crate::models::{MqttMessage, ReceivedMessage};
 use anyhow::bail;
 use chrono::{DateTime, Utc};
 use common_capture::filters::{CaptureFilters, TextFilter};
@@ -21,7 +21,7 @@ use common_capture::stats::{StatsSnapshot, StatsTracker};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, info, trace};
 
 /// Short-lived connections in a row that make a connection count as unstable.
 const UNSTABLE_AFTER: u32 = 3;
@@ -87,8 +87,12 @@ struct Run<S, R> {
     stats: watch::Sender<StatsSnapshot>,
     outbox: Outbox,
     typed_client_id: bool,
+    /// An item taken from the pump and not handled yet. It goes before the ones still queued.
+    held: Option<PumpItem>,
     /// CONNACKs seen.
     connections: u32,
+    /// Open connections lost before a stop.
+    drops: u32,
     /// `ConnectionLost` events since the last CONNACK.
     lost_since_connack: u32,
     last_error: Option<String>,
@@ -143,7 +147,9 @@ pub(super) async fn run<S: MessageSink, L: BrokerLink>(
         tracker: ends.tracker,
         stats: ends.stats,
         outbox: Outbox::new(ends.events, config.view),
+        held: None,
         connections: 0,
+        drops: 0,
         lost_since_connack: 0,
         last_error: None,
         subscribe_pending: false,
@@ -163,13 +169,16 @@ pub(super) async fn run<S: MessageSink, L: BrokerLink>(
             break end.clone();
         }
         let deadline = run.stop_deadline();
-        let wake = tokio::select! {
-            biased;
-            command = commands.rx.recv(), if commands.open => Wake::Command(command),
-            () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
-                if deadline.is_some() => Wake::Deadline,
-            _ = ticker.tick() => Wake::Tick,
-            item = items.recv() => Wake::Item(item),
+        let wake = match run.held.take() {
+            Some(item) => Wake::Item(Some(item)),
+            None => tokio::select! {
+                biased;
+                command = commands.rx.recv(), if commands.open => Wake::Command(command),
+                () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
+                    if deadline.is_some() => Wake::Deadline,
+                _ = ticker.tick() => Wake::Tick,
+                item = items.recv() => Wake::Item(item),
+            },
         };
         run.retry_pending();
         if let State::Ended(_) = &run.state {
@@ -179,13 +188,14 @@ pub(super) async fn run<S: MessageSink, L: BrokerLink>(
             Wake::Command(command) => run.on_command(command, &mut commands),
             Wake::Deadline => run.state = State::Ended(SessionEnd::Stopped),
             Wake::Tick => run.on_tick(),
-            Wake::Item(Some(item)) => run.on_item(item, &mut commands).await,
+            Wake::Item(Some(item)) => run.on_item(item, &mut items, &mut commands).await,
             Wake::Item(None) => {
                 let text = pump.stopped_unexpectedly().await;
                 run.fail(text);
             }
         }
     };
+    pump.shut_down().await;
 
     let stats = run.tracker.snapshot();
     run.stats.send_replace(stats.clone());
@@ -204,12 +214,13 @@ pub(super) async fn run<S: MessageSink, L: BrokerLink>(
         "Session ended"
     );
     if let SessionEnd::Failed(error) = &end {
-        warn!(error = %error, "The session failed");
+        info!(error = %error, "The session failed");
     }
     Ok(SessionSummary {
         stats,
         end,
         connections: run.connections,
+        drops: run.drops,
         last_error: run.last_error,
     })
 }
@@ -337,14 +348,19 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
         self.stats.send_replace(snapshot);
     }
 
-    async fn on_item(&mut self, item: PumpItem, commands: &mut Commands) {
+    async fn on_item(
+        &mut self,
+        item: PumpItem,
+        items: &mut mpsc::Receiver<PumpItem>,
+        commands: &mut Commands,
+    ) {
         match item {
             PumpItem::Event(LinkEvent::ConnAck { .. }) => self.on_connack(commands).await,
             PumpItem::Event(LinkEvent::SubAck { granted }) => {
                 self.on_suback(granted, commands).await;
             }
             PumpItem::Event(LinkEvent::Publish(publish)) => {
-                self.on_publish(publish, commands).await;
+                self.on_publishes(publish, items, commands).await;
             }
             PumpItem::Event(LinkEvent::DisconnectWritten) => self.on_disconnect_written(),
             PumpItem::Event(
@@ -448,7 +464,7 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
         );
         if self.last_refused.as_ref() != Some(&refused_indexes) {
             for index in &refused_indexes {
-                warn!(filter_index = index, "The broker refused a topic filter");
+                info!(filter_index = index, "The broker refused a topic filter");
             }
         }
         self.last_refused = Some(refused_indexes);
@@ -458,18 +474,48 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
             .await;
     }
 
-    async fn on_publish(&mut self, publish: IncomingPublish, commands: &mut Commands) {
+    /// Stores `first` and the publications queued behind it, at most [`PUMP_CAPACITY`] of them,
+    /// with one call to the sink, and shows what was stored. The first queued item that is not a
+    /// publication is held for the run loop.
+    async fn on_publishes(
+        &mut self,
+        first: IncomingPublish,
+        items: &mut mpsc::Receiver<PumpItem>,
+        commands: &mut Commands,
+    ) {
+        let mut batch = vec![self.receive(first)];
+        while batch.len() <= PUMP_CAPACITY {
+            match items.try_recv() {
+                Ok(PumpItem::Event(LinkEvent::Publish(publish))) => {
+                    batch.push(self.receive(publish));
+                }
+                Ok(other) => {
+                    self.held = Some(other);
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+
+        let (stored, error) = self.sink.store_all(batch).await;
+        for message in stored {
+            self.on_stored(message, commands).await;
+        }
+        if let Some(error) = error {
+            self.fail(format!("{error:#}"));
+        }
+    }
+
+    /// Stamps `publish` with the time of arrival and counts it as received.
+    fn receive(&self, publish: IncomingPublish) -> ReceivedMessage {
         let received_at = now_to_the_millisecond();
         let received = ReceivedMessage::from_publish(publish, received_at);
         self.tracker
             .record_received(&received.topic, received_at, None);
-        let message = match self.sink.store(received).await {
-            Ok(message) => message,
-            Err(error) => {
-                self.fail(format!("{error:#}"));
-                return;
-            }
-        };
+        received
+    }
+
+    async fn on_stored(&mut self, message: MqttMessage, commands: &mut Commands) {
         self.tracker.record_stored();
         trace!(
             sequence = message.sequence,
@@ -522,11 +568,14 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
     ) {
         let (since, mut logged, attempt) = match &self.state {
             State::Connecting { attempt } => (Instant::now(), None, *attempt),
-            State::Subscribing | State::Subscribed => (
-                Instant::now(),
-                None,
-                self.lost_since_connack.saturating_add(1),
-            ),
+            State::Subscribing | State::Subscribed => {
+                self.drops = self.drops.saturating_add(1);
+                (
+                    Instant::now(),
+                    None,
+                    self.lost_since_connack.saturating_add(1),
+                )
+            }
             State::BackingOff { since, last_error } => (
                 *since,
                 Some(last_error.clone()),
@@ -555,14 +604,14 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
         if unstable {
             self.unstable_reported = true;
             if self.typed_client_id {
-                warn!(
+                info!(
                     drops = short_lived,
                     client_id_source = "typed",
                     "The broker closes the connection soon after it opens; a refused \
                      subscription or another client using the same client id can cause this"
                 );
             } else {
-                warn!(
+                info!(
                     drops = short_lived,
                     client_id_source = "generated",
                     "The broker closes the connection soon after it opens; a refused \
@@ -600,7 +649,7 @@ impl<S: MessageSink, R: LinkRequests> Run<S, R> {
             | State::Subscribed
             | State::BackingOff { .. } => {
                 if let LinkError::PacketTooLarge { bytes } = error {
-                    warn!(
+                    info!(
                         bytes,
                         limit = MAX_INCOMING_PACKET_BYTES,
                         "A message over the packet limit ended the session"

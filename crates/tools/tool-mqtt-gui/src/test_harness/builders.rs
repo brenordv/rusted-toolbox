@@ -192,6 +192,7 @@ pub fn summary(end: SessionEnd, connections: u32) -> SessionSummary {
         stats: StatsTracker::new(at()).snapshot(),
         end,
         connections,
+        drops: 0,
         last_error: None,
     }
 }

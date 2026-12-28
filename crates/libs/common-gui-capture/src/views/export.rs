@@ -5,7 +5,7 @@ mod bar;
 mod sidebar;
 
 pub use bar::{BULK_METADATA_KEY, CONDENSE_KEY, LOCAL_TIME_KEY, SKIP_EXPORTED_KEY, bulk_bar};
-pub use sidebar::{FORM_SCROLL_KEY, export_sidebar};
+pub use sidebar::{FORM_SCROLL_KEY, export_sidebar, search_on_return};
 
 use self::bar::BAR_KEY;
 use super::inspector::InspectorHost;
@@ -167,6 +167,7 @@ fn results<S: ArchiveHost<R>, R: ListRecord>(
 ) -> El {
     let count = format_thousands(rows as u64);
     let line = match more {
+        More::End if rows == 1 => "1 match".to_owned(),
         More::End => format!("{count} matches"),
         More::Ready(_) | More::Loading(_) | More::Failed { .. } | More::Capped => {
             format!("{count} loaded")
@@ -189,7 +190,7 @@ fn results<S: ArchiveHost<R>, R: ListRecord>(
         .child(parts::hairline(k))
         .child(message_list_with_room(
             s,
-            k,
+            cx,
             dark,
             s.export_section(),
             list,

@@ -33,6 +33,9 @@
   below the eh message. The first line of the error is the same.
 - An archive read that stops because its task panicked reports
   `Reading the archive stopped unexpectedly`.
+- `save_config` removes only a secret that the replaced `config.json` used in the same data folder.
+  It deleted every other secret in the data folder, also the secrets of other configs.
+- When `config.json` cannot be written, `save_config` puts the secrets file back as it was.
 
 ## 2.0.0
 - Breaking: `Workspace::locate` returns the workspace with a `ProfilesAdoption`, and the

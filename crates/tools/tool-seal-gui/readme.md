@@ -17,8 +17,12 @@ Three tabs, switched from the header row or with `mod+1`, `mod+2`, and `mod+3`:
   run can start. Outputs land next to each input (`report.pdf` becomes
   `report.pdf.age`) or in a folder you choose. A row whose output exists is
   skipped unless "Overwrite existing files" is checked, and the row says so
-  before you start. Every row shows its own result; one failed file never stops
-  the rest, and the status line counts the batch and ends with a summary.
+  before you start. A run never replaces one of its own files, even with that box
+  checked. When an earlier row of the run already wrote the output of a row, the
+  row fails and its error names the output. With the box checked, a row also fails
+  when its output is another file in the list. Every row shows
+  its own result; one failed file never stops the rest, and the status line
+  counts the batch and ends with a summary.
 - **Keys**: generate a key pair (the identity file is written where you choose
   in the save dialog; only the public key comes back, with "Copy" and "Add to
   recipient book"). Picking a file that already exists asks once more, in the

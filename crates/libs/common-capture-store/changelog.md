@@ -13,3 +13,9 @@
   `SecretsStore::retain`. Lifted from `eh-persistence`.
 - `secret_store::open_secrets` opens the secrets file for one function at a time in a process, so
   two threads do not collide on its lock. Moved from `eh-gui`.
+- `PreparedSave::write_with_secret` stores the new secret, writes `config.json`, and removes only
+  the secrets that the replaced config used. It puts the secrets file back when the write fails.
+- `read_config` reports a different schema version before it reports an unknown field.
+- An error for an invalid `config.json` hides all of a quoted value that contains an escaped
+  quote.
+- A failed write to a condensed txt, csv, or json file leaves the file as it was.

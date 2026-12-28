@@ -19,7 +19,7 @@ use common_gui_rune::icons;
 use common_gui_rune::parts::{self, StatusLines, Tone};
 use common_gui_rune::tokens::{SPACE_LG, SPACE_SM};
 use mqtt_core::models::MqttMessage;
-use rune::{El, col};
+use rune::{Cx, El, col};
 use rune_kit::Kit;
 
 /// The caption that says the broker refused topic filters.
@@ -50,6 +50,7 @@ impl LiveListSlot<AppState, MqttMessage> for ReadList {
 
 pub fn content(
     s: &AppState,
+    cx: &Cx<AppState>,
     k: &Kit,
     dark: bool,
     subscription: Subscription,
@@ -81,7 +82,7 @@ pub fn content(
     }
     area.child(message_list(
         s,
-        k,
+        cx,
         dark,
         ListSection::Read,
         &READ_LIST,

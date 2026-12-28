@@ -17,3 +17,6 @@
   `unit` word of the tool and its index.
 - `waits`: `open_or_interrupt`, `wait_noting_stop`, and `rate`.
 - `outcome`: `RunOutcome`, `ConfigSource`, `rendered_error`, and `env_secret`.
+- `Renderer` and `ExportProgressLine` write no colors and no cursor codes to a file or a pipe. The
+  last status or progress line appears there one time, as plain text. `Renderer::terminal` asks
+  stdout and stderr separately. `Renderer::with_err_terminal` sets the answer for the notices.

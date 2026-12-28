@@ -12,12 +12,11 @@ fn main() {
         Ok(args) => args,
         Err(early) => {
             // Logging is not booted yet: the command line ended the run before it started.
-            if early.to_stdout {
-                println!("{}", early.text);
+            exit_with_code(if early.to_stdout {
+                early.print(&mut std::io::stdout())
             } else {
-                eprintln!("{}", early.text);
-            }
-            exit_with_code(early.code);
+                early.print(&mut std::io::stderr())
+            });
         }
     };
     let result = tokio::runtime::Builder::new_current_thread()

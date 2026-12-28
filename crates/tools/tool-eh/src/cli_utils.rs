@@ -43,9 +43,15 @@ pub(crate) const EH_WORDS: ToolWords = ToolWords {
                    folder's config.json; with --save-config, save to it, creating it if needed",
 };
 
+/// The help of `--profile` on `export`, which has no `--save-config`.
+const EXPORT_PROFILE_HELP: &str = "Use the saved profile NAME (its config.json and data folder) \
+                                   instead of this folder's config.json";
+
 /// eh's command line, with the shared flags worded for eh.
 pub(crate) fn command() -> clap::Command {
-    worded(CliArgs::command(), &EH_WORDS)
+    worded(CliArgs::command(), &EH_WORDS).mut_subcommand("export", |export| {
+        export.mut_arg("profile", |profile| profile.help(EXPORT_PROFILE_HELP))
+    })
 }
 
 /// Parses the process's command line. On a usage error, `--help`, or

@@ -78,7 +78,7 @@ async fn the_read_header_names_the_run_without_the_password() {
         "Broker: broker.example:8883",
         "TLS: on (system roots)",
         "Auth: user ana, password from --password",
-        "Client id: generated per connection",
+        "Client id: generated per run",
         "Topics: a/#, b/+",
         "QoS: 2",
         "Text filter: contains any of error",

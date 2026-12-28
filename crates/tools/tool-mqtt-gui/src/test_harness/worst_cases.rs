@@ -38,7 +38,7 @@ fn deep_path(name: &str) -> String {
 }
 
 /// `lines` lines of 16 characters each.
-fn long_text(lines: usize) -> String {
+pub(super) fn long_text(lines: usize) -> String {
     "reading: 21.4 C\n".repeat(lines)
 }
 
@@ -137,7 +137,7 @@ fn tallest_publish_sidebar(size: (f32, f32)) -> Harness {
 }
 
 /// A connected window whose tiles each count `n` messages.
-fn counts(size: (f32, f32), n: u64) -> Harness {
+pub(super) fn counts(size: (f32, f32), n: u64) -> Harness {
     let (mut h, id, _) = session(size);
     let stats = StatsSnapshot {
         filtered_out: n,

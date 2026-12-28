@@ -45,9 +45,14 @@ pub(crate) const MQTT_WORDS: ToolWords = ToolWords {
 /// How many times `mqtt publish` publishes the message without `-n`.
 const DEFAULT_PUBLISH_COUNT: u64 = 1;
 
+/// The help of `--profile` on `export`, which has no `--save-config`.
+const EXPORT_PROFILE_HELP: &str = "Use the saved profile NAME (its config.json and data folder)";
+
 /// mqtt's command line, with the shared flags worded for mqtt.
 pub(crate) fn command() -> clap::Command {
-    worded(CliArgs::command(), &MQTT_WORDS)
+    worded(CliArgs::command(), &MQTT_WORDS).mut_subcommand("export", |export| {
+        export.mut_arg("profile", |profile| profile.help(EXPORT_PROFILE_HELP))
+    })
 }
 
 /// Parses the process's command line. On a usage error, `--help`, or `--version`, prints what
@@ -161,8 +166,7 @@ pub(crate) struct ConnectionArgs {
     #[arg(long = "password", value_name = "SECRET")]
     pub password: Option<SecretString>,
 
-    /// Client id for this run; never saved [default: mqtt plus 16 hex characters, new for each
-    /// connection]
+    /// Client id for this run; never saved [default: mqtt plus 16 hex characters, new for each run]
     #[arg(long = "client-id", value_name = "ID")]
     pub client_id: Option<String>,
 
@@ -574,7 +578,7 @@ fn connection_lines(
         format_config_item("Broker", broker_label(&config.target)),
         format_config_item("TLS", tls_line(&config.target.tls)),
         format_config_item("Auth", auth_line(config, given)),
-        item("Client id", client_id.unwrap_or("generated per connection")),
+        item("Client id", client_id.unwrap_or("generated per run")),
     ]
 }
 

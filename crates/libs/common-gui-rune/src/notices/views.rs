@@ -7,12 +7,13 @@ use crate::motion;
 use crate::parts::{self, SheetFrame};
 use crate::toast::{
     TOAST_INSET_BOTTOM, TOAST_INSET_RIGHT, TOAST_WIDTH, ToastActions, ToastFace, card_key,
-    close_key, details_key, stack_extent, toast, toast_of_control, toast_presence, toast_size,
+    close_key, details_key, inset_over_footer, stack_extent, toast, toast_of_control,
+    toast_presence, toast_size,
 };
 use crate::tokens::{DETAILS_WIDTH, SPACE_SM, SPACE_XL};
 use chrono::{DateTime, Utc};
 use common_utils::string_utils::error_preview;
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer};
+use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer};
 use rune_kit::toast_stack::VISIBLE;
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, ToastPlacement};
 use tracing::debug;
@@ -175,8 +176,16 @@ fn card_face(k: &Kit, id: u64, body: &ToastBody) -> CardFace {
 /// The toasts, bottom right: a stack with the newest card in front and up to two older ones
 /// peeking above it, fanned out while the pointer is over it or after Alt+T. Cards come newest
 /// first in the tree, so Tab and assistive technology go from the front card up the deck,
-/// and paint oldest under.
-pub fn toast_stack<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
+/// and paint oldest under. `sheet` is the key of the [`parts::sheet`] open under the toasts, if
+/// any; the stack stays clear of its footer. Nothing limits how far up that puts the stack: over a
+/// sheet with little room above its footer, tall cards pass the top of the window.
+pub fn toast_stack<S: NoticeHost>(
+    s: &S,
+    cx: &Cx<S>,
+    k: &Kit,
+    sheet: Option<&str>,
+    layer: &mut Vec<El>,
+) {
     let stack = s.notices().toasts();
     if stack.entries().is_empty() {
         return;
@@ -198,16 +207,18 @@ pub fn toast_stack<S: NoticeHost>(s: &S, k: &Kit, layer: &mut Vec<El>) {
     };
     let expanded = stack.stack().expanded();
     let heights: Vec<f32> = faces.iter().map(|face| face.height).collect();
+    // The fanned-out height counts for a folded stack too, so the stack never moves off a footer
+    // because the pointer fanned it out. A view that reads the window's size runs again on every
+    // resize, so it is read only over a sheet.
+    let inset = match sheet.and_then(|key| parts::sheet_footer(cx, key)) {
+        Some(footer) => inset_over_footer(cx.window_size(), stack_extent(&heights, true), footer),
+        None => TOAST_INSET_BOTTOM,
+    };
     let mut region = el()
         .key("toast-stack")
         .role("region")
         .label("Notifications")
-        .pin(
-            None,
-            None,
-            Some(TOAST_INSET_RIGHT),
-            Some(TOAST_INSET_BOTTOM),
-        )
+        .pin(None, None, Some(TOAST_INSET_RIGHT), Some(inset))
         .w(TOAST_WIDTH)
         .h(stack_extent(&heights, expanded))
         .motion(motion::CONTROL)

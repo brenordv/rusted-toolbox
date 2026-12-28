@@ -6,6 +6,10 @@
   `StatsSnapshot::per_partition` is `per_source` and `PartitionStats` is `SourceStats` there.
   `CapturedMessage` implements `CaptureRecord` and `ListRecord`. `EngineCommand` implements
   `CaptureCommand`.
+- A run with a closed time window reads on when a live filter change opens the window. The change
+  removes the upper bound, or moves it past the start of the run. Before, each partition stopped
+  at the last event that it had at the start.
+- `RunEnd::Failed` says "partition 3 failed" when only one of the partitions failed.
 
 ## 1.0.0
 - Initial release: captured-message model with SDK conversion, time and text

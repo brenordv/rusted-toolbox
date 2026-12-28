@@ -15,6 +15,7 @@ use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::export::ExportOutcome;
 use common_capture_store::workspace::ConfigHome;
 use common_gui_capture::archive::BulkExport;
+use common_gui_capture::bridge::test_support::detached_session;
 use common_gui_capture::inspector::{ExportPicks, InspectorInput};
 use common_gui_capture::list::RowSource;
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
@@ -329,6 +330,37 @@ fn exporting_one_message_from_export_holds_the_folder_and_its_failure_is_toasted
 }
 
 #[test]
+fn one_message_that_fails_to_export_after_the_close_brings_the_window_back() {
+    let mut s = searched(state());
+    s.apply(Input::Archive(ArchiveInput::Select("s1".to_owned())));
+    let input = |input| Input::inspector(ListSection::Export, input);
+    let (owner, key) = (0, ("home/kitchen/temperature".to_owned(), 1));
+    s.apply(input(InspectorInput::ExportPressed));
+    s.apply(input(InspectorInput::ExportAnswered {
+        owner,
+        key: key.clone(),
+        answer: Ok(Some(PathBuf::from("one.json"))),
+    }));
+    let closed = s.apply(Input::WindowClosed(at()));
+
+    let out = s.apply(input(InspectorInput::ExportDone {
+        owner,
+        key,
+        key_str: "s1".to_owned(),
+        picks: ExportPicks::default(),
+        result: Err("disk full".to_owned()),
+        now: at(),
+    }));
+
+    assert!(closed.effects.is_empty(), "{:?}", closed.effects);
+    assert!(matches!(out.effects.as_slice(), [Effect::ReopenWindow]));
+    assert_eq!(
+        toasts(&s),
+        [danger("Could not export the message: disk full")]
+    );
+}
+
+#[test]
 fn another_data_folder_drops_the_results_of_the_old_one() {
     let mut s = searched(state());
 
@@ -409,6 +441,113 @@ fn a_session_that_used_a_typed_password_blocks_a_publish_until_a_save_stores_it(
     assert!(blocked && refused.effects.is_empty() && !refused.changed);
     assert!(!s.destination().is_blocked());
     assert_eq!(start_publish(&mut s).run, 1);
+}
+
+const SAVED: &str = "marker-saved";
+const SIGNED_IN: &str = "marker-signed-in";
+
+/// `s` with a running save of the password [`SAVED`] and [`SIGNED_IN`] typed after it.
+fn typed_during_a_save(mut s: AppState) -> AppState {
+    s.form.password_edit_mut().replace_text(SAVED);
+    s.apply(Input::SavePressed);
+    s.form.password_edit_mut().replace_text(SIGNED_IN);
+    s
+}
+
+fn given_password(request: &PublishRequest) -> Option<&str> {
+    let (password, _) = request.target.given.password.as_ref()?;
+    Some(password.expose())
+}
+
+fn landed() -> Option<Input> {
+    Some(Input::ConfigSaved(Ok(())))
+}
+
+fn failed() -> Option<Input> {
+    Some(Input::ConfigSaved(Err("disk full".to_owned())))
+}
+
+#[rstest]
+#[case::the_save_lands_first(landed(), None)]
+#[case::the_save_lands_after(None, landed())]
+#[case::the_save_fails_first(failed(), None)]
+#[case::the_save_fails_after(None, failed())]
+#[case::the_save_still_runs(None, None)]
+fn a_session_publishes_with_the_password_it_signed_in_with_whatever_a_running_save_stores(
+    #[case] while_preparing: Option<Input>,
+    #[case] once_started: Option<Input>,
+) {
+    let mut s = composed(typed_during_a_save(home_open()));
+    let attempt = prepare(&mut s);
+    if let Some(answer) = while_preparing {
+        s.apply(answer);
+    }
+    let (session, _commands) = detached_session(attempt, runtime().handle());
+    s.apply(Input::SessionReady {
+        attempt,
+        result: Ok(session),
+    });
+    if let Some(answer) = once_started {
+        s.apply(answer);
+    }
+
+    let blocked = s.destination().is_blocked();
+    let request = start_publish(&mut s);
+
+    assert!(!blocked);
+    assert_eq!(given_password(&request), Some(SIGNED_IN));
+    let session = s.connection.target().expect("the session's config");
+    assert!(Arc::ptr_eq(&request.target.config, session));
+    let shown = format!("{s:?} {request:?}");
+    assert!(
+        !shown.contains(SAVED) && !shown.contains(SIGNED_IN),
+        "{shown}"
+    );
+}
+
+#[test]
+fn after_the_session_a_publish_uses_the_password_the_save_stored() {
+    let mut s = composed(typed_during_a_save(home_open()));
+    let (id, _commands) = connect(&mut s, &runtime());
+    s.apply(Input::ConfigSaved(Ok(())));
+
+    s.apply(stopped(id));
+
+    assert!(s.form.password_is_stored());
+    assert_eq!(given_password(&start_publish(&mut s)), None);
+}
+
+#[rstest]
+#[case::the_save_runs(None)]
+#[case::the_save_lands(landed())]
+#[case::the_save_fails(failed())]
+fn a_save_of_another_password_during_the_session_leaves_it_the_one_it_signed_in_with(
+    #[case] answer: Option<Input>,
+) {
+    let mut s = composed(typed_during_a_save(home_open()));
+    connect(&mut s, &runtime());
+    s.apply(Input::ConfigSaved(Ok(())));
+    s.form.password_edit_mut().replace_text("marker-newer");
+
+    s.apply(Input::SavePressed);
+    if let Some(answer) = answer {
+        s.apply(answer);
+    }
+
+    assert!(!s.destination().is_blocked());
+    assert_eq!(given_password(&start_publish(&mut s)), Some(SIGNED_IN));
+}
+
+#[test]
+fn a_running_save_for_another_user_name_leaves_the_session_as_it_is() {
+    let mut s = composed(typed_during_a_save(home_open()));
+    s.form.username.replace_text("writer");
+    s.form.broker_edited();
+
+    connect(&mut s, &runtime());
+    s.apply(Input::ConfigSaved(Ok(())));
+
+    assert!(s.destination().is_blocked());
 }
 
 #[test]

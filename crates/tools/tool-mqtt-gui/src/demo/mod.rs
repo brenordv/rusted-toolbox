@@ -250,6 +250,7 @@ fn fail_to_connect(state: &mut AppState, rt: &Handle) {
                     stats: StatsTracker::new(Utc::now()).snapshot(),
                     end: SessionEnd::Failed(long_error()),
                     connections: 0,
+                    drops: 0,
                     last_error: None,
                 }),
                 finish: Ok(ExportOutcome::default()),

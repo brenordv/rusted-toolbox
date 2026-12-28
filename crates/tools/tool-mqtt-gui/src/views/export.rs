@@ -8,12 +8,12 @@ use crate::state::{AppState, Input, ListSection};
 use common_capture_store::paths::DataPaths;
 use common_cli::app_logger::FileLogging;
 use common_gui_capture::views::export::{
-    ArchiveHost, ArchiveWords, export_content, export_sidebar,
+    ArchiveHost, ArchiveWords, export_content, export_sidebar, search_on_return,
 };
 use common_gui_rune::parts::{self, LineFieldSpec};
 use common_gui_rune::scroll::ScrollMemory;
 use mqtt_core::models::MqttMessage;
-use rune::{Cx, El, Tx};
+use rune::{Cx, El, KeyEvent, Tx};
 use rune_kit::Kit;
 
 /// The Topic filter field.
@@ -40,7 +40,9 @@ pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) ->
         },
         &s.topic_search,
         |s: &mut AppState| &mut s.topic_search,
-        areas::area_keys,
+        |s: &mut AppState, key: &KeyEvent, tx: &mut Tx| {
+            search_on_return(s, key, tx) || areas::area_keys(s, key, tx)
+        },
         |_: &mut AppState, _: &mut Tx| {},
     );
     export_sidebar(s, cx, k, layer, &WORDS, Some(topic), issue.is_none())

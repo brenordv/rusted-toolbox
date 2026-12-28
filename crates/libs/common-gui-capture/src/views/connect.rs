@@ -50,7 +50,8 @@ pub fn typed_input_key(key: &str) -> String {
 
 /// A secret field: typed (hidden, with Show and Hide, then its issue, its hint, and `extra`)
 /// or, when `stored`, a note with Replace and nothing to type, so no hint. `access` gives the
-/// field to edit; Replace calls it too, so it must turn a stored secret into a typed one.
+/// field to edit; Replace calls it too, so it must turn a stored secret into a typed one. The
+/// press removes Replace, so focus goes to the input that takes its place.
 pub fn secret_field<S: 'static>(
     k: &Kit,
     words: &SecretFieldWords,
@@ -71,8 +72,10 @@ pub fn secret_field<S: 'static>(
             .child(
                 Button::new("Replace")
                     .variant(ButtonVariant::Outline)
-                    .on_press(move |s: &mut S| {
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
                         access(s);
+                        let ring = tx.focus_visible();
+                        tx.focus(typed_input_key(key), ring);
                     })
                     .build(k),
             );

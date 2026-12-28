@@ -65,6 +65,14 @@ Dependency versions live in one place: the root `Cargo.toml`.
 
 ## Continuous integration
 - `.github/workflows/ci.yml` runs on every push to `master` and every PR: `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` on Linux, plus `cargo test --workspace --locked` on Windows, Linux, and macOS.
+- The clippy job of `ci.yml` also checks the code behind crate features, which the workspace runs do not build. Before you open a PR, run its commands for each crate you changed: `cargo clippy -p <crate> --features <features> --all-targets --locked -- -D warnings` and, where the table says so, `cargo test -p <crate> --features <features> --locked`. When your change touches a dependency, also run the `cargo deny` command of the next item.
+
+  | Crates | Features | Runs |
+  |---|---|---|
+  | `eh-gui`, `mqtt-gui`, `common-gui-rune`, `common-gui-capture` | `demo,test-harness` | clippy and test |
+  | `speak` | `demo` | clippy and test |
+  | `alert`, `seal-gui`, `dep-check-gui` | `demo` | clippy |
+  | `dep-check-core` | `test-support` | clippy and test |
 - `.github/workflows/deps-audit.yml` runs `cargo deny --all-features --locked check advisories sources licenses` (RustSec database, allowed git sources, license allow list; config in `deny.toml`) weekly and whenever a PR, or a push to `master`, touches a manifest, `Cargo.lock`, `deny.toml`, or the workflow itself. A PR run checks the PR's own `deny.toml`, so it is advisory: a change to the license `allow` list or an `exceptions` or `clarify` entry needs the owner's review. A plain `cargo deny check` also runs `bans`, which is not configured and only warns (duplicate crate versions).
 - `.github/dependabot.yml` keeps the SHA-pinned actions in the workflows fresh with weekly PRs.
 - `.github/workflows/release.yml` runs on `v*` tags: it builds release binaries on each OS and attaches archives to a GitHub Release.

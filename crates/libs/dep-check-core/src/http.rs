@@ -184,8 +184,6 @@ impl ResponseMeta {
     }
 }
 
-/// The header `name` as a plain non-negative integer, `u64::MAX` when it is larger; anything
-/// else (an HTTP date, a sign, a fraction, bytes that are not text) is `None`.
 /// Every `Link` field line joined with `", "`, as one header value, read even where it is not
 /// plain text, so a link is not lost to its spelling.
 fn link_header(headers: &HeaderMap) -> Option<String> {
@@ -197,6 +195,8 @@ fn link_header(headers: &HeaderMap) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join(", "))
 }
 
+/// The header `name` as a plain non-negative integer, `u64::MAX` when it is larger; anything
+/// else (an HTTP date, a sign, a fraction, bytes that are not text) is `None`.
 fn header_number(headers: &HeaderMap, name: &str) -> Option<u64> {
     let text = headers.get(name)?.to_str().ok()?.trim();
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {

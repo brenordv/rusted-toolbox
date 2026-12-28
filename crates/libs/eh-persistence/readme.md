@@ -4,7 +4,7 @@ Everything the EventHub tools keep on disk: the message archive, search over
 it, the txt/csv/json exporters, the disk-write modes, and `config.json` with a
 local secrets store. Built on `common-capture-store` (the data folder, the
 archive, search, export, the disk-write modes, and the secrets store over
-[redb](https://github.com/cberner/redb) 5.0.0) and `eh-core`'s message model;
+[redb](https://github.com/cberner/redb) 5.0.1) and `eh-core`'s message model;
 the GUI and CLI never open redb themselves.
 
 ## Data folder
@@ -146,12 +146,15 @@ exported.
 Condensed json is always a complete pretty-printed array. A csv file is never
 appended to under another header: the metadata and content-only layouts do
 not mix, and a condensed csv written with the earlier five-column metadata
-header is refused. A file that fails is counted (`first_error` names one) and
-the export continues; a cancelled export leaves every written file complete.
+header is refused. A failed write to a condensed file leaves the file as it was.
+A file that fails is counted (`first_error` names one) and the export continues;
+a cancelled export leaves every written file complete.
 
-The export log is global, not per destination (as in the old tool): with
-skipping on, exporting a range to csv and then to json exports nothing the
-second time. An individual file that was deleted is exported again. A crash
+The export log is global, not per destination (as in the old tool). With
+skipping on, an export with one file per message skips a message already
+exported only if its file exists, so another format or folder gets every
+message. An export with condensed files skips every message already exported: a
+range exported to csv and then to json exports nothing the second time. A crash
 between writing a page of files and logging them can export up to 512
 messages twice, duplicating entries in condensed files.
 
@@ -215,10 +218,15 @@ Secrets never go into it:
 `"stored": "local-db"` means the connection string is in `secrets.redb`.
 Client secrets are stored under their client id. A Key Vault config keeps only
 the vault URL and secret name; the fetched connection string is never written
-anywhere. Saving removes stored secrets the new config no longer uses (the
-freed bytes are not scrubbed), so keep one `config.json` per data folder: two
-working directories saving into one shared data folder would undo each
-other's secrets.
+anywhere. Saving removes a stored secret only when the replaced `config.json`
+used it, the new one does not, and both name the same data folder (the freed
+bytes are not scrubbed). Working directories can therefore share a data folder
+and keep the client secrets of different client ids. Two of them that use the
+same client id share one secret. The connection string has one fixed name, so
+two of them that use a connection string also share one. The last save of a
+shared secret wins, and a change to another client id or auth method removes it
+for both. When `config.json` cannot be written, the secrets file is put back as
+it was.
 
 This keeps secrets out of plain sight and out of git, but it is not
 encryption: anyone who can read the data folder can read them.

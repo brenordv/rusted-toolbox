@@ -60,7 +60,7 @@ user name without a password is permitted.
 Without TLS, the password crosses the network as plain text. mqtt prints a notice when it sends
 a password without TLS to a host that is not the local machine.
 
-Without `--client-id`, mqtt generates a client id for each connection: `mqtt` and 16 hexadecimal
+Without `--client-id`, mqtt generates a new client id for each run: `mqtt` and 16 hexadecimal
 characters. A broker closes the older of two connections that use one client id. Type a client
 id only when the broker requires a specific one.
 
@@ -123,8 +123,12 @@ Average rate: 2.00 msg/s | Peak rate: 7.00 msg/s | Elapsed: 00:01:00.000
 Topics: 3 distinct (top 5: home/office/temp 60, home/kitchen/temp 40, garden/pump 20)
 ```
 
-The summary adds a line for payloads that were not valid UTF-8, and a line for the message files
-written at the end. The topic statistics track 1,000 topics.
+The summary adds a line for payloads that were not valid UTF-8, a line for the message files
+written at the end, and a line for the number of times that the connection dropped. The topic
+statistics track 1,000 topics.
+
+"Peak rate" is the highest rate in a period of at least 500 ms, or the average rate when that is
+higher.
 
 ### Filters
 
@@ -168,6 +172,11 @@ The read fails with exit code 1 when:
 When the connection fails or drops, mqtt connects again. The first wait is 500 ms. Each wait
 after a failure is two times the last one, up to 30 seconds. After a reconnect, mqtt subscribes
 to the topic filters again.
+
+The broker does not keep messages for mqtt while the connection is down. Messages published in
+that time are possibly not in the archive. A broker can also close a connection when messages
+arrive faster than mqtt stores them. The summary shows the number of times that the connection
+dropped.
 
 A broker that is not reachable is not a failure: `mqtt read` tries again until you press Ctrl-C.
 
@@ -236,7 +245,9 @@ A flag overrides the value of the profile for that run. `--profile` and `-b` do 
 because a profile has its own data folder.
 
 The stored password belongs to the broker and the user name of the profile. A run that names
-another host, port, or user name does not use the stored password.
+another host, port, or user name does not use the stored password. Profiles with the same data
+folder, broker, and user name share one password, and a save of one can change or remove it for
+all.
 
 A relative `--ca-file` path that you type with `--profile` is resolved against the current
 folder.
@@ -285,8 +296,9 @@ mqtt writes the topic and the message as they are. In a csv file, a cell that st
 `+`, `-`, or `@` can run as a formula when a spreadsheet opens the file. This applies to the
 topic column and to the message column.
 
-The export log is global for the archive. A later export skips a message that was exported one
-time, in any format or folder, unless you give `-i`.
+The export log is global for the archive. Without `-i`, a later export skips an exported message
+when its file exists in the export folder. With `--condense-output`, a later export skips every
+message that was exported before, in any format or folder.
 
 Ctrl-C stops the export between messages. Each file that mqtt wrote is complete, and the exit
 code is 130.
@@ -306,7 +318,7 @@ mqtt publish -t demo/ping -m ping -n 60 --interval-ms 1000
 | `-m, --message TEXT` | | The message, sent as UTF-8. |
 | `--message-file PATH` | | Read the message from a file and send it byte for byte. `-` reads stdin. |
 | `-n, --count N` | 1 | The number of times to publish the message, from 1 to 1,000,000. |
-| `--interval-ms MS` | | Publish one message each MS milliseconds, from 1 to 3,600,000. |
+| `--interval-ms MS` | | The minimum time from the start of one publication to the start of the next, from 1 to 3,600,000 milliseconds. |
 | `-q, --qos QOS` | 1 | The QoS of every publication: 0, 1, or 2. |
 | `--retain` | off | Ask the broker to keep the message as the retained message of the topic. |
 | `--template` | off | Use the message as a template. |
@@ -330,7 +342,9 @@ acknowledgment, so a message counts as confirmed when mqtt wrote it. The summary
 `(QoS 0: written, not acknowledged)`.
 
 Without `--interval-ms`, mqtt publishes as fast as the broker confirms. With `--interval-ms`, the
-interval is from the start of one publication to the start of the next.
+interval is from the start of one publication to the start of the next. The interval is a minimum,
+because the timer of the operating system can wake mqtt later. On Windows, an interval of 1 ms and
+an interval of 10 ms both give approximately 64 messages each second.
 
 ### How a publish ends
 
@@ -391,6 +405,7 @@ A dry run whose reader closes stdout (`| head -3`) ends with exit code 0.
 
 Log lines go to stderr. The default level is `warn`. `--log-level` sets the level: `trace`,
 `debug`, `info`, `warn`, `error`, or `disabled`. `--log-to-file` also writes the log to a file.
+Use `--log-level info` with `--log-to-file` to record in the log file why a read failed.
 
 The log lines of mqtt never hold a password or a message body.
 
@@ -427,7 +442,8 @@ Closed stdout:
 
 1. Run `mqtt read -t 'demo/#' | head -1`.
 2. In a second terminal, run `mqtt publish -t demo/a -m hello`.
-3. Make sure that the read ends with exit code 0.
+3. Run the `mqtt publish` command again. mqtt finds the closed stdout when it prints this message.
+4. Make sure that the read ends with exit code 0.
 
 QoS:
 

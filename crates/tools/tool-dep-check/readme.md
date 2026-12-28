@@ -131,13 +131,28 @@ The rules for each file:
 - **pyproject.toml**: dep-check reads `project.dependencies`,
   `project.optional-dependencies`, and `dependency-groups`. An `include-group` table and a
   requirement that names the project itself are skipped.
-- **.csproj**: dep-check reads each `PackageReference` that has `Include`. When a reference
-  has no version, dep-check takes the version from the nearest `Directory.Packages.props`
-  above the project. A version that holds an MSBuild property (`$(...)`) is not checked. A
-  `.csproj` that you give to `--file` does not include the references of
-  `Directory.Build.props`.
+- **.csproj**: dep-check reads each `PackageReference` and each `PackageVersion`. When a
+  reference has no version, dep-check takes the versions from two places. The first is the
+  nearest `Directory.Packages.props` above the project. The second is the `PackageVersion`
+  items of the project file, which apply to that project only. dep-check also checks a
+  `PackageVersion` item of the project file when no reference in that file names its package.
+  A `.csproj` that you give to `--file` does not include the references of
+  `Directory.Build.props` or the `GlobalPackageReference` items of `Directory.Packages.props`.
+  `--all` reads these two files when they are under the current folder.
 - **.props**: dep-check reads `PackageReference`, `PackageVersion`, and
   `GlobalPackageReference` items.
+
+These rules apply to the items of both .NET files:
+
+- dep-check does not evaluate conditions. When an item can have more than one version,
+  dep-check checks each version. An example is a different version for each target framework.
+- A version that holds an MSBuild property (`$(...)`) is not checked.
+- An `Update` item that sets a version counts as a version of that package. An `Update` item
+  without a version is skipped.
+- An `Update` item that sets a version for a wildcard, a list, or an MSBuild reference is not
+  checked. dep-check does not know which packages that item changes. For a `.csproj`, this
+  rule also applies to each `PackageVersion` item with `Include`, in the project file and in
+  `Directory.Packages.props`.
 
 A lock file gives an exact version for each package. In a Python requirement, only `==X` and
 `===X` give a version. In a NuGet file, only `X` and `[X]` give a version. dep-check checks a

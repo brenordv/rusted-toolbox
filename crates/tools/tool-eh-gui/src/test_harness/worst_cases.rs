@@ -137,13 +137,12 @@ fn sheet_in_a_deep_folder(size: (f32, f32)) -> Harness {
 }
 
 /// The listed connect sheet after a Save config that failed with about 2,000 characters of
-/// error text, so the footer's save status is as long as a preview gets. The failure's toast is
-/// closed: at the smallest window it lies over the footer's buttons.
-fn long_save_failure(size: (f32, f32)) -> Harness {
+/// error text, so the footer's save status is as long as a preview gets, and the failure's toast
+/// is up.
+pub(super) fn long_save_failure(size: (f32, f32)) -> Harness {
     let mut h = profiles_sheet(size);
     h.deliver(Input::SavePressed);
     h.deliver(Input::ConfigSaved(Err(long_text())));
-    h.press("toast-1-close");
     h
 }
 

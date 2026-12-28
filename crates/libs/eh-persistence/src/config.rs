@@ -9,8 +9,8 @@ use anyhow::Context;
 use common_azure::auth::{AuthMethod, CredentialKind};
 use common_capture::filters::CaptureFilters;
 use common_capture_store::config_file::{
-    CONFIG_FILE_NAME, ConfigLoad, DiskWriteSettings, ExportSettings, StorageSettings, StoredSecret,
-    ToolConfigFile, prepare_save, read_config,
+    CONFIG_FILE_NAME, ConfigLoad, DiskWriteSettings, ExportSettings, SecretsInUse, StorageSettings,
+    StoredSecret, ToolConfigFile, prepare_save, read_config,
 };
 use common_capture_store::export::DiskWriteConfig;
 use common_capture_store::paths::DataPaths;
@@ -234,8 +234,8 @@ impl ToolConfig {
         }
     }
 
-    /// The secret names this config reads from the secrets file.
-    fn referenced_secrets(&self) -> BTreeSet<String> {
+    /// The secrets this config reads from the secrets file of its data folder.
+    fn secrets_in_use(&self) -> SecretsInUse {
         let mut names = BTreeSet::new();
         match self.target.auth {
             AuthMethodConfig::ConnectionString { .. } => {
@@ -247,7 +247,10 @@ impl ToolConfig {
         if let Some(client_id) = self.client_secret_id() {
             names.insert(client_secret_name(client_id));
         }
-        names
+        SecretsInUse {
+            data_folder: self.storage.base_data_folder.clone(),
+            names,
+        }
     }
 }
 
@@ -308,10 +311,12 @@ fn auth_method_name(auth: &AuthMethodConfig) -> &'static str {
     }
 }
 
-/// Saves `config` as `dir/config.json` and its secrets to `secrets`.
+/// Saves `config` as `dir/config.json` and its secret to `secrets`, the secrets file of its data
+/// folder.
 ///
-/// Secrets are written first, so the config never points at a missing one;
-/// once the config is written, secrets it no longer references are removed.
+/// The secret is written first, so the config never points at a missing one. Once the config is
+/// written, a secret that only the replaced `config.json` used is removed, unless that one had
+/// another data folder. Every other secret in the file stays: another config can use it.
 ///
 /// # Errors
 /// Fails without writing anything when `config` is not marked as this tool's,
@@ -319,7 +324,8 @@ fn auth_method_name(auth: &AuthMethodConfig) -> &'static str {
 /// parsed, when a Key Vault config comes with a connection string (the
 /// fetched value must never reach disk), when connection-string auth has no
 /// connection string given or stored, or when a client secret is given but no
-/// client-secret credential uses it. Also fails when writing fails.
+/// client-secret credential uses it. Also fails when writing fails; the secrets file is then as
+/// it was, or the error says that the new secret can still be in it.
 pub fn save_config(
     dir: &Path,
     config: &ToolConfig,
@@ -329,20 +335,23 @@ pub fn save_config(
     let prepared = prepare_save(dir, config)?;
     check_auth_savable(config, secrets, sensitive)?;
 
-    if let (AuthMethodConfig::ConnectionString { .. }, Some(connection_string)) =
-        (&config.target.auth, &sensitive.connection_string)
-    {
-        secrets.put(CONNECTION_STRING_SECRET, connection_string)?;
-    }
-    if let (Some(client_id), Some(client_secret)) =
-        (config.client_secret_id(), &sensitive.client_secret)
-    {
-        secrets.put(&client_secret_name(client_id), client_secret)?;
-    }
-
-    prepared.write()?;
-
-    secrets.retain(&config.referenced_secrets())?;
+    let (name, value) = match &config.target.auth {
+        AuthMethodConfig::ConnectionString { .. } => (
+            Some(CONNECTION_STRING_SECRET.to_owned()),
+            &sensitive.connection_string,
+        ),
+        AuthMethodConfig::Credential { .. } | AuthMethodConfig::KeyVaultConnectionString { .. } => {
+            (
+                config.client_secret_id().map(client_secret_name),
+                &sensitive.client_secret,
+            )
+        }
+    };
+    prepared.write_with_secret(
+        secrets,
+        name.as_deref().zip(value.as_ref()),
+        ToolConfig::secrets_in_use,
+    )?;
     info!(
         path = %dir.join(CONFIG_FILE_NAME).display(),
         auth = auth_method_name(&config.target.auth),

@@ -6,6 +6,11 @@
   of each ecosystem.
 - The readers cover `Cargo.lock`, `package-lock.json` (lockfileVersion 2 and 3), `uv.lock`
   (version 1), pip requirements files, `pyproject.toml`, `.csproj`, and `.props` files.
+- The `.csproj` and `.props` readers take every version that an item can have, because they do
+  not evaluate conditions. An `Update` item that sets a version counts. When it does not name
+  one package, it adds to `FileRead::not_checked`.
+- The `.csproj` reader joins the `PackageVersion` items of the project file with the versions of
+  the nearest `Directory.Packages.props`. The items apply to that project only.
 - `FileRead` counts the packages, the entries without a pinned version, the skipped entries,
   and the entries that are not checked.
 - `scan` does not follow links unless the caller asks, and then stops at `MAX_WALKED_ENTRIES`.

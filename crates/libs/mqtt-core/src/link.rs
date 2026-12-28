@@ -10,7 +10,7 @@ mod rumqtt;
 #[cfg(any(test, feature = "test-support"))]
 pub mod scripted;
 
-pub(crate) use pump::{PumpItem, PumpTask, Reconnect};
+pub(crate) use pump::{PUMP_CAPACITY, PumpItem, PumpTask, Reconnect};
 pub(crate) use rumqtt::RumqttLink;
 
 /// A received PUBLISH. `Debug` shows the QoS, the flags, and the lengths of the topic and the

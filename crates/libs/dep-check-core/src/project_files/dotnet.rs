@@ -6,11 +6,12 @@ use super::{
     shown_path,
 };
 use crate::ecosystem::Ecosystem;
-use crate::package::check_version;
+use crate::package::{check_version, spec_from_parts};
 use roxmltree::{Document, Node, ParsingOptions};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
+use std::mem;
 use std::path::{Component, Path, PathBuf};
 
 /// The most XML nodes one file may hold.
@@ -62,65 +63,136 @@ fn parse<'input>(text: &'input str, ctx: &Ctx<'_>) -> Result<Document<'input>, S
         .map_err(|error| ctx.parse_refusal(Some(error.pos().row as usize), &error.to_string()))
 }
 
-/// The elements named `name`, whatever their namespace: a project file's `xmlns` is optional.
+/// The elements named `name` in any case, as MSBuild reads item names, whatever their
+/// namespace: a project file's `xmlns` is optional.
 fn elements<'a, 'input>(
     document: &'a Document<'input>,
     name: &'static str,
 ) -> impl Iterator<Item = Node<'a, 'input>> {
     document
         .descendants()
-        .filter(move |node| node.is_element() && node.tag_name().name() == name)
+        .filter(move |node| is_named(node, name))
 }
 
-/// An item's own version: `VersionOverride`, else the `Version` attribute, else a `<Version>`
-/// child element.
-fn own_version<'a>(item: Node<'a, '_>) -> Option<&'a str> {
-    item.attribute("VersionOverride")
-        .or_else(|| item.attribute("Version"))
-        .or_else(|| {
-            item.children()
-                .find(|child| child.is_element() && child.tag_name().name() == "Version")
-                .and_then(|child| child.text())
-        })
+fn is_named(node: &Node<'_, '_>, name: &str) -> bool {
+    node.is_element() && node.tag_name().name().eq_ignore_ascii_case(name)
 }
 
-/// Adds the items named `element` to `entries`. An item with no `Include` (an `Update` item
-/// changes metadata only) is skipped. A version holding an MSBuild property is not checked.
-/// `central` gives the version of an item that has none of its own.
-fn collect(
-    entries: &mut Entries,
-    document: &Document<'_>,
-    element: &'static str,
-    central: Option<&HashMap<String, String>>,
-    ctx: &Ctx<'_>,
-) -> Result<(), String> {
-    for item in elements(document, element) {
-        let Some(name) = item.attribute("Include") else {
-            entries.skipped += 1;
-            continue;
-        };
-        let version = own_version(item).or_else(|| {
-            central
-                .and_then(|versions| versions.get(&name.to_ascii_lowercase()))
-                .map(String::as_str)
-        });
-        let taken = match pin_of(version) {
-            Pin::Property => {
-                entries.not_checked += 1;
-                Ok(())
-            }
-            Pin::Exact(version) => entries.take(Ecosystem::Nuget, name, Some(&version)),
-            Pin::Open => entries.take(Ecosystem::Nuget, name, None),
-        };
-        taken.map_err(|reason| {
-            let entry = Entry::Named {
-                index: entries.packages.len() + entries.skipped + entries.not_checked + 1,
-                text: name,
-            };
-            ctx.entry_refusal(&entry, &reason)
-        })?;
+/// The name an item gives: its `Include`, else its `Update`.
+fn item_name<'a>(item: &Node<'a, '_>) -> Option<&'a str> {
+    item.attribute("Include")
+        .or_else(|| item.attribute("Update"))
+}
+
+/// The versions an item gives itself.
+#[derive(Default)]
+struct OwnVersions<'a> {
+    /// Every version text the item can have.
+    texts: Vec<&'a str>,
+    /// Whether the item has one of them whatever its conditions give. When it is not set, a
+    /// version from elsewhere can apply too.
+    certain: bool,
+}
+
+/// An item's own versions: each `VersionOverride`, as an attribute or a child element, else
+/// each `Version`. Conditions are not evaluated, so a `VersionOverride` child element with a
+/// `Condition` leaves the `Version` texts in force. A blank text sets no version.
+fn own_versions<'a>(item: Node<'a, '_>) -> OwnVersions<'a> {
+    let mut own = OwnVersions::default();
+    for name in ["VersionOverride", "Version"] {
+        let attributes = item
+            .attributes()
+            .filter(|attribute| attribute.name().eq_ignore_ascii_case(name))
+            .filter(|attribute| !attribute.value().trim().is_empty())
+            .map(|attribute| (attribute.value(), true));
+        let children = item
+            .children()
+            .filter(|child| is_named(child, name))
+            .filter_map(|child| {
+                // A comment splits the element's text into several nodes.
+                let mut texts = child
+                    .children()
+                    .filter(Node::is_text)
+                    .filter_map(|node| node.text());
+                let text = texts.find(|text| !text.trim().is_empty())?;
+                Some((text, child.attribute("Condition").is_none()))
+            });
+        for (text, certain) in attributes.chain(children) {
+            own.texts.push(text);
+            own.certain |= certain;
+        }
+        if own.certain {
+            break;
+        }
     }
-    Ok(())
+    own
+}
+
+/// Whether an item's name is one package name. An MSBuild wildcard, a `;` list, and an item or
+/// property reference are not: which packages they reach is not known here.
+fn names_one_package(name: &str) -> bool {
+    spec_from_parts(Ecosystem::Nuget, name, None).is_ok()
+}
+
+/// The entries of `items`, in their order: each item with `Include`, and each `Update` item
+/// that sets a version. An item with neither is skipped. Every version an item can have is
+/// taken. A version holding an MSBuild property is not checked, and neither is an `Update` that
+/// does not name one package.
+///
+/// `central` gives versions, by lowercased name, to an `Include` that can go without its own.
+/// The first such item of a name takes them out of the map, so a name repeated through both
+/// files costs each version once.
+fn collect<'a, 'input: 'a>(
+    items: impl Iterator<Item = Node<'a, 'input>>,
+    mut central: HashMap<String, Vec<String>>,
+    ctx: &Ctx<'_>,
+) -> Result<Entries, String> {
+    let mut entries = Entries::default();
+    for (position, item) in items.enumerate() {
+        let own = own_versions(item);
+        let (name, shared) = match (item.attribute("Include"), item.attribute("Update")) {
+            (Some(name), _) if own.certain => (name, None),
+            (Some(name), _) => {
+                let shared = central.get_mut(&name.to_ascii_lowercase());
+                (name, shared.map(mem::take))
+            }
+            (None, Some(name)) if !own.texts.is_empty() => {
+                if !names_one_package(name) {
+                    entries.not_checked += 1;
+                    continue;
+                }
+                (name, None)
+            }
+            (None, _) => {
+                entries.skipped += 1;
+                continue;
+            }
+        };
+        let mut versions: Vec<Option<&str>> = own.texts.into_iter().map(Some).collect();
+        match &shared {
+            Some(shared) => versions.extend(shared.iter().map(|version| Some(version.as_str()))),
+            None if versions.is_empty() => versions.push(None),
+            None => {}
+        }
+        for version in versions {
+            let taken = match pin_of(version) {
+                Pin::Property => {
+                    entries.not_checked += 1;
+                    Ok(())
+                }
+                Pin::Exact(version) => entries.take(Ecosystem::Nuget, name, Some(&version)),
+                Pin::Open => entries.take(Ecosystem::Nuget, name, None),
+            };
+            taken.map_err(|reason| {
+                let entry = Entry::Named {
+                    index: position + 1,
+                    text: name,
+                };
+                ctx.entry_refusal(&entry, &reason)
+            })?;
+        }
+    }
+    Ok(entries)
 }
 
 /// Reads an MSBuild `.props` file: its `PackageReference`, `PackageVersion`, and
@@ -131,18 +203,18 @@ fn collect(
 /// package rules.
 pub(crate) fn read_props(text: &str, ctx: &Ctx<'_>) -> Result<Entries, String> {
     let document = parse(text, ctx)?;
-    let mut entries = Entries::default();
-    for element in [PACKAGE_REFERENCE, PACKAGE_VERSION, GLOBAL_PACKAGE_REFERENCE] {
-        collect(&mut entries, &document, element, None, ctx)?;
-    }
-    Ok(entries)
+    let items = [PACKAGE_REFERENCE, PACKAGE_VERSION, GLOBAL_PACKAGE_REFERENCE]
+        .into_iter()
+        .flat_map(|kind| elements(&document, kind));
+    collect(items, HashMap::new(), ctx)
 }
 
-/// Reads the `.csproj` at `path`: every `PackageReference` with `Include`. A reference with no
-/// version of its own takes the `PackageVersion` of the same name from the nearest
-/// `Directory.Packages.props` up the folder tree, the one file MSBuild evaluates for the
-/// project. Returns the entries and, when that file was used, its path as shown, relative to
-/// the project's folder.
+/// Reads the `.csproj` at `path`: its `PackageReference` and `PackageVersion` items. A
+/// reference that can go without a version of its own takes every `PackageVersion` of the same
+/// name, from the project file and from the nearest `Directory.Packages.props` up the folder
+/// tree, the one file MSBuild evaluates for the project. A `PackageVersion` in either file that
+/// does not name one package adds an entry that is not checked. Returns the entries and, when
+/// the central versions file was used, its path as shown, relative to the project's folder.
 ///
 /// # Errors
 /// The refusal line: the file is not XML that may be read, an item's name breaks the package
@@ -154,34 +226,83 @@ pub(crate) fn read_csproj(
     how: Reached,
 ) -> Result<(Entries, Option<String>), String> {
     let document = parse(text, ctx)?;
-    let needs_central = elements(&document, PACKAGE_REFERENCE)
-        .any(|item| item.attribute("Include").is_some() && own_version(item).is_none());
-    let central = if needs_central {
-        read_central_versions(path, ctx, how)?
+    let mut central = CentralVersions::default();
+    let needs_central_file = elements(&document, PACKAGE_REFERENCE)
+        .any(|item| item.attribute("Include").is_some() && !own_versions(item).certain);
+    let shown = if needs_central_file {
+        read_central_file(path, ctx, how, &mut central)?
     } else {
         None
     };
-    let mut entries = Entries::default();
-    let versions = central.as_ref().map(|central| &central.versions);
-    collect(&mut entries, &document, PACKAGE_REFERENCE, versions, ctx)?;
-    Ok((entries, central.map(|central| central.shown)))
+
+    // A `PackageVersion` whose package the file does not reference can still apply: to a
+    // reference in an imported file, or to a package that another package brings in.
+    let referenced: HashSet<String> = elements(&document, PACKAGE_REFERENCE)
+        .filter_map(|item| item.attribute("Include"))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let (unreferenced, shared): (Vec<_>, Vec<_>) =
+        elements(&document, PACKAGE_VERSION).partition(|item| {
+            item_name(item).is_some_and(|name| {
+                names_one_package(name) && !referenced.contains(&name.to_ascii_lowercase())
+            })
+        });
+    central.add(shared);
+    for item in &unreferenced {
+        // The item gives its versions to `collect` itself. The name alone, with no versions,
+        // tells `collect` that an item of that name without a version is not an open one.
+        if let Some(name) = item_name(item).filter(|_| !own_versions(*item).texts.is_empty()) {
+            central
+                .versions
+                .entry(name.to_ascii_lowercase())
+                .or_default();
+        }
+    }
+    let items = elements(&document, PACKAGE_REFERENCE).chain(unreferenced);
+    let mut entries = collect(items, central.versions, ctx)?;
+    entries.not_checked += central.not_checked;
+    Ok((entries, shown))
 }
 
-/// A project tree's central package versions.
+/// The package versions that `PackageVersion` items give a project's references.
+#[derive(Default)]
 struct CentralVersions {
-    /// Each `PackageVersion`'s version text, by lowercased package name.
-    versions: HashMap<String, String>,
-    /// The file's path as shown, relative to the project's folder.
-    shown: String,
+    /// Every version text that an item gives, by lowercased package name. An empty list marks a
+    /// name whose versions come from elsewhere.
+    versions: HashMap<String, Vec<String>>,
+    /// The items that set a version and do not name one package.
+    not_checked: usize,
 }
 
-/// The central versions for the project at `project`. `None` when no folder up the tree holds
-/// the file.
-fn read_central_versions(
+impl CentralVersions {
+    /// Adds `items`, each a `PackageVersion`. An item that sets no version adds nothing.
+    fn add<'a, 'input: 'a>(&mut self, items: impl IntoIterator<Item = Node<'a, 'input>>) {
+        for item in items {
+            let texts = own_versions(item).texts;
+            let Some(name) = item_name(&item).filter(|_| !texts.is_empty()) else {
+                continue;
+            };
+            if names_one_package(name) {
+                self.versions
+                    .entry(name.to_ascii_lowercase())
+                    .or_default()
+                    .extend(texts.into_iter().map(str::to_owned));
+            } else {
+                self.not_checked += 1;
+            }
+        }
+    }
+}
+
+/// Adds the versions of the central versions file for the project at `project` to `central`.
+/// Returns the file's path as shown, relative to the project's folder, or `None` when no folder
+/// up the tree holds the file.
+fn read_central_file(
     project: &Path,
     ctx: &Ctx<'_>,
     how: Reached,
-) -> Result<Option<CentralVersions>, String> {
+    central: &mut CentralVersions,
+) -> Result<Option<String>, String> {
     let folder =
         project_folder(project).map_err(|kind| closed_line(ctx.shown, &Unreadable::Io(kind)))?;
     let Some((file, relative)) = nearest_central_file(&folder) else {
@@ -203,16 +324,8 @@ fn read_central_versions(
         kind: FileKind::Props,
         quote: ctx.quote,
     };
-    let document = parse(&text, &props)?;
-    let mut versions = HashMap::new();
-    for item in elements(&document, PACKAGE_VERSION) {
-        if let (Some(name), Some(version)) = (item.attribute("Include"), own_version(item)) {
-            versions
-                .entry(name.to_ascii_lowercase())
-                .or_insert_with(|| version.to_owned());
-        }
-    }
-    Ok(Some(CentralVersions { versions, shown }))
+    central.add(elements(&parse(&text, &props)?, PACKAGE_VERSION));
+    Ok(Some(shown))
 }
 
 /// The folder that holds `project`, as an absolute path with its `.` and `..` parts removed

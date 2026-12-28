@@ -6,7 +6,7 @@ use common_gui_rune::tokens::WORKSPACE_SIZE;
 
 /// The keyed parts of the window that announce their text by themselves. None of them holds a
 /// count that goes up, or a text that follows what the user types.
-const ANNOUNCED: [&str; 13] = [
+const ANNOUNCED: [&str; 16] = [
     "retrying-status",
     REFUSED_KEY,
     PHASE_KEY,
@@ -16,6 +16,9 @@ const ANNOUNCED: [&str; 13] = [
     "port-issue",
     "topics-issue",
     "archive-topic-issue",
+    "time-start-issue",
+    "time-end-issue",
+    "rules-text-issue",
     "new-profile-name-issue",
     "toast-1",
     "toast-2",

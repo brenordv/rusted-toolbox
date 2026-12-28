@@ -151,6 +151,42 @@ fn bottom_is_where_the_element_ends() {
     assert_eq!(bottom(&rt, OPEN_KEY), y + height);
 }
 
+#[rstest]
+#[case::a_shared_corner([120.0, 110.0, 30.0, 20.0], true)]
+#[case::one_inside_the_other([110.0, 105.0, 5.0, 5.0], true)]
+#[case::touching_on_the_left([80.0, 100.0, 20.0, 20.0], false)]
+#[case::touching_on_the_right([130.0, 100.0, 20.0, 20.0], false)]
+#[case::touching_at_the_top([100.0, 90.0, 30.0, 10.0], false)]
+#[case::touching_at_the_bottom([100.0, 120.0, 30.0, 10.0], false)]
+fn boxes_overlap_only_where_they_share_area(#[case] other: [f32; 4], #[case] expected: bool) {
+    let card = [100.0, 100.0, 30.0, 20.0];
+
+    assert_eq!(
+        [overlap(card, other), overlap(other, card)],
+        [expected, expected]
+    );
+}
+
+/// A card 100 wide, away from the window's edge, that holds three texts: one that ends inside it,
+/// one that ends half a point past its right edge, and one that ends a point past it.
+fn card_view(_: &(), _: &mut Cx<()>) -> El {
+    let line = |text: &'static str, width: f32| rune::text(text).w(width);
+    let card = col()
+        .key("card")
+        .w(100.0)
+        .child(line("shorter", 60.0))
+        .child(line("half a point over", 100.5))
+        .child(line("a point over", 101.0));
+    row().child(el().w(40.0)).child(card)
+}
+
+#[test]
+fn texts_past_the_right_edge_names_those_that_end_more_than_half_a_point_over() {
+    let rt = runtime_at((), card_view, SIZE);
+
+    assert_eq!(texts_past_the_right_edge(&rt, "card"), ["a point over"]);
+}
+
 /// A block `loose` tall, a block taller than the window inside a viewport `viewport` tall, and a
 /// pane at the right edge, `pane` wide, that holds a wider block.
 struct Tall {

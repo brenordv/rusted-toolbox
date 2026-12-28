@@ -306,10 +306,12 @@ Every animation in an app is a row here, or in the table its tool keeps for what
 | A stat value changes | once a second at most | the digits roll (`RollingText`) on `CONTROL` |
 | A toast arrives or leaves | occasional | `toast_presence`: opacity plus an 8 pt offset (`TOAST_TRAVEL`) on `CONTROL`, quicker exit |
 | The toast stack fans out or folds | occasional | the cards travel on `CONTROL`; the contents of the cards behind the front fade on `CONTROL`, quicker exit |
+| A sheet opens or closes under the toast stack | occasional | the stack travels to its place over the footer, or back, on `CONTROL` |
 | A toast repeats | occasional | a ring around the card plays `TOAST_PULSE` once: in over 0.18 s, out by 0.9 s |
 | A floating pill appears or leaves | occasional | opacity plus a scale from 0.96 on `CONTROL`, quicker exit |
 | Press a floating pill | occasional | `.press_scale(PRESS_SCALE)` (0.97) |
 | A floating bar appears or leaves | occasional | opacity plus an 8 pt offset on `SURFACE`, quicker exit |
+| A list column hides or shows because the list's width changed | occasional | none |
 | Drop target while a file drag hovers | occasional | border and fill change at once |
 | Theme switch | rare | Rune's built-in color ease |
 | Window resize | constant | layout follows at once |
@@ -394,7 +396,7 @@ The parts of a workspace window, in the same module:
 | `popover_body`, `form_popover` | a popover body that scrolls inside the window, and a popover wide enough for a form | the kit popover stops at 320 pt |
 | `labeled_switch`, `LabelSide` | a switch whose whole row toggles, with its label at 4.5:1 | the kit's label is under 4.5:1 |
 | `empty_state`, `empty_state_with_note` | the empty state of a content pane | |
-| `stat_tile`, `Metric`, `live_numbers` | a value whose digits roll and that fades out inside its tile when it is too wide, and a line of numbers that change in place | the kit's `RollingText` draws past its box |
+| `stat_tile`, `Metric`, `live_numbers` | a value whose digits roll and that fades out inside its tile when it is too wide, with the whole number of a short count in its tooltip, and a line of numbers that change in place | the kit's `RollingText` draws past its box |
 | `pill_face`, `status_dot`, `warning_count` | the face of the connection pill, with its dot and its count | |
 | `floating_pill`, `floating_bar` | overlays on the floating material | |
 | `toolbar_reason` | the line under the toolbar that says why a toolbar control is disabled | |
@@ -494,7 +496,8 @@ tabbed tool is better with a word on the button.
 - A refusal names only what the user can see.
 - A message claims only what the code knows, and stays true for as long as it shows.
 - The same failure has the same words wherever it shows. Singular and plural are written once.
-- Numbers: thousands separators; sizes `1.2 KB`; durations `2m 14s`; recency `2s ago`.
+- Numbers: thousands separators; sizes `1.2 KB`; durations `2m 14s`; recency `2s ago`; a count of a
+  million or more in a stat tile `395.1M`, then `1.2B`.
 - Text from outside the program (a server's error, a name or path from disk, a value from a
   hand-edited config) goes through `common_utils::string_utils::display_line` wherever it is
   shown: on screen, in a tooltip, in an accessible name or description, in a window title. In
@@ -582,7 +585,8 @@ Keyboard:
   action from any of its fields; in an area with no `Submit` it runs the form that has focus.
   Chords come from `Chord::parse` (Ctrl on Windows and Linux, Cmd on macOS).
 - Return in a single-line field of a form presses that form's button. Return in a multi-line
-  field types a newline and never submits.
+  field types a newline and never submits. The read rules form is the exception: Return in its
+  fields does nothing, and only a press of its Apply rules button applies the rules.
 - Escape closes the topmost layer, one layer per press. With no layer open it does nothing:
   it never closes the window and never clears a form.
 - No shortcut acts behind a modal. The toasts are not behind a sheet: Alt+T moves the focus to
@@ -789,7 +793,6 @@ next changed there; none is copied by a new tool.
 |---|---|---|---|
 | Field validation | appears with the state change | the caption fades in | shipped and reviewed; cosmetic |
 | Status swap | `Transition::opacity` | `blur_replace` on its small action-row block | shipped; a small element |
-| Disabled toolbar control | its reason shows under the toolbar (section 14) | Connect is disabled during a send and shows no reason | shipped before `parts::toolbar_reason` |
 | Focus after a press that finds issues | moves to the first field with an issue (section 9) | the connection sheet marks the fields and does not move focus | shipped before the rule; Save as profile is a part of `common-gui-capture`, so it does not move focus in mqtt-gui |
 | Secret field | a label above the field, and its issue in the danger color (section 5) | the label is only the placeholder, and the issue is muted | shipped; the part is `secret_field` of `common-gui-capture`, so mqtt-gui shows it too |
 
@@ -818,6 +821,8 @@ window. Each rule names the shared item that implements it. An item with the pre
   (`common-gui-capture::runtime::spawn_ticker`).
 - A stat tile rolls its digits (`parts::stat_tile`). The words of its value come from `metrics`. A
   number that is wider than its tile fades out inside the tile (`TILE_FADE`).
+- A count of a million or more is short (`metrics::count`), rounded to the nearest tenth. The whole
+  number is in the tooltip and in the accessible name. The tooltip needs a pointer.
 - The connection pill shows a status dot beside a short label (`parts::pill_face`). The dot never
   carries the status alone.
 - New rows join the list four times a second, with no arrival animation.
@@ -826,6 +831,9 @@ window. Each rule names the shared item that implements it. An item with the pre
   `common-gui-capture::runtime::spawn_list_flush` sends the flush input.
 - `common-gui-capture::views::list` draws the list. A tool supplies its columns, its keys, and its
   row labels in a `ListSpec`.
+- The Preview column hides when the list has no room for its least width (`COLUMN_PREVIEW_MIN`, 120)
+  beside the other columns. The header and the rows change together. The inspector still shows the
+  body.
 - A long name in a cell is cut in the middle (`Cut::Middle`). Its tooltip shows
   `TOOLTIP_MAX_CHARS` characters at most.
 - The inspector title is cut in the middle, with the whole title as a tooltip. A short tail, such
@@ -843,6 +851,9 @@ window. Each rule names the shared item that implements it. An item with the pre
 - While a details sheet from a toast is open, new toasts wait and the clock of the stack stops.
 - A sheet does not block the stack (`El::modal_exempt`). The pointer and Alt+T reach the toasts,
   and Tab in the sheet skips them. The error details do block the stack.
+- The stack never covers the footer of an open sheet. When the two would meet, the stack stands above
+  the footer (`toast::inset_over_footer`). The height of the fanned-out stack counts, so the pointer
+  does not move the stack off the footer. The cards can still cover the fields of the sheet.
 - Tab and Shift+Tab on a toast move through the controls of the stack, from the front card up.
 - Focus never stays on a card that is hidden or gone (`notices::keep_toast_focus`,
   `notices::return_toast_focus`).
@@ -875,6 +886,7 @@ window. Each rule names the shared item that implements it. An item with the pre
 - After 30 seconds the window comes back with a notice that names the running jobs and offers
   Force quit.
 - Force quit is available only while that notice applies.
+- When work fails after the close, the window opens again and shows the error.
 
 ### Where a workspace window differs from the other sections
 

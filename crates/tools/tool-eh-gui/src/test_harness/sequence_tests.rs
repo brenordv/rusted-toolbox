@@ -963,7 +963,7 @@ fn rows_to_events(rows: Vec<eh_core::models::CapturedMessage>) -> Vec<EngineEven
 
 #[rstest::rstest]
 #[case::seed_3(3)]
-#[case::seed_9(9)]
+#[case::seed_334(334)]
 fn a_seeded_sequence_keeps_every_invariant(#[case] seed: u64) {
     let mut sequence = Sequence::new(seed, Mix::Base);
 

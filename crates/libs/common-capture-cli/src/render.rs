@@ -122,7 +122,7 @@ pub fn terminal_width() -> usize {
 pub enum LineStyle {
     /// No styling, for lines that are meant to be piped.
     Plain,
-    /// Blue.
+    /// Blue on a terminal, plain elsewhere.
     Blue,
 }
 
@@ -130,43 +130,80 @@ pub enum LineStyle {
 /// to `out`, notices to `err`. Every writer but [`line`](Self::line) is
 /// best-effort: a failed write never stops a capture (the archive is the
 /// record), so the first failure is logged once and later ones are dropped.
+///
+/// Colors and cursor moves go to a terminal only. Into a file or a pipe,
+/// `out` gets the last status line once, when the line is finished.
 pub struct Renderer<O: Write, E: Write> {
     out: O,
+    out_terminal: bool,
     err: E,
+    err_terminal: bool,
     verbose: bool,
     width: usize,
+    /// Whether a status line is on the terminal `out`.
     line_open: bool,
+    /// The last status line, when `out` is not a terminal.
+    pending: Option<String>,
     write_failed: bool,
 }
 
 impl Renderer<Stdout, Stderr> {
+    /// A renderer on this process's stdout and stderr. It asks each of them
+    /// whether it is a terminal.
     pub fn terminal(verbose: bool) -> Self {
-        Self::new(io::stdout(), io::stderr(), verbose, terminal_width())
+        let (out, err) = (io::stdout(), io::stderr());
+        let (out_terminal, err_terminal) = (out.is_terminal(), err.is_terminal());
+        Self {
+            out_terminal,
+            ..Self::new(out, err, verbose, terminal_width())
+        }
+        .with_err_terminal(err_terminal)
     }
 }
 
 impl<O: Write, E: Write> Renderer<O, E> {
+    /// A renderer that treats `out` and `err` as terminals.
     pub fn new(out: O, err: E, verbose: bool, width: usize) -> Self {
         Self {
             out,
+            out_terminal: true,
             err,
+            err_terminal: true,
             verbose,
             width,
             line_open: false,
+            pending: None,
             write_failed: false,
         }
+    }
+
+    /// Says whether `err` is a terminal. Notices have a color only there.
+    #[must_use]
+    pub fn with_err_terminal(mut self, terminal: bool) -> Self {
+        self.err_terminal = terminal;
+        self
     }
 
     /// Prints `text` (already escaped) on its own stderr line, above the
     /// status line.
     pub fn notice(&mut self, text: &str) {
         self.close_line();
-        let result = writeln!(self.err, "{}", text.yellow()).and_then(|()| self.err.flush());
+        let result = if self.err_terminal {
+            writeln!(self.err, "{}", text.yellow())
+        } else {
+            writeln!(self.err, "{text}")
+        }
+        .and_then(|()| self.err.flush());
         self.record(result);
     }
 
-    /// Redraws the status line with `line`, cut to the width.
+    /// Redraws the status line with `line`, cut to the width. When `out` is
+    /// not a terminal, `line` is kept whole for [`finish_line`](Self::finish_line).
     pub fn status(&mut self, line: &str) {
+        if !self.out_terminal {
+            self.pending = Some(line.to_owned());
+            return;
+        }
         let line = truncate(line, self.width.saturating_sub(1));
         let result = queue!(
             self.out,
@@ -189,8 +226,8 @@ impl<O: Write, E: Write> Renderer<O, E> {
     pub fn line(&mut self, text: &str, style: LineStyle) -> anyhow::Result<()> {
         self.close_line();
         let line = match style {
-            LineStyle::Plain => format!("{text}\n"),
-            LineStyle::Blue => format!("{}\n", text.blue()),
+            LineStyle::Blue if self.out_terminal => format!("{}\n", text.blue()),
+            LineStyle::Plain | LineStyle::Blue => format!("{text}\n"),
         };
         write_out(&mut self.out, line.as_bytes())?;
         flush_out(&mut self.out)
@@ -203,13 +240,20 @@ impl<O: Write, E: Write> Renderer<O, E> {
         self.warn_once(&format!("{error:#}"));
     }
 
-    /// Ends an open status line so the next output starts on a new line.
+    /// Ends an open status line so the next output starts on a new line. When
+    /// `out` is not a terminal, this writes the last status line.
     pub fn finish_line(&mut self) {
-        if self.line_open {
-            self.line_open = false;
-            let result = writeln!(self.out).and_then(|()| self.out.flush());
-            self.record(result);
+        let result = if self.line_open {
+            writeln!(self.out)
+        } else if let Some(line) = &self.pending {
+            writeln!(self.out, "{line}")
+        } else {
+            return;
         }
+        .and_then(|()| self.out.flush());
+        self.line_open = false;
+        self.pending = None;
+        self.record(result);
     }
 
     /// Prints a multi-line block (already escaped) to `out`.
@@ -263,13 +307,15 @@ impl<O: Write, E: Write> Renderer<O, E> {
     }
 }
 
-/// A single progress line (export, at-end message files, send), redrawn at
-/// most every 250 ms. Writing is best-effort, as for [`Renderer`].
+/// A single progress line (export, at-end message files, send). A terminal
+/// shows it redrawn at most every 250 ms; a file or a pipe gets the last text
+/// once, when the line is finished. Writing is best-effort, as for
+/// [`Renderer`].
 pub struct ExportProgressLine<W: Write> {
     out: W,
-    /// Whether `out` is a terminal, where a finished line can be erased; a
-    /// file or a pipe keeps every byte, so there the line is ended instead.
     terminal: bool,
+    /// The last text, when `out` is not a terminal.
+    pending: Option<String>,
     started: Instant,
     last_draw: Option<Instant>,
     drawn: bool,
@@ -289,6 +335,7 @@ impl<W: Write> ExportProgressLine<W> {
         Self {
             out,
             terminal,
+            pending: None,
             started: Instant::now(),
             last_draw: None,
             drawn: false,
@@ -296,16 +343,22 @@ impl<W: Write> ExportProgressLine<W> {
         }
     }
 
-    /// Redraws the export counts at `now`, unless the line was drawn less
-    /// than 250 ms before.
+    /// Shows the export counts at `now`, as [`draw_with`](Self::draw_with)
+    /// does.
     pub fn draw(&mut self, outcome: &ExportOutcome, now: Instant) {
         self.draw_with(now, |elapsed| export_line(outcome, elapsed));
     }
 
     /// Redraws the line at `now` with the text `line` builds from the time
     /// since the line was created, unless it was drawn less than 250 ms
-    /// before.
+    /// before. When the output is not a terminal, every text is kept for
+    /// [`finish`](Self::finish), in place of the one before it.
     pub fn draw_with(&mut self, now: Instant, line: impl FnOnce(Duration) -> String) {
+        let elapsed = now.saturating_duration_since(self.started);
+        if !self.terminal {
+            self.pending = Some(line(elapsed));
+            return;
+        }
         if self
             .last_draw
             .is_some_and(|last| now.saturating_duration_since(last) < EXPORT_REDRAW_INTERVAL)
@@ -313,17 +366,19 @@ impl<W: Write> ExportProgressLine<W> {
             return;
         }
         self.last_draw = Some(now);
-        self.render(&line(now.saturating_duration_since(self.started)));
+        self.render(&line(elapsed));
     }
 
     /// Ends the line. On a terminal, when a summary with the final counts is
     /// printed next (`summary_follows`), the line is erased so the counts show
-    /// once; otherwise the last counts drawn stay on their own line.
+    /// once; otherwise the last counts drawn stay on their own line. A file or
+    /// a pipe gets the last counts on their own line in both cases.
     pub fn finish(&mut self, summary_follows: bool) {
-        if !self.drawn {
+        let result = if let Some(line) = self.pending.take() {
+            writeln!(self.out, "{line}")
+        } else if !self.drawn {
             return;
-        }
-        let result = if summary_follows && self.terminal {
+        } else if summary_follows {
             queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine))
         } else {
             writeln!(self.out)

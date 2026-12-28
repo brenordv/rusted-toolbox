@@ -8,6 +8,9 @@
 - When Rune cannot create the window, `speak --gui` logs the reason and exits with code 1. It
   exited with code 0 and logged nothing.
 - Generate and Save keep the keyboard focus while they work. The focus used to leave the button.
+- The message for a missing speech server says to run `speak "Hello"` in a terminal. It said to run
+  `speak`, which stops because there is no text. The agent skill gives the same command: copy the
+  skill again into the skills folder of your agent.
 
 ## 2.0.0
 - Settings live in `~/.rusted-toolbox/speak/config.json` (they lived in

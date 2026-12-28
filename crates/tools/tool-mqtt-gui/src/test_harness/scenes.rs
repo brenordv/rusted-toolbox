@@ -572,13 +572,12 @@ pub fn plain_password_sheet(size: (f32, f32)) -> Harness {
     h
 }
 
-/// The sheet of the open profile after a save that failed with a long reason. The failure's
-/// toast is closed: at the smallest window it lies over the footer's buttons.
+/// The sheet of the open profile after a save that failed with a long reason, with the failure's
+/// toast up.
 pub fn save_failed(size: (f32, f32)) -> Harness {
     let mut h = home_sheet(size);
     h.deliver(Input::SavePressed);
     h.deliver(Input::ConfigSaved(Err(long_error())));
-    h.press("toast-1-close");
     h.take_calls();
     h
 }

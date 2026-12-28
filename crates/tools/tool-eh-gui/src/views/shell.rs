@@ -1,6 +1,7 @@
 //! The window frame: toolbar with the section switch and the connection controls, the sidebar,
 //! and the content area.
 
+use super::areas::show_section;
 use super::inspector::{EXPORT_INSPECTOR, READ_INSPECTOR};
 use super::{details, export, sections, send};
 use crate::app::dispatch;
@@ -39,11 +40,7 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
         &Section::LABELS,
         s.section.index(),
         true,
-        |s: &mut AppState, index: usize, _: &mut Tx| {
-            if let Some(section) = Section::ALL.get(index) {
-                dispatch(s, Input::SectionPicked(*section));
-            }
-        },
+        show_section,
     );
     let trailing = row()
         .gap(SPACE_SM)
@@ -61,17 +58,24 @@ pub fn shell(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut V
     let toolbar = Toolbar::new().leading(leading).trailing(trailing);
 
     let content = match s.section {
-        Section::Read => sections::read(s, k, dark, layer).key("read"),
+        Section::Read => sections::read(s, cx, k, dark, layer).key("read"),
         Section::Export => export::content(s, cx, k, dark, layer).key("export"),
         Section::Send => send::content(s, k, layer).key("send"),
     };
+    let section = col()
+        .key("section")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(content);
     let main = col()
         .key("content")
         .w_full()
         .h_full()
         .min_h(0.0)
         .fill(surface(k, Surface::Content))
-        .child(content);
+        .children(sections::reason_row(s, k))
+        .child(section);
 
     let window = cx.layout_with(SHELL_KEY, |rect| rect[2].floor());
     let fit = window.map(|window| s.pane_fit(window, s.section.list()));
@@ -135,7 +139,7 @@ fn pill_status(k: &Kit, connection: &ConnectionState, feed_stale: bool) -> (Colo
         }
         ConnectionState::Connected { partitions, .. } => (
             k.c.success.fg,
-            format!("Connected · {} partitions", partitions.len()),
+            format!("Connected · {}", sections::partitions(partitions.len())),
         ),
         ConnectionState::Stopping { .. } => (k.c.warning.fg, "Finishing session".to_owned()),
         ConnectionState::Failed(_) => (k.c.danger.fg, "Failed".to_owned()),
@@ -225,17 +229,25 @@ fn log_label(line: &LogLine<LogKind>) -> String {
     format!("{} · {what}{partition}", line.at.format("%H:%M:%S UTC"))
 }
 
-/// Connect opens the sheet (not while a send runs, which keeps every sheet closed); Disconnect
-/// stops the session; nothing is pressable while finishing.
+/// Connect opens the sheet, except while a send runs, which the line under the toolbar says;
+/// Disconnect stops the session; nothing is pressable while finishing, which the pill beside it
+/// says.
 fn connection_button(s: &AppState, k: &Kit) -> El {
     match &s.connection {
-        ConnectionState::Disconnected | ConnectionState::Failed(_) => Button::new("Connect")
-            .variant(ButtonVariant::Neutral)
-            .icon(&icons::CONNECT)
-            .disabled(s.send.is_running())
-            .on_press(|s: &mut AppState| dispatch(s, Input::OpenSheet(SheetPurpose::Connect)))
-            .build(k)
-            .key("connect"),
+        ConnectionState::Disconnected | ConnectionState::Failed(_) => {
+            let refused = sections::connect_refused(s);
+            let connect = Button::new("Connect")
+                .variant(ButtonVariant::Neutral)
+                .icon(&icons::CONNECT)
+                .disabled(refused.is_some())
+                .on_press(|s: &mut AppState| dispatch(s, Input::OpenSheet(SheetPurpose::Connect)))
+                .build(k)
+                .key("connect");
+            match refused {
+                Some(reason) => connect.description(reason),
+                None => connect,
+            }
+        }
         ConnectionState::Connecting { .. } | ConnectionState::Connected { .. } => {
             Button::new("Disconnect")
                 .variant(ButtonVariant::Ghost)

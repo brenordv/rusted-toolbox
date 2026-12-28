@@ -12,11 +12,15 @@ pub mod services;
 #[cfg(test)]
 mod a11y_tests;
 #[cfg(test)]
+mod area_tests;
+#[cfg(test)]
 mod details_tests;
 #[cfg(test)]
 mod hint_tests;
 #[cfg(test)]
 mod journey_tests;
+#[cfg(test)]
+mod key_tests;
 #[cfg(test)]
 mod metadata_tests;
 #[cfg(test)]
@@ -25,6 +29,8 @@ mod pane_tests;
 mod profile_tests;
 #[cfg(test)]
 mod sequence_tests;
+#[cfg(test)]
+mod small_window_tests;
 #[cfg(test)]
 mod sweep_tests;
 #[cfg(test)]

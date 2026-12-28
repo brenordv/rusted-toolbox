@@ -85,10 +85,16 @@ impl<J: QuitJob> QuitWatch<J> {
         self.waited = None;
     }
 
-    /// The app reopens the window for a reason of its own (a failure to show).
-    pub fn reopened(&mut self) {
+    /// The app wants the closed window back for a reason of its own (a failure to show). Returns
+    /// whether it opens: once the quit was asked for, none does.
+    pub fn reopened(&mut self) -> bool {
+        if self.quit_requested {
+            debug!("the window stays closed: the app is already quitting");
+            return false;
+        }
         self.window_closed = false;
         self.closed_at = None;
+        true
     }
 
     /// Reopens a window closed for longer than [`STILL_FINISHING_AFTER`] at `now` while a job in
@@ -98,11 +104,10 @@ impl<J: QuitJob> QuitWatch<J> {
             && self
                 .closed_at
                 .is_some_and(|closed| now - closed > STILL_FINISHING_AFTER);
-        if !overdue || running.is_empty() {
+        if !overdue || running.is_empty() || !self.reopened() {
             return QuitReopen::NotDue;
         }
         info!(still_running = ?running, "still finishing; reopening the window");
-        self.reopened();
         self.waited = Some(running.clone());
         QuitReopen::Reopen(running)
     }

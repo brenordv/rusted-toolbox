@@ -14,7 +14,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-/// Something outstanding and no write or confirmation for this long: one warning, and
+/// Something outstanding and no write or confirmation for this long: one log line, and
 /// [`PublishProgress::stalled`] set.
 pub const ACK_STALL_WARN: Duration = Duration::from_secs(30);
 /// The most publications queued and not yet confirmed at once: rumqttc's default in-flight

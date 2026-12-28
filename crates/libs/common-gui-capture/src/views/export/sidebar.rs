@@ -5,9 +5,10 @@ use crate::archive::ArchiveInput;
 use crate::list::ListRecord;
 use crate::rules::RulesForm;
 use crate::views::rules::{RulesSlot, rules_fields};
+use common_gui_rune::keys::is_submit;
 use common_gui_rune::parts::{self, FormPaneKeys, KeepsFocus, form_pane};
 use common_gui_rune::tokens::SPACE_SM;
-use rune::{Cx, El, col, row};
+use rune::{Cx, El, KeyEvent, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Kit};
 use std::marker::PhantomData;
 
@@ -27,11 +28,30 @@ impl<S: ArchiveHost<R>, R: ListRecord> RulesSlot<S> for ArchiveRules<R> {
     fn form_mut(s: &mut S) -> &mut RulesForm {
         &mut s.archive_mut().form
     }
+
+    fn submitted(s: &mut S) {
+        s.archive_input(ArchiveInput::SearchPressed);
+    }
+}
+
+/// The key hook of a field that an app adds to the search form: a fresh Return starts the search,
+/// as it does in the form's own fields. True when `key` was one.
+pub fn search_on_return<S: ArchiveHost<R>, R: ListRecord>(
+    s: &mut S,
+    key: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    let submit = is_submit(key, tx);
+    if submit {
+        s.archive_input(ArchiveInput::SearchPressed);
+    }
+    submit
 }
 
 /// The search form in a [`form_pane`] over Search and Clear. The form is a header, the tool's
 /// caption, the rules fields, and `extra`, a field of the app's own. `extra_ok` is false while
 /// `extra` holds an issue, which disables Search; the app refuses the press in that state too.
+/// A fresh Return in a field of the form searches; `extra` does it with [`search_on_return`].
 ///
 /// The parent must bound the sidebar's height.
 pub fn export_sidebar<S: ArchiveHost<R>, R: ListRecord>(

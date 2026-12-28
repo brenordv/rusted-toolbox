@@ -79,6 +79,43 @@ fn version_alone_prints_it_and_exits_0() {
     assert!(String::from_utf8_lossy(&output.stdout).starts_with("dep-check "));
 }
 
+/// A pipe end to write to whose reader is already gone.
+fn closed_pipe() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().expect("a pipe opens");
+    drop(reader);
+    writer
+}
+
+#[test]
+fn help_and_version_into_a_closed_stdout_exit_0_without_a_panic() {
+    for flag in ["--help", "--version"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dep-check"))
+            .arg(flag)
+            .stdin(Stdio::null())
+            .stdout(closed_pipe())
+            .stderr(Stdio::piped())
+            .spawn()
+            .and_then(|child| child.wait_with_output())
+            .expect("dep-check runs");
+
+        assert_eq!(output.status.code(), Some(0), "{flag}");
+        assert_eq!(stderr_of(&output), "", "{flag}");
+    }
+}
+
+#[test]
+fn a_usage_error_into_a_closed_stderr_still_exits_2() {
+    let status = Command::new(env!("CARGO_BIN_EXE_dep-check"))
+        .arg("--no-such-flag")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(closed_pipe())
+        .status()
+        .expect("dep-check runs");
+
+    assert_eq!(status.code(), Some(2));
+}
+
 #[test]
 fn version_in_a_package_list_exits_2_and_prints_nothing_on_stdout() {
     let output = dep_check(&["-e", "cargo", "tokio@1.20.0", "--version"]);

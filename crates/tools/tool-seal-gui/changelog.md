@@ -17,6 +17,12 @@
 - The error for an older X25519 key says that the key is not post-quantum and that older keys are
   refused. This applies to a pasted key, a saved recipient, and an identity file.
 - The empty key fields show `age1pq1…` as their hint. The hint was `age1…`.
+- Two files of one run no longer replace each other when they have the same output. The first output
+  stays, and the second file fails with an error that names the output. "Overwrite existing files"
+  does not change this. When that box is on, a file also fails when its output is another file in
+  the list. When the box is off, seal-gui skips that file, because its output exists.
+- An identity file can be UTF-16 or start with a byte order mark. Windows PowerShell 5.1 writes such
+  a file when you use `>`.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,
@@ -104,8 +110,6 @@
 - Generating a key pair never replaces an existing identity file without asking: the worker
   creates the file only if none is there, through `shared-crypto`'s new `create_identity_file`,
   and only the in-window confirm sends a replace.
-
-## Unreleased
 - Builds on Rune's forks of `winit`, `wgpu-hal`, and `accesskit_windows`: the workspace now
   depends on Rune (for `eh-gui`), and its `[patch.crates-io]` applies to every crate here.
   Rune is pinned at rev `c4eda05889c984fff91ccd906e3c00cdfc4cae24`. Each fork was checked to be

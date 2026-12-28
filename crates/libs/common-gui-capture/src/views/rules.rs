@@ -2,16 +2,28 @@
 //! notes.
 
 use crate::rules::{RulesForm, RulesIssues, TextMode, TimeMode, stamp};
-use common_gui_rune::parts;
+use common_gui_rune::keys::is_submit;
+use common_gui_rune::parts::{self, LineFieldSpec};
 use common_gui_rune::tokens::{SIDEBAR_FIELD_WIDTH, SPACE_SM};
-use rune::{El, TextEdit, col};
-use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, TextField};
+use rune::{El, KeyEvent, TextEdit, Tx, col};
+use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance};
+
+/// The time field, or the start of a window.
+const TIME_START_KEY: &str = "time-start";
+/// The end of a time window.
+const TIME_END_KEY: &str = "time-end";
+/// The keywords or the pattern.
+const TEXT_KEY: &str = "rules-text";
 
 /// One rules form in the app state `S`, named by a zero-sized type per form.
 pub trait RulesSlot<S: 'static>: 'static {
     fn form(s: &S) -> &RulesForm;
 
     fn form_mut(s: &mut S) -> &mut RulesForm;
+
+    /// Return, as a fresh press, in one of the form's fields. Does nothing for a form that only
+    /// its buttons apply.
+    fn submitted(_: &mut S) {}
 }
 
 type EditAccess<S> = fn(&mut S) -> &mut TextEdit;
@@ -38,11 +50,11 @@ pub fn rules_fields<S: 'static, F: RulesSlot<S>>(
         .child(text_select::<S, F>(rules, k, layer));
     match rules.text_mode {
         TextMode::None => form,
-        TextMode::Contains | TextMode::Regex => form.child(field::<S>(
+        TextMode::Contains | TextMode::Regex => form.child(field::<S, F>(
             k,
-            "Keywords or pattern",
+            (TEXT_KEY, "Keywords or pattern"),
             &rules.text,
-            &issues.text,
+            issues.text.as_deref(),
             |s| &mut F::form_mut(s).text,
         )),
     }
@@ -109,19 +121,19 @@ fn time_fields<S: 'static, F: RulesSlot<S>>(
         | TimeMode::NewerOrEqual
         | TimeMode::During => "Time (UTC)",
     };
-    let form = form.child(time_field::<S>(
+    let form = form.child(time_field::<S, F>(
         k,
-        start_label,
+        (TIME_START_KEY, start_label),
         &rules.time_start,
-        &issues.time_start,
+        issues.time_start.as_deref(),
         |s| &mut F::form_mut(s).time_start,
     ));
     match rules.time_mode {
-        TimeMode::Between => form.child(time_field::<S>(
+        TimeMode::Between => form.child(time_field::<S, F>(
             k,
-            "End",
+            (TIME_END_KEY, "End"),
             &rules.time_end,
-            &issues.time_end,
+            issues.time_end.as_deref(),
             |s| &mut F::form_mut(s).time_end,
         )),
         TimeMode::None
@@ -134,11 +146,11 @@ fn time_fields<S: 'static, F: RulesSlot<S>>(
 }
 
 /// A timestamp field with a Now button that writes the current time into it.
-fn time_field<S: 'static>(
+fn time_field<S: 'static, F: RulesSlot<S>>(
     k: &Kit,
-    label: &str,
+    names: (&str, &str),
     edit: &TextEdit,
-    issue: &Option<String>,
+    issue: Option<&str>,
     access: EditAccess<S>,
 ) -> El {
     let now = Button::new("Now")
@@ -147,21 +159,40 @@ fn time_field<S: 'static>(
             access(s).replace_text(stamp(&chrono::Utc::now()));
         })
         .build(k);
-    field(k, label, edit, issue, access).child(now)
+    col()
+        .gap(SPACE_SM)
+        .w_full()
+        .child(field::<S, F>(k, names, edit, issue, access))
+        .child(now)
 }
 
-fn field<S: 'static>(
+/// A single-line field with its key and its label, whose Return goes to the form's slot.
+fn field<S: 'static, F: RulesSlot<S>>(
     k: &Kit,
-    label: &str,
+    (key, label): (&str, &str),
     edit: &TextEdit,
-    issue: &Option<String>,
+    issue: Option<&str>,
     access: EditAccess<S>,
 ) -> El {
-    let mut field = TextField::new(label, edit).on_edit(access);
-    if let Some(issue) = issue {
-        field = field.error(issue.clone());
-    }
-    col().gap(SPACE_SM).w_full().child(field.build(k))
+    parts::line_field(
+        k,
+        LineFieldSpec {
+            key,
+            label,
+            placeholder: "",
+            issue,
+        },
+        edit,
+        access,
+        |s: &mut S, key: &KeyEvent, tx: &mut Tx| {
+            let submit = is_submit(key, tx);
+            if submit {
+                F::submitted(s);
+            }
+            submit
+        },
+        |_: &mut S, _: &mut Tx| {},
+    )
 }
 
 #[cfg(test)]

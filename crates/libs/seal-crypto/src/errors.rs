@@ -28,6 +28,9 @@ pub const MSG_CORRUPTED: &str =
 
 pub const MSG_RECIPIENTS_REJECTED: &str = "the recipient set was rejected";
 
+/// Why an identity or recipients file whose bytes are not text is refused.
+pub(crate) const MSG_NOT_TEXT: &str = "the file is not UTF-8 or UTF-16 text; save it as UTF-8";
+
 /// Context wording for I/O failures on the encrypt path; shared by the
 /// engine's stream stages and [`map_encrypt_error`]'s `Io` arm.
 pub(crate) const CTX_IO_ENCRYPT: &str = "I/O failure while encrypting";
@@ -87,8 +90,8 @@ pub fn identity_file_malformed(path: &Path, line: usize) -> String {
 /// Maps an [`age::EncryptError`] from `Encryptor::with_recipients` onto the
 /// shared wording. With an all-`age::pq` recipient set only `MissingRecipients`
 /// and `Io` can occur; the remaining arms (mixed or incompatible recipient
-/// labels need scrypt or plugin recipients) are mapped defensively, with
-/// age's own message kept in the chain.
+/// labels need an X25519, scrypt, or plugin recipient beside the post-quantum
+/// ones) are mapped defensively, with age's own message kept in the chain.
 pub(crate) fn map_encrypt_error(err: age::EncryptError) -> anyhow::Error {
     use age::EncryptError as E;
     match err {

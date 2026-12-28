@@ -238,5 +238,21 @@ pub fn stack_extent(heights: &[f32], expanded: bool) -> f32 {
     }
 }
 
+/// How far over the window's bottom edge a stack `height` tall stands while a sheet's footer is at
+/// `footer` in a window of size `window`: [`TOAST_INSET_BOTTOM`], or, when the stack would meet
+/// the footer there, as far as puts its foot [`SPACE_SM`] over the footer.
+pub fn inset_over_footer(window: (f32, f32), height: f32, footer: [f32; 4]) -> f32 {
+    let [footer_left, footer_top, footer_width, footer_height] = footer;
+    let right = window.0 - TOAST_INSET_RIGHT;
+    let foot = window.1 - TOAST_INSET_BOTTOM;
+    let share_a_column = footer_left < right && right - TOAST_WIDTH < footer_left + footer_width;
+    let share_a_row = footer_top < foot && foot - height < footer_top + footer_height;
+    if share_a_column && share_a_row {
+        window.1 - footer_top + SPACE_SM
+    } else {
+        TOAST_INSET_BOTTOM
+    }
+}
+
 #[cfg(test)]
 mod tests;

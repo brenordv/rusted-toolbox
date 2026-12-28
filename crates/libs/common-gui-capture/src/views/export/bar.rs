@@ -275,8 +275,8 @@ fn options<S: ArchiveHost<R>, R: ListRecord>(s: &S, k: &Kit) -> El {
         ))
         .child(parts::caption(
             k,
-            "A message exported before, in any format or folder, is skipped unless its file is \
-             gone.",
+            "An exported message is skipped when its file is in the destination. With One file per \
+             month, every exported message is skipped.",
         ))
         .child(
             row()

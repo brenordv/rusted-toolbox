@@ -151,7 +151,8 @@ impl RecipientPicker {
 pub enum RecipientIssue {
     /// Nothing checked and nothing pasted.
     None,
-    /// A checked entry's saved key does not parse (a hand-edited config file); its id.
+    /// A checked entry's saved key does not parse (an X25519 key from an earlier version, or a
+    /// hand-edited config file); its id.
     BadSavedKey(EntryId),
     /// The pasted key does not parse.
     BadOtherKey,

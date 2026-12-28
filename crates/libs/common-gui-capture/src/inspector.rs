@@ -149,6 +149,8 @@ pub struct InspectorOutcome<R: ListRecord, Sec> {
     pub export: Option<ExportOneRequest<R, Sec>>,
     pub changed: bool,
     pub toasts: Vec<(ToastKind, String)>,
+    /// A background export ended in a failure the user must see.
+    pub export_failed: bool,
 }
 
 impl<R: ListRecord, Sec> Default for InspectorOutcome<R, Sec> {
@@ -157,6 +159,7 @@ impl<R: ListRecord, Sec> Default for InspectorOutcome<R, Sec> {
             export: None,
             changed: false,
             toasts: Vec::new(),
+            export_failed: false,
         }
     }
 }
@@ -408,6 +411,7 @@ impl<R: ListRecord> InspectorState<R> {
                     ToastKind::Danger,
                     format!("Could not export the message: {error}"),
                 )],
+                export_failed: true,
                 ..InspectorOutcome::changed()
             },
         }

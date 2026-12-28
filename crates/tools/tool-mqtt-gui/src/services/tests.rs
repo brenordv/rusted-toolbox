@@ -3,14 +3,15 @@ use crate::form::{ConnectForm, relative_ca_file};
 use crate::state::Effect;
 use crate::tasks::new_slot;
 use crate::test_harness::builders::{
-    HOME_BROKER, compose, containing, home_config, profile_name, publish, start_publish, state,
+    HOME_BROKER, HOME_USER, compose, containing, home_config, profile_name, publish, start_publish,
+    state,
 };
 use common_capture_store::config_file::CONFIG_FILE_NAME;
 use common_capture_store::export::{ExportFormat, ExportOptions};
 use common_capture_store::search::SearchQuery;
 use common_gui_capture::bridge::test_support::recorded_session;
 use common_gui_capture::store_slot::ArchiveAccess;
-use mqtt_core::config::TlsConfig;
+use mqtt_core::config::{TlsConfig, password_secret_name};
 use mqtt_core::models::ReceivedMessage;
 use mqtt_core::session::{MessageSink, SessionCommand};
 use mqtt_core::storage::archive::DEFAULT_DATA_FOLDER;
@@ -61,6 +62,19 @@ fn stored_password(paths: &DataPaths, config: &MqttConfig) -> Option<String> {
     })
     .unwrap()
     .map(|password| password.expose().to_owned())
+}
+
+/// [`home_config`] at an IPv6 address, and a secrets file in `paths` that holds `password` for it
+/// under the name that writes the address as it is.
+fn ipv6_with_an_unencoded_name(paths: &DataPaths, password: &str) -> MqttConfig {
+    let mut config = home_config();
+    config.target.host = "fe80::1".to_owned();
+    let name = format!("password:fe80::1:1883:{HOME_USER}");
+    open_secrets(paths, &MQTT_TOOL, |secrets| {
+        secrets.put(&name, &secret(password))
+    })
+    .unwrap();
+    config
 }
 
 // Preparing a session.
@@ -115,6 +129,22 @@ async fn a_password_stored_for_another_broker_is_not_used() {
     let error = target_input(&request).await.unwrap_err();
 
     assert_eq!(format!("{error:#}"), NO_STORED_PASSWORD);
+}
+
+/// A session and a publish both read the password through `target_input`.
+#[tokio::test]
+async fn a_password_stored_under_the_unencoded_name_of_its_host_is_read() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = DataPaths::new(root.path().join("data"));
+    let config = ipv6_with_an_unencoded_name(&paths, "stored-7");
+    let request = connect_request(config, SensitiveValues::default(), &root);
+
+    let target = target_input(&request).await.unwrap();
+
+    assert_eq!(
+        target.password.as_ref().map(SecretString::expose),
+        Some("stored-7")
+    );
 }
 
 #[tokio::test]
@@ -581,6 +611,26 @@ async fn a_stored_password_is_copied_into_the_new_profile_and_stays_in_the_old_o
             Some("stored-7")
         );
     }
+}
+
+#[tokio::test]
+async fn a_password_under_the_unencoded_name_of_its_host_goes_into_the_new_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = Workspace::at(root.path().join("workspace"));
+    let source = DataPaths::new(root.path().join("source"));
+    let config = ipv6_with_an_unencoded_name(&source, "stored-7");
+    let request = CreateRequest {
+        config: config.clone(),
+        ..create_request(&workspace, SensitiveValues::default(), Some(source))
+    };
+
+    let answer = created_profile(request).await;
+
+    created(answer).unwrap();
+    assert_eq!(
+        stored_password(&new_paths(&workspace), &config).as_deref(),
+        Some("stored-7")
+    );
 }
 
 #[tokio::test]

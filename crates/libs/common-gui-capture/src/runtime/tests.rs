@@ -69,7 +69,7 @@ async fn a_close_that_never_ends_is_given_up_on_at_the_bound() {
     let started = Instant::now();
 
     let finished = closed_within(
-        std::future::pending::<()>(),
+        std::future::pending::<Result<(), JoinError>>(),
         BOUND,
         &DataPaths::new("captures"),
     )
@@ -86,10 +86,29 @@ async fn a_close_that_never_ends_is_given_up_on_at_the_bound() {
 async fn a_close_that_ends_is_not_waited_for_any_longer() {
     let started = Instant::now();
 
-    let finished = closed_within(std::future::ready(()), BOUND, &DataPaths::new("data")).await;
+    let finished = closed_within(std::future::ready(Ok(())), BOUND, &DataPaths::new("data")).await;
 
     assert!(finished);
     assert_eq!(started.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test]
+async fn a_close_that_dies_is_logged_and_is_no_finished_close() {
+    async fn dies() {
+        panic!("close bug");
+    }
+    let logs = LogCapture::start();
+    let closing = tokio::spawn(dies());
+
+    let finished = closed_within(closing, BOUND, &DataPaths::new("captures")).await;
+
+    assert!(!finished);
+    let failed = logs.at("ERROR", "closing the archive stopped unexpectedly");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("folder=captures") && failed[0].contains("close bug"),
+        "{failed:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

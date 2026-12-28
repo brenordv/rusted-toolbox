@@ -17,6 +17,8 @@ pub const PASSWORD_GONE: &str = "The password you typed was cleared when reading
                                  Disconnect and type it again to publish.";
 /// What the row adds to the counts while the broker confirms nothing.
 pub const NO_CONFIRMATION: &str = "No confirmation from the broker in over 30s; still waiting";
+/// The phrase of [`Phase::NotReady`].
+const NOT_READY: &str = "Not ready to publish";
 
 /// Where the section is, as the action row tells it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +27,7 @@ pub enum Phase {
     Issues,
     /// No publish can start: [`Destination::is_blocked`].
     Blocked,
-    /// A press would find fields with issues.
+    /// A press would find fields with issues, or be refused while a profile loads.
     NotReady,
     /// A press would start a run.
     Ready,
@@ -59,9 +61,10 @@ impl Status {
     }
 }
 
-/// What `publish` says with `destination` as its broker. A running run comes first, then what a
-/// press would run into, then the last run's end.
-pub fn status(publish: &PublishState, destination: &Destination) -> Status {
+/// What `publish` says with `destination` as its broker, while a profile loads when
+/// `profile_loading`. A running run comes first, then what a press would run into, then the last
+/// run's end.
+pub fn status(publish: &PublishState, destination: &Destination, profile_loading: bool) -> Status {
     let ended = match &publish.run {
         PublishRun::Preparing {
             cancel_requested,
@@ -119,11 +122,16 @@ pub fn status(publish: &PublishState, destination: &Destination) -> Status {
             phrase: outcome_line(asked, summary, STATUS_TOPIC_CUT),
             detail: None,
         },
+        None if profile_loading => Status::new(
+            Phase::NotReady,
+            NOT_READY,
+            "A profile is loading".to_owned(),
+        ),
         None => {
             let composer = &publish.composer;
             let summary = composer.summary(&cut_topic(&composer.topic.text, STATUS_TOPIC_CUT));
             if issues > 0 {
-                Status::new(Phase::NotReady, "Not ready to publish", summary)
+                Status::new(Phase::NotReady, NOT_READY, summary)
             } else {
                 Status::new(Phase::Ready, "Ready to publish", summary)
             }

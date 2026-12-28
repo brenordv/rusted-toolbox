@@ -160,7 +160,11 @@ async fn a_slot_closed_for_quit_within_the_bound_refuses_the_next_open() {
     let root = tempfile::tempdir().unwrap();
     let (slot, paths) = seeded_slot(root.path(), 1).await;
 
-    let finished = closed_within(slot.close_for_quit(), ARCHIVE_CLOSE_BOUND, &paths).await;
+    let close = async {
+        slot.close_for_quit().await;
+        Ok(())
+    };
+    let finished = closed_within(close, ARCHIVE_CLOSE_BOUND, &paths).await;
 
     assert!(finished);
     assert!(slot.acquire(&paths).await.is_err());

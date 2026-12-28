@@ -6,6 +6,7 @@ use super::builders::{
 };
 use super::scenes::{answer_listing, composed, long_error, pick_pacing};
 use super::services::ServiceCall;
+use super::worst_cases::long_text;
 use super::{Harness, shared};
 use crate::publish::status::PASSWORD_GONE;
 use crate::state::{AppState, Section, SheetPurpose};
@@ -483,7 +484,7 @@ fn the_caption_row_counts_the_bodys_bytes() {
 #[test]
 fn a_body_over_the_limit_colors_its_size_and_a_press_says_what_takes_it() {
     let mut s = state();
-    compose(&mut s, "home/office", &"x".repeat(BODY_CAP));
+    compose(&mut s, "home/office", &long_text(BODY_CAP / 16));
     let mut h = publish_section(s, WORKSPACE_SIZE);
     let color = |h: &Harness| shared::element(&h.rt, SIZE_KEY).text_color.unwrap();
     let at_the_limit = color(&h);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- `--min` and `--max` accept a negative number after a space (`--min -5`).
+- mock exits with code 0 when the reader of its output closes the pipe. It stopped with a panic.
+- `person.birthday --age N` gives a person who is N years old today.
+- `commerce.product-description` uses the correct verb form ("designed to increase revenue").
+- The help names `person.email` as an example. It named a data type that does not exist.
+
 ## 2.3.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/mock/logs` (they went to
   `~/.mock/logs`). The old folder is not moved, since another program may use that name;

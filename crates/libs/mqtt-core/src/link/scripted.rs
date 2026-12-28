@@ -61,6 +61,7 @@ struct Record {
     failure: Option<LinkError>,
     connect_attempts: usize,
     abandoned_connects: usize,
+    events_dropped: bool,
 }
 
 fn slot(request: Request) -> usize {
@@ -175,6 +176,11 @@ impl ScriptedRequests {
     pub fn abandoned_connects(&self) -> usize {
         self.record().abandoned_connects
     }
+
+    /// Whether the event half was dropped, which closes a real connection.
+    pub fn events_dropped(&self) -> bool {
+        self.record().events_dropped
+    }
 }
 
 impl LinkRequests for ScriptedRequests {
@@ -222,6 +228,12 @@ impl LinkRequests for ScriptedRequests {
 pub struct ScriptedEvents {
     steps: VecDeque<Step>,
     requests: ScriptedRequests,
+}
+
+impl Drop for ScriptedEvents {
+    fn drop(&mut self) {
+        self.requests.record().events_dropped = true;
+    }
 }
 
 /// Records a connect attempt that is dropped before it finishes.
@@ -313,6 +325,17 @@ mod tests {
         );
         assert_eq!(requests.connect_attempts(), 2);
         assert_eq!(requests.abandoned_connects(), 1);
+    }
+
+    #[test]
+    fn the_drop_of_the_event_half_is_recorded() {
+        let (requests, events) = ScriptedLink::new([]).split();
+
+        let before = requests.events_dropped();
+        drop(events);
+
+        assert!(!before);
+        assert!(requests.events_dropped());
     }
 
     #[tokio::test(start_paused = true)]

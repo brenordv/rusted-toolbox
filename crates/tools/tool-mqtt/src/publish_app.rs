@@ -8,7 +8,7 @@ use common_capture_cli::render::{ExportProgressLine, Renderer, display, format_e
 use common_capture_cli::waits::{rate, wait_noting_stop};
 use mqtt_core::connection::{BrokerTarget, Qos};
 use mqtt_core::publisher::{PublishEnd, PublishProgress, PublishSummary, publish};
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -42,7 +42,14 @@ pub(crate) async fn run(job: PublishJob, shutdown: &AtomicBool) -> anyhow::Resul
     }
     renderer.notice(&destination_notice(&job, &target));
 
-    let mut progress = ProgressView::new(ExportProgressLine::stdout(), io::stderr(), job.count);
+    let stderr = io::stderr();
+    let stderr_terminal = stderr.is_terminal();
+    let mut progress = ProgressView::new(
+        ExportProgressLine::stdout(),
+        stderr,
+        stderr_terminal,
+        job.count,
+    );
     let summary = {
         let run = publish(&target, &job.plan, shutdown, |report| {
             progress.report(report, Instant::now());
@@ -77,10 +84,18 @@ pub(crate) struct ProgressView<W: Write, N: Write> {
 }
 
 impl<W: Write, N: Write> ProgressView<W, N> {
-    pub(crate) fn new(line: ExportProgressLine<W>, notices: N, requested: u64) -> Self {
+    /// A view that draws on `line` and prints its notices to `notices`, in color when
+    /// `notices_terminal` says that it is a terminal.
+    pub(crate) fn new(
+        line: ExportProgressLine<W>,
+        notices: N,
+        notices_terminal: bool,
+        requested: u64,
+    ) -> Self {
         Self {
             line,
-            notices: Renderer::new(io::sink(), notices, false, 0),
+            notices: Renderer::new(io::sink(), notices, false, 0)
+                .with_err_terminal(notices_terminal),
             requested,
             stalled: false,
         }

@@ -19,9 +19,10 @@ the consuming tools never import `age` directly:
 - `keys::load_identities(&[PathBuf])`: parses identity files; blank lines
   and `#` comments are ignored, and a malformed line is reported by file and
   line number, never by content. An X25519 identity
-  (`AGE-SECRET-KEY-1...`) is refused in the same way.
+  (`AGE-SECRET-KEY-1...`) is refused in the same way. A file can be UTF-8,
+  with or without a byte order mark, or UTF-16 with one.
 - `keys::parse_recipients(&[String], &[PathBuf])`: `age1pq1...` literals plus
-  recipient files (same comment rules), literals first; an empty combined
+  recipient files (same comment rules and encodings), literals first; an empty combined
   result is an error, not an empty vec. An X25519 public key (`age1...`) is
   refused.
 - `engine::encrypt(&[Recipient], &mut Read, &mut Write, armor)`: streaming
@@ -49,10 +50,11 @@ Anything else from `age` appearing outside this crate is a review defect.
   output received on any failure.
 - Passphrase-encrypted (scrypt) age files are detected and refused before
   any key or payload work; this engine is key-based only.
-- Secret keys only exist as `SecretString`. Nothing here logs, prints, or
-  serializes one, no type holding one implements `Serialize`, and failure
-  messages never echo key material (a malformed identity line is reported by
-  line number only).
+- A new secret key is a `SecretString`. A loaded identity file passes through
+  plain buffers that are freed but not wiped. Nothing here logs, prints, or
+  serializes a secret key, no type holding one implements `Serialize`, and
+  failure messages never echo key material (a malformed identity line is
+  reported by line number only).
 - `encrypt` writes the age header before the first payload byte, so a failed
   call can leave a partial file; callers writing to a path should write to a
   temp file and rename.

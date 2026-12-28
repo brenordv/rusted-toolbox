@@ -68,9 +68,10 @@ through the common tasks in both tools with examples.
   the export options with the profile's, and switches the data folder (a relative data folder
   sits inside the profile folder). Save config then writes to the profile, and the connection
   pill's popover names it. Picking Launch folder comes back the same way.
-- A switch clears the save caption, a failed connection's error, and the field issues. A secret
-  you typed and never saved is dropped, and the sheet says so; a saved one belongs to the
-  profile's data folder and stays there.
+- A switch clears the save caption, a failed connection's error, and the field issues. "Saved
+  config.json" also goes away once the sheet no longer holds what was saved. A secret you typed
+  and never saved is dropped, and the sheet says so; a saved one belongs to the profile's data
+  folder and stays there.
 - The picker is disabled while something uses the data folder, with the reason under it: a
   session, a save, a bulk or message export, a send, or a connect you cancelled while it was
   still preparing (until that attempt stops). While a profile loads, Connect, Save config, and
@@ -120,12 +121,14 @@ details window has no resize handle; it grows with the app's window.
 ### Toasts
 
 Toasts stack at the bottom right: the newest card in front, up to two older ones peeking above
-it. Move the pointer over the stack, or press Alt+T (Option+T on macOS) when no field has focus,
+it. Move the pointer over the stack, or press Alt+T (Option+T on macOS, when no field has focus),
 to fan it out; Escape or moving the pointer away folds it. Alt+T puts focus on the front card's
 first button and Tab walks up the deck; Escape leaves focus on the front card. While the
-connection sheet is open, Tab in the sheet does not go to the toasts. While the stack is
-fanned out, info toasts stop counting down. At most three toasts show; a fourth closes the
-oldest. The same toast again rings the front card once instead of adding a card. The stack folds
+connection sheet is open, Tab in the sheet does not go to the toasts. The stack moves up so that it
+does not cover the buttons at the bottom of the sheet. The toasts can still cover the fields and the
+close button of the sheet. To use a covered part, close the toasts or move the pointer away. While
+the stack is fanned out, info toasts stop counting down. At most three toasts show; a fourth closes
+the oldest. The same toast again rings the front card once instead of adding a card. The stack folds
 when one toast is left, even under the pointer. While the details of a toast are open, new
 toasts wait and info toasts stop counting down. The new ones come in when the details close,
 and focus goes back to the toast's View details, or to the front card if the new ones folded or
@@ -137,15 +140,18 @@ While a session captures, the Read section shows:
 
 - **Statistics**, refreshed once a second: received, rate, stored, duplicated, filtered out,
   peak rate, time since the last message, and elapsed time. Press Received for the counts per
-  partition. A "UI dropped" tile appears when the list skipped messages under load; the
-  archive and the counts still include them. "Last message" turns the warning color after 30 seconds
-  without one (a quiet hub). When the engine stops sending updates altogether for three
+  partition. A count of a million or more shows in a short form, such as `395.1M`. Hold the pointer
+  over the tile to see the whole number. A "UI dropped" tile appears when the list skipped messages
+  under load; the archive and the counts still include them. "Last message" turns the warning color
+  after 30 seconds without one (a quiet hub). When the engine stops sending updates altogether for three
   feedback intervals, the connection pill reads "Not receiving updates".
 - **The message list**: the newest 5,000 messages (fewer with very large bodies: the list keeps
   at most 256 MB of bodies). Older ones stay in the archive. New rows land up to four times a
   second. While you are at the bottom the list follows new messages; scroll up and it stays
   put, with a "↓ N new" pill that brings you back. Up, Down, Home, and End move the selection,
-  Escape clears it, and Ctrl+C (Cmd+C on macOS) copies the selected message's body.
+  Escape clears it, and Ctrl+C (Cmd+C on macOS) copies the selected message's body. The Preview
+  column hides when the list is too narrow for it, for example beside the inspector in a small
+  window. The inspector shows the body.
 - **Filter rows** (Ctrl+F / Cmd+F): an ephemeral filter over the list, by text or, with `.*`,
   a regular expression (case-insensitive, at most 1,000 characters). It looks at the whole
   body, including what the preview cuts off, and the message and correlation ids. It changes
@@ -181,11 +187,11 @@ the rules, the rules scroll, and Apply rules and Clear stay in view.
 The Export section works on the data folder's archive, connected or not, and while a session
 captures into it.
 
-- **Search archive** (sidebar): the same time and text fields as the capture rules. Search shows
-  every archived message that matches, oldest enqueue time first (messages without an enqueue
-  time come first, and only in a search without a time condition). It is disabled while a page
-  is still being read: a search cannot be stopped halfway, so a slow regex over a large archive
-  has to finish first. Clear empties the form and keeps the results. When the window is too
+- **Search archive** (sidebar): the same time and text fields as the capture rules. Search, or
+  Return in one of the fields, shows every archived message that matches, oldest enqueue time
+  first (messages without an enqueue time come first, and only in a search without a time
+  condition). It is disabled while a page is still being read: a search cannot be stopped
+  halfway, so a slow regex over a large archive has to finish first. Clear empties the form and keeps the results. When the window is too
   short for the form, the form scrolls and the two buttons stay in view. The form scrolls to show
   the issue of a field when you type in the field or go to it with Tab.
 - **Results** load 250 at a time as you scroll toward the end, up to 5,000 rows (fewer with very
@@ -203,10 +209,10 @@ captures into it.
   `config.json`). While it runs the bar shows exported, skipped, and failed counts and Cancel,
   which stops between messages, so every file written stays complete. When it ends the bar
   shows the counts, and when files failed, the first failure (the log file has the rest).
-- **Skip already exported** uses the archive's export log, which is global: a message exported
-  once, in any format or folder, is skipped, unless the exported file no longer exists (with one
-  file per month it is skipped even then). An export of one message from the inspector does not
-  count.
+- **Skip already exported** uses the archive's export log. A message exported before is skipped
+  when its file exists in the destination, so another format or folder gets every message. With
+  one file per month, every message exported before is skipped, in any format or folder. An
+  export of one message from the inspector does not count.
 - A bulk export during a live capture is fine: messages captured while it runs may or may not be
   included, and the counts say what was written.
 - One bulk export runs at a time, and the data folder cannot change while it runs.
@@ -335,9 +341,9 @@ an absolute folder.
   is opened again. The next Connect does that when nothing else holds the archive; while a
   running session, export, or search still does, Connect says so and to try again once it ends.
   Search and export keep working meanwhile.
-- The data folder can change only while no session, bulk export, or send runs, and not until a
-  connect cancelled while preparing has stopped. A new data folder (a Change pick or a profile
-  switch) clears the Export section's results.
+- The data folder can change only while no session, save, bulk or message export, or send runs,
+  and not until a connect cancelled while preparing has stopped. A new data folder (a Change
+  pick or a profile switch) clears the Export section's results.
 - Secrets saved with Save config go to the data folder's secrets file, which is obfuscated, not
   encrypted; protect the folder like the secrets themselves.
 - Data captured by `eh-read` 1.1.0 (sled) is not migrated; the last released 1.1.0 binaries
@@ -355,6 +361,9 @@ be read), the window comes back to show it.
 
 Closing the window during a send cancels it; the app quits once the batch in flight and the
 connection close end, within about 30 seconds. A send that failed brings the window back.
+
+A save or a message export that is still running when you close the window finishes first. If it
+fails, the window comes back with the error.
 
 Every wait has the same bound. A close waits for a session, a save, a message export from
 either inspector, a bulk export, and a send. If any of them still runs 30 seconds after the
@@ -408,15 +417,17 @@ A dev-only binary runs the real window against a generated event hub and a tempo
 (deleted on exit), with no namespace or credentials. Pick a scenario with `EH_GUI_DEMO` (default
 `live`): `live`, `burst`, `quiet`, `partition-fail`, `start-fail`, `slow-finish`,
 `seeded-empty`, `seeded-failed`, `error-details` (a 2,000-character connect failure with its
-details open), `seeded-connect`, `seeded-read` (a full list with a message
+details open), `toast-stack` (a failed connect and three toasts, folded), `toast-stack-open` (the
+same, fanned out), `seeded-connect`, `seeded-read` (a full list with a message
 selected), `seeded-search` (the same with a regex filter), `seeded-partitions` (connected over
 32 partitions with eight-digit counts and six long partition errors), `seeded-export` (the Export section
 over an archive of 6,000 generated messages, searched for everything; paging and bulk exports
 are real), `send` (the Send section with a JSON body, idle), `send-paced` (10 events one a
 second, already sending), `send-template` (Template on with an order template and its sample,
 idle), `profiles` (a typed connection string over a workspace of `orders-dev`, `billing`, and
-one profile that can't load), `profiles-locked` (the sheet open with the picker held by a
-cancelled connect), `profiles-failed` (the sheet open after `billing` failed to load), and
+one profile that can't load, beside a launch folder whose `config.json` names the demo hub),
+`profiles-locked` (the sheet open with the picker held by a cancelled connect),
+`profiles-failed` (the sheet open after `billing` failed to load), and
 `profiles-unavailable` (the sheet open with no workspace). Demo profiles live in the temporary
 folder, and a switch keeps the demo's own data folder. Demo sends reach no event hub: they
 count up following the pacing and Cancel. The seeded Read states run no engine, so Disconnect there never finishes. Demo mode
@@ -543,17 +554,16 @@ EH_GUI_DEMO=profiles-unavailable cargo run -p eh-gui --features demo --bin eh-gu
 Save as profile: Save as profile… sits at the end of the Saves to row; the open row shows the
 focused name field, the event hub, the data folder, and Cancel / Save profile at its end; a name
 issue marks the field; after a pick of `orders-dev` the row says the stored string is copied
-from local store; the confirm (a Save config that writes the launch folder's `config.json` with
-both names, a pick of `billing`, then Launch folder) marks both names, shows the confirm line,
-and reads Save anyway; after a save the picker reads `orders-new` with the note under it. Repeat
-each without `--size` for 1280x800.
+from local store; the confirm (a pick of `billing`, then Launch folder, whose `config.json` holds
+both names) marks both names, shows the confirm line, and reads Save anyway; after a save the
+picker reads `orders-new` with the note under it. Repeat each without `--size` for 1280x800.
 
 ```
 EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-sheet.json --at 1.2 --snap target/eh-gui-demo/phase29/button-960.png
 EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-row.json --at 1.6 --snap target/eh-gui-demo/phase29/row-open-960.png
 EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-name-issue.json --at 2.2 --snap target/eh-gui-demo/phase29/name-issue-960.png
 EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-copied.json --at 3.2 --snap target/eh-gui-demo/phase29/copied-960.png
-EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-confirm.json --at 7.2 --snap target/eh-gui-demo/phase29/confirm-960.png
+EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-confirm.json --at 5.1 --snap target/eh-gui-demo/phase29/confirm-960.png
 EH_GUI_DEMO=profiles cargo run -p eh-gui --features demo --bin eh-gui-demo -- --size 960x600 --script crates/tools/tool-eh-gui/demo-scripts/profile-new-saved.json --at 3.2 --snap target/eh-gui-demo/phase29/saved-960.png
 ```
 

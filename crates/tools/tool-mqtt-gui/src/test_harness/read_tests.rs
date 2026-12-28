@@ -577,11 +577,11 @@ fn only_a_cut_topic_has_a_tooltip_and_it_stops_at_500_characters() {
 // Layout.
 
 #[rstest]
-#[case::smallest(WORKSPACE_MIN, [COLUMN_TIME, 80.0, 40.0, COLUMN_ICON, COLUMN_SIZE, 24.0])]
-#[case::default_size(WORKSPACE_SIZE, [COLUMN_TIME, 145.6, 40.0, COLUMN_ICON, COLUMN_SIZE, 218.4])]
+#[case::smallest(WORKSPACE_MIN, &[COLUMN_TIME, 104.0, 40.0, COLUMN_ICON, COLUMN_SIZE])]
+#[case::default_size(WORKSPACE_SIZE, &[COLUMN_TIME, 145.6, 40.0, COLUMN_ICON, COLUMN_SIZE, 218.4])]
 fn with_the_inspector_open_every_column_keeps_its_width_inside_the_row(
     #[case] size: (f32, f32),
-    #[case] widths: [f32; 6],
+    #[case] widths: &[f32],
 ) {
     let h = inspecting(size);
 
@@ -735,6 +735,15 @@ fn a_window_that_fell_behind_says_how_many_rows_it_skipped() {
         behind.name_of("stat-ui-dropped").as_deref(),
         Some("UI dropped 12,345")
     );
+}
+
+#[test]
+fn the_count_of_skipped_rows_has_the_warning_color() {
+    let behind = live_list(WORKSPACE_SIZE);
+
+    let color = shared::number_color(&behind.rt, "stat-ui-dropped-value");
+
+    assert_eq!(color, behind.state().theme.kit(true).c.warning.fg);
 }
 
 // Assistive technology.

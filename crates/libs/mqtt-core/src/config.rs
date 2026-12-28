@@ -11,8 +11,8 @@ use crate::storage::archive::DEFAULT_DATA_FOLDER;
 use anyhow::{Context, anyhow, bail};
 use common_capture::filters::CaptureFilters;
 use common_capture_store::config_file::{
-    CONFIG_FILE_NAME, ConfigLoad, DiskWriteSettings, ExportSettings, StorageSettings, StoredSecret,
-    ToolConfigFile, prepare_save, read_config,
+    CONFIG_FILE_NAME, ConfigLoad, DiskWriteSettings, ExportSettings, SecretsInUse, StorageSettings,
+    StoredSecret, ToolConfigFile, prepare_save, read_config,
 };
 use common_capture_store::export::DiskWriteConfig;
 use common_capture_store::paths::DataPaths;
@@ -20,7 +20,6 @@ use common_capture_store::secret_store::SecretsStore;
 use common_capture_store::workspace::Profile;
 use common_utils::string_utils::SecretString;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use tracing::info;
@@ -92,8 +91,8 @@ impl StorageSettings for StorageConfig {
     }
 }
 
-/// The broker. It holds no client id and no keep-alive: the first is new for each connection
-/// and the second is fixed.
+/// The broker. It holds no client id and no keep-alive: the first is new for each run and the
+/// second is fixed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct TargetConfig {
@@ -258,15 +257,61 @@ impl fmt::Debug for SensitiveValues {
 }
 
 /// The name a password is stored under in the secrets file: `password:<host>:<port>:<user>`,
-/// with the host trimmed and in ASCII lowercase and the port a connection uses. The name
-/// changes with the host, the port, and the user name, so a password stored for one broker is
-/// never found for another.
+/// with the host trimmed and in ASCII lowercase and the port a connection uses. A `%` in the
+/// host is written as `%25` and a `:` (an IPv6 address) as `%3A`, so the first two `:` after
+/// `password:` always end the host and the port, and two brokers never share a name.
 pub fn password_secret_name(target: &TargetConfig, username: &str) -> String {
-    format!(
-        "password:{}:{}:{username}",
-        target.host.trim().to_ascii_lowercase(),
-        target.effective_port()
-    )
+    let host = secret_host(target).replace('%', "%25").replace(':', "%3A");
+    secret_name(&host, target, username)
+}
+
+/// The name with the host as it is, which a password for a host with a `%` or a `:` can have in
+/// an existing secrets file. Two brokers can share it: `fe80::1`, port 1883, user `2:ana` and
+/// `fe80::1:1883`, port 2, user `ana` give one name.
+fn unencoded_secret_name(target: &TargetConfig, username: &str) -> String {
+    secret_name(&secret_host(target), target, username)
+}
+
+/// Whether the name of this broker's password is also the unencoded name of another broker, whose
+/// host holds a `:`: the host has none, and a part of `username` between two `:` reads as the
+/// other broker's port. The host `2001`, port 1883, user `:5:1884:ana` and the host
+/// `2001:1883::5`, port 1884, user `ana` are such a pair.
+fn names_unencoded_host(target: &TargetConfig, username: &str) -> bool {
+    !target.host.contains(':')
+        && username
+            .rsplit(':')
+            .skip(1)
+            .any(|part| part.parse::<u16>().is_ok())
+}
+
+fn secret_name(host: &str, target: &TargetConfig, username: &str) -> String {
+    format!("password:{host}:{}:{username}", target.effective_port())
+}
+
+fn secret_host(target: &TargetConfig) -> String {
+    target.host.trim().to_ascii_lowercase()
+}
+
+/// The password stored in `secrets` for the broker of `target` and `username`, or `None`. It is
+/// read under [`password_secret_name`], then, for a host with a `%` or a `:`, under the same name
+/// with the host not encoded.
+///
+/// # Errors
+/// Fails when the secrets file cannot be read.
+pub fn find_password(
+    secrets: &SecretsStore,
+    target: &TargetConfig,
+    username: &str,
+) -> anyhow::Result<Option<SecretString>> {
+    let name = password_secret_name(target, username);
+    if let Some(password) = secrets.get(&name)? {
+        return Ok(Some(password));
+    }
+    let unencoded = unencoded_secret_name(target, username);
+    if unencoded == name {
+        return Ok(None);
+    }
+    secrets.get(&unencoded)
 }
 
 impl MqttConfig {
@@ -288,8 +333,8 @@ impl MqttConfig {
 
     /// What resolves into this config's broker target. A password in `given` wins; without
     /// one, a password the config marks as stored is read from `secrets` under the name of this
-    /// broker and user name. `client_id` is for this connection only. A relative CA file path
-    /// is placed in the folder of `profile`.
+    /// broker and user name. `client_id` is for this run only. A relative CA file path is placed
+    /// in the folder of `profile`.
     ///
     /// Logs the "Resolved the broker target" line at `info`, with how the connection signs in,
     /// where the password came from ("flag", "environment", "typed", "stored", or "none"), and the
@@ -373,12 +418,30 @@ impl MqttConfig {
         }
     }
 
+    /// The password entry of this config that a save removes once the profile no longer uses it.
+    /// It leaves out an entry that another profile can still read: one with a name that
+    /// [`names_unencoded_host`] accepts, and every entry under an unencoded name.
+    fn secrets_in_use(&self) -> SecretsInUse {
+        let shared = match &self.target.auth.username {
+            Some(username) => names_unencoded_host(&self.target, username),
+            None => false,
+        };
+        SecretsInUse {
+            data_folder: self.storage.base_data_folder.clone(),
+            names: self
+                .stored_password_name()
+                .filter(|_| !shared)
+                .into_iter()
+                .collect(),
+        }
+    }
+
     /// The password the config marks as stored, read from `secrets`.
     fn stored_password(&self, secrets: Option<&SecretsStore>) -> anyhow::Result<SecretString> {
-        check_password_pairing(self.target.auth.username.as_deref(), true)
-            .map_err(|issue| anyhow!(issue))?;
-        let stored = match (secrets, self.stored_password_name()) {
-            (Some(secrets), Some(name)) => secrets.get(&name)?,
+        let username = self.target.auth.username.as_deref();
+        check_password_pairing(username, true).map_err(|issue| anyhow!(issue))?;
+        let stored = match (secrets, username) {
+            (Some(secrets), Some(username)) => find_password(secrets, &self.target, username)?,
             (None, _) | (_, None) => None,
         };
         stored.context(
@@ -432,15 +495,17 @@ pub async fn load_config(profile: &Profile) -> anyhow::Result<ConfigLoad<MqttCon
 ///
 /// The password in `given` is stored only when the config marks a password as stored. It is
 /// written first, so the config never marks a password that is not there. Once the config is
-/// written, every secret it does not use is removed from `secrets`. Logs "Saved config.json" at
-/// `info`.
+/// written, the password that only the replaced `config.json` used is removed from `secrets`,
+/// unless that config had another data folder. Every other password stays: another profile can use
+/// it. A password under a name with an unencoded `%` or `:` in the host is never removed. Logs
+/// "Saved config.json" at `info`.
 ///
 /// # Errors
 /// Fails without writing anything when `config` is not marked as mqtt's, when the `config.json`
 /// in the folder belongs to another tool, when a password is given or marked as stored and the
 /// config has no user name, when a password is marked as stored and none is given or stored for
 /// this broker and user name, and when the CA file path is empty. Also fails when a write
-/// fails.
+/// fails; `secrets` is then as it was, or the error says that the new password can still be in it.
 pub fn save_config(
     profile: &Profile,
     config: &MqttConfig,
@@ -456,9 +521,9 @@ pub fn save_config(
     )
     .map_err(|issue| anyhow!(issue))?;
     let stored_name = config.stored_password_name();
-    if let Some(name) = &stored_name
+    if let (Some(_), Some(username)) = (auth.stored, &auth.username)
         && given.is_none()
-        && secrets.get(name)?.is_none()
+        && find_password(secrets, &config.target, username)?.is_none()
     {
         bail!(
             "There is no password to save: none was given and none is stored for this broker and \
@@ -474,11 +539,13 @@ pub fn save_config(
         }
     }
 
-    if let (Some(name), Some((password, _))) = (&stored_name, given) {
-        secrets.put(name, password)?;
-    }
-    prepared.write()?;
-    secrets.retain(&BTreeSet::from_iter(stored_name))?;
+    prepared.write_with_secret(
+        secrets,
+        stored_name
+            .as_deref()
+            .zip(given.map(|(password, _)| password)),
+        MqttConfig::secrets_in_use,
+    )?;
     info!(
         path = %config_path(profile).display(),
         auth = auth_label(auth.username.is_some(), auth.stored.is_some()),

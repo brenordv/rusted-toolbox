@@ -54,6 +54,34 @@
 - A GPU is optional: the CPU draws the window when there is none. The log line for a window that
   could not be created gives the reason from Rune. It no longer says that eh-gui draws with the GPU.
 - When Rune cannot create the window, eh-gui exits with code 1. It exited with code 0.
+- Return in a field of the Search archive form starts the search.
+- Escape closes an open popover also while the focus is on the button that opened it. When the
+  toasts are fanned out, the first Escape folds them. With two popovers open, each press closes one.
+- Each section keeps its scroll position when you go to another section and come back.
+- A save or an export of one message that fails after you close the window brings the window back
+  with the error. The app used to quit without a sign of the failure.
+- The toolbar says "A send is running" while a send keeps Connect disabled.
+- A failed session shows its error with a period before the text that follows.
+- "Saved config.json" goes away when the sheet no longer holds what was saved.
+- When you connect while Save config still runs, the secret shows as stored after the save, and a
+  send can use it. The field used to stay empty, and Send asked for an event hub.
+- Replace on a stored secret moves the focus to the field for the new secret.
+- Save config and Save profile keep the stored secrets of the other profiles that use the same data
+  folder.
+- The text for a count of one is singular: "1 match", "1 partition", "1 message file".
+- The caption of Skip already exported says when an export skips a message, also with One file per
+  month.
+- The log shows the end of a send that the window no longer waits for at `info`, and its failure at
+  `warn`. The end was at `debug`, without the result.
+- The log says when the close of the archive stops unexpectedly at a quit.
+- A very large `feedback_interval_secs` in `config.json` does not stop the app. It ended with a
+  panic.
+- The toasts no longer cover Save config and Connect at the bottom of the connection sheet. The stack
+  moves up while the sheet is open.
+- The Preview column hides when the list is too narrow for it. At the smallest window with the
+  inspector open, it used to have room for one character at most.
+- A tile shows a count of a million or more in a short form, such as `395.1M`. The tooltip of the tile
+  has the whole number. A large count used to fade out at the edge of its tile.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

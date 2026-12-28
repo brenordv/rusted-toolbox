@@ -2,7 +2,8 @@ use super::*;
 use crate::EH_TOOL;
 use common_capture_store::export::DiskWriteMode;
 use common_capture_store::paths::DataPaths;
-use common_capture_store::test_support::secret_names;
+use common_capture_store::test_support::{failing_secrets, secret_names};
+use std::sync::atomic::Ordering;
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0LWtleQ==";
 const CLIENT_SECRET: &str = "client-secret-value-never-on-disk";
@@ -1062,4 +1063,290 @@ fn with_stored_secrets_fails_naming_the_kind_when_the_secret_is_nowhere(
         with_stored_secrets(&config, SensitiveValues::default(), &fixture.secrets()).unwrap_err();
 
     assert_eq!(error.to_string(), expected);
+}
+
+const OTHER_SECRET: &str = "other-secret-value-never-on-disk";
+
+/// A config that signs in with the client secret of `client_id`.
+fn client_config(client_id: &str) -> ToolConfig {
+    credential_config(CredentialKindConfig::ClientSecret {
+        tenant_id: "tenant".to_owned(),
+        client_id: client_id.to_owned(),
+    })
+}
+
+fn with_client_secret(client_secret: &str) -> SensitiveValues {
+    SensitiveValues {
+        connection_string: None,
+        client_secret: Some(client_secret.to_owned().into()),
+    }
+}
+
+/// A new folder for one more `config.json` over the data folder of `fixture`.
+fn second_dir(fixture: &Fixture) -> std::path::PathBuf {
+    let dir = fixture.dir().join("second");
+    std::fs::create_dir(&dir).unwrap();
+    dir
+}
+
+fn client_secret_of(config: &ToolConfig, secrets: &SecretsStore) -> Option<String> {
+    let target = resolve_target(config, secrets).unwrap();
+    target
+        .client_secret
+        .map(|secret| secret.expose().to_owned())
+}
+
+fn put(secrets: &SecretsStore, name: &str, secret: &str) {
+    secrets.put(name, &secret.to_owned().into()).unwrap();
+}
+
+#[test]
+fn a_first_save_removes_no_secret_of_the_data_folder() {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    put(&secrets, &client_secret_name("other"), OTHER_SECRET);
+
+    save_config(
+        fixture.dir(),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        secret_names(&secrets).unwrap(),
+        ["client_secret:other", CONNECTION_STRING_SECRET]
+    );
+}
+
+#[test]
+fn two_configs_over_one_data_folder_keep_their_secrets() {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    let (first, second) = (client_config("first"), client_config("second"));
+
+    save_config(
+        fixture.dir(),
+        &first,
+        &secrets,
+        &with_client_secret(CLIENT_SECRET),
+    )
+    .unwrap();
+    save_config(
+        &second_dir(&fixture),
+        &second,
+        &secrets,
+        &with_client_secret(OTHER_SECRET),
+    )
+    .unwrap();
+
+    assert_eq!(
+        client_secret_of(&first, &secrets).as_deref(),
+        Some(CLIENT_SECRET)
+    );
+    assert_eq!(
+        client_secret_of(&second, &secrets).as_deref(),
+        Some(OTHER_SECRET)
+    );
+}
+
+#[test]
+fn a_new_client_removes_only_the_old_secret_of_its_own_config() {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    save_config(
+        fixture.dir(),
+        &client_config("first"),
+        &secrets,
+        &with_client_secret(CLIENT_SECRET),
+    )
+    .unwrap();
+    save_config(
+        &second_dir(&fixture),
+        &client_config("second"),
+        &secrets,
+        &with_client_secret(OTHER_SECRET),
+    )
+    .unwrap();
+
+    save_config(
+        fixture.dir(),
+        &client_config("third"),
+        &secrets,
+        &with_client_secret("the-new-secret"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        secret_names(&secrets).unwrap(),
+        ["client_secret:second", "client_secret:third"]
+    );
+}
+
+#[test]
+fn a_config_that_moves_to_another_data_folder_removes_nothing_there() {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    save_config(
+        fixture.dir(),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap();
+    let shared =
+        SecretsStore::open(&DataPaths::new(fixture.dir().join("shared")), &EH_TOOL).unwrap();
+    put(&shared, CONNECTION_STRING_SECRET, OTHER_SECRET);
+    let mut moved = credential_config(CredentialKindConfig::DeveloperTools);
+    moved.storage.base_data_folder = "shared".to_owned();
+
+    save_config(fixture.dir(), &moved, &shared, &SensitiveValues::default()).unwrap();
+
+    assert_eq!(
+        shared
+            .get(CONNECTION_STRING_SECRET)
+            .unwrap()
+            .unwrap()
+            .expose(),
+        OTHER_SECRET
+    );
+    assert_eq!(
+        secret_names(&secrets).unwrap(),
+        [CONNECTION_STRING_SECRET.to_owned()]
+    );
+}
+
+#[rstest::rstest]
+#[case::connection_string(
+    connection_string_config(),
+    with_connection_string(),
+    CONNECTION_STRING_SECRET
+)]
+#[case::client_secret(
+    client_config("first"),
+    with_client_secret(CLIENT_SECRET),
+    "client_secret:first"
+)]
+fn a_config_that_cannot_be_written_puts_the_older_secret_back(
+    #[case] config: ToolConfig,
+    #[case] given: SensitiveValues,
+    #[case] name: &str,
+) {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    put(&secrets, name, OTHER_SECRET);
+
+    let error =
+        save_config(&fixture.dir().join("no-folder"), &config, &secrets, &given).unwrap_err();
+
+    assert!(
+        error.to_string().starts_with("Failed to save "),
+        "{error:#}"
+    );
+    assert_eq!(secrets.get(name).unwrap().unwrap().expose(), OTHER_SECRET);
+}
+
+#[test]
+fn a_config_that_cannot_be_written_leaves_no_new_secret() {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    put(&secrets, &client_secret_name("other"), OTHER_SECRET);
+
+    save_config(
+        &fixture.dir().join("no-folder"),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap_err();
+
+    assert_eq!(secret_names(&secrets).unwrap(), ["client_secret:other"]);
+}
+
+#[test]
+fn a_new_secret_that_cannot_be_taken_back_is_reported_without_its_name_or_value() {
+    let fixture = Fixture::new();
+    let (secrets, failing) = failing_secrets(Some(CLIENT_SECRET)).unwrap();
+
+    let error = save_config(
+        &fixture.dir().join("no-folder"),
+        &client_config("sentinel-client"),
+        &secrets,
+        &with_client_secret(CLIENT_SECRET),
+    )
+    .unwrap_err();
+
+    let text = format!("{error:#}");
+    assert!(failing.load(Ordering::SeqCst));
+    assert!(
+        error
+            .to_string()
+            .contains("the new secret can still be in the secrets file"),
+        "{text}"
+    );
+    assert!(error.to_string().contains(CONFIG_FILE_NAME), "{text}");
+    assert!(text.contains("Failed to save "), "{text}");
+    assert!(!text.contains("sentinel-client"), "{text}");
+    assert!(!text.contains(CLIENT_SECRET), "{text}");
+}
+
+#[rstest::rstest]
+#[case::it_does_not_parse(r#"{"tool":"eh","schema_version":1,"surprise":true}"#)]
+#[case::it_has_another_version(
+    r#"{"tool":"eh","schema_version":2,"target":{"auth":{"method":"credential","credential":{"kind":"managed-identity"}}}}"#
+)]
+#[tokio::test]
+async fn a_save_over_a_config_that_cannot_be_read_removes_nothing_and_replaces_it(
+    #[case] existing: &str,
+) {
+    let fixture = Fixture::new();
+    let secrets = fixture.secrets();
+    std::fs::write(fixture.config_path(), existing).unwrap();
+    put(&secrets, &client_secret_name("other"), OTHER_SECRET);
+
+    save_config(
+        fixture.dir(),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        secret_names(&secrets).unwrap(),
+        ["client_secret:other", CONNECTION_STRING_SECRET]
+    );
+    assert_eq!(
+        load_config(fixture.dir()).await.unwrap(),
+        ConfigLoad::Loaded(Box::new(connection_string_config()))
+    );
+}
+
+#[tokio::test]
+async fn an_old_secret_that_cannot_be_removed_leaves_the_save_done() {
+    let fixture = Fixture::new();
+    let (secrets, failing) = failing_secrets(None).unwrap();
+    save_config(
+        fixture.dir(),
+        &connection_string_config(),
+        &secrets,
+        &with_connection_string(),
+    )
+    .unwrap();
+    failing.store(true, Ordering::SeqCst);
+    let without_secret = credential_config(CredentialKindConfig::DeveloperTools);
+
+    save_config(
+        fixture.dir(),
+        &without_secret,
+        &secrets,
+        &SensitiveValues::default(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        load_config(fixture.dir()).await.unwrap(),
+        ConfigLoad::Loaded(Box::new(without_secret))
+    );
 }

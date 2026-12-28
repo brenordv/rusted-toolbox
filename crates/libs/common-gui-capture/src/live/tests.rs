@@ -76,6 +76,17 @@ fn no_delivery_for_three_intervals_marks_the_feed_stale_until_one_arrives() {
 }
 
 #[test]
+fn a_feed_with_the_longest_interval_is_never_stale() {
+    let mut live = LiveStats::new(Duration::from_secs(u64::MAX));
+    let start = Utc::now();
+    live.delivered(start, None);
+
+    live.tick(start + TimeDelta::days(365), true, Some(1));
+
+    assert!(!live.feed_stale);
+}
+
+#[test]
 fn a_stale_feed_and_its_return_are_each_logged_once_with_the_session() {
     let logs = LogCapture::start();
     let mut live = live();

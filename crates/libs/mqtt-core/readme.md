@@ -15,7 +15,7 @@ this lib: `mqtt` and `mqtt-gui`.
 | `storage::archive` | the names of the mqtt files, `MQTT_ARCHIVE`, `open_archive`, and `ArchiveSink` |
 | `storage::layout` | `MqttLayout`, the layout of an exported message |
 | `storage::search` | `topic_matches` and `topic_predicate` |
-| `config` | `MqttConfig`, `load_config`, `save_config`, and the name of a stored password |
+| `config` | `MqttConfig`, `load_config`, `save_config`, `find_password`, and the name of a stored password |
 | `profiles` | `MQTT_WORKSPACE` |
 
 The lib speaks MQTT 3.1.1 through `rumqttc`. TLS uses the TLS library of the operating system.
@@ -67,11 +67,16 @@ and a future that runs the session. The future ends with a `SessionSummary`.
 
 - The session stores each message through the sink before it shows the message. The sink gives
   each message its sequence number.
+- Messages that arrive while the sink writes go to the sink in one `MessageSink::store_all`
+  call, at most 5 messages in a call. A slow sink can then keep up with a fast broker.
 - Send `SessionCommand::Stop` to end the session. Send `SessionCommand::UpdateFilters` to
   change the filters of the view.
 - The filters select what the view shows. The session stores each message, also a filtered one.
 - The session reconnects after a lost connection. The wait starts at 500 ms, doubles each
   time, and stops at 30 seconds.
+- The broker keeps no messages for the session while the connection is down.
+  `SessionSummary::drops` counts the lost connections, so a front end can report the possible
+  gap.
 - A refused sign-in, a TLS failure before the first connection, and a message over the packet
   limit end the session.
 
@@ -109,7 +114,8 @@ after 30 seconds without a confirmation and fails after 2 minutes.
 
 - The sink gives each message the next sequence number of the archive. The first message of a
   new archive gets 1.
-- One write stores the message and the new last sequence. A failed write stores neither.
+- One write stores the messages of one call and the new last sequence. A failed write stores
+  nothing. A refused message ends the call, and the messages before it stay stored.
 - The archive keeps the last sequence, so a later run continues after it.
 - The key of a message is its topic and its sequence.
 - The archive records no broker for a message. One data folder can hold messages from two
@@ -215,15 +221,26 @@ that the secrets file of the data folder holds the password.
 - The secrets file is `mqtt-secrets.redb`. It is not encrypted. On Unix, only the owner can read
   the file.
 - The name of a stored password is `password:<host>:<port>:<user name>`. The host is in
-  ASCII lowercase and the port is the port that a connection uses.
-- The example above stores its password as `password:broker.example:8883:sensors`.
+  ASCII lowercase and the port is the port that a connection uses. A `%` in the host is written
+  as `%25`, and a `:` as `%3A`. Two brokers never have the same encoded name.
+- The example above stores its password as `password:broker.example:8883:sensors`. The host
+  `fe80::1` with the port 1883 and the same user name gives `password:fe80%3A%3A1:1883:sensors`.
+- A secrets file can also hold a password under the old name, with the `%` or the `:` of the host
+  as it is. `find_password` reads the encoded name first, and then the old name. The old name of
+  one broker can be the same as a name of another broker.
 - A config with a different host, port, or user name finds no stored password.
   `MqttConfig::target_input` then fails and asks for the password. The old password does not go
   to the new broker.
 - A password that the caller gives for a run has priority over the stored password.
 - `save_config` stores a given password only when `auth.stored` is set. It writes the password
   before the config file.
-- `save_config` then removes each secret that the saved config does not use.
+- `save_config` then removes the password that the replaced config file used and the new one does
+  not use. It removes nothing when the data folder changed. The other passwords in the data folder
+  stay.
+- Profiles with the same data folder, broker, and user name share one password, and a save of one
+  can change or remove it for all.
+- `save_config` never removes a password that another broker can read under an old name. The old
+  password of an IPv6 broker can thus stay in the secrets file.
 - `save_config` refuses a password without a user name, and a set `auth.stored` when no
   password is given or stored. It also refuses an empty CA file path. A refused save writes
   nothing.
@@ -261,8 +278,8 @@ A profile folder has this content:
   `trace`. A payload and a password never appear.
 - Topics and payloads come from any client that publishes on the broker. The lib stores and
   forwards them unchanged. The front end must escape them before it shows them.
-- Queued memory has byte limits: the packet limit, 4 queued packets, and 64 MiB of queued view
-  events.
+- Queued memory has byte limits: the packet limit, 4 queued packets, 5 packets in one write, and
+  64 MiB of queued view events.
 - The session ignores a SUBACK that it did not ask for.
 - A time filter has no use on a live session, because the filter compares the receive time.
   Pass only a text filter.

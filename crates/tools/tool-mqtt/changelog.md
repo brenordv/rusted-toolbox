@@ -22,7 +22,7 @@ Breaking changes:
 
 New:
 - `export` writes the archived messages to txt, csv, or json files, with text, time, and topic
-  filters.
+  filters. A failed write to a condensed file (`--condense-output`) leaves the file as it was.
 - Profiles: `--profile NAME` uses a saved profile, and `--save-config` saves the settings of the
   run to it. `profile list` lists the profiles. mqtt reads settings only from a profile, never
   from a `config.json` file in the current folder.
@@ -30,12 +30,13 @@ New:
   password in the secrets file of its data folder. That file is not encrypted.
 - TLS: `--tls` checks the certificate of the broker against the trusted roots of the system.
   `--ca-file` adds a CA certificate.
-- `--client-id` sets the client id of a run. Without it, mqtt generates a client id for each
-  connection.
+- `--client-id` sets the client id of a run. Without it, mqtt generates a new client id for each
+  run.
 - `read`: `-q/--qos`, the text filters `--dump-filter` and `--filter-regex`, and message files
   with `--disk-mode`.
 - `read` subscribes again after a reconnect.
-- `read` prints notices for each connection event and a summary when it ends.
+- `read` prints notices for each connection event and a summary when it ends. The summary says how
+  many times the connection dropped.
 - `publish`: `--message-file` (a file or stdin), `-n/--count`, `--interval-ms`, `-q/--qos`,
   `--retain`, `--template`, and `--dry-run`.
 - `publish` prints a progress line and a summary with the published and confirmed counts.
@@ -45,6 +46,11 @@ Changed:
 - mqtt prints a notice when it sends a password without TLS to another machine.
 - The first connection error of an outage prints as a notice on stderr. A repeat of the same
   error logs at `debug`.
+- mqtt prints why a `read` or a `publish` failed. The log has the same reason at `info`, so the
+  default log level does not print it again.
+- Notices have a color only when stderr is a terminal.
+- `publish` waits until its connection is closed before it exits, so the last message of a QoS 0
+  run is not lost.
 - The connection, the session, the publisher, and the archive come from `mqtt-core`.
 
 ## 2.4.0

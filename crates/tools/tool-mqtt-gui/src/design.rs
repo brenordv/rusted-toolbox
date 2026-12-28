@@ -15,9 +15,9 @@ pub const TOPIC_FILTER_LINES: f32 = 4.0;
 /// The list's columns are Received 104, Topic, QoS 40, Retained 32, Size 88, and Preview; each
 /// width includes its cell's `2 * SPACE_SM` of padding, and a row's `SELECTION_INSET` takes 4 on
 /// each side. The fixed ones take 264. At 1280 x 800 with both panes open the content is 636, so
-/// 364 is left, and the weights 2 and 3 give Topic 145.6 and Preview 218.4. At 960 x 600, the
-/// smallest window, the content is 376 and 104 is left: Topic keeps [`TOPIC_MIN`] and Preview
-/// gets 24, its padding and a glimpse of the body.
+/// 364 is left, and the weights 2 and 3 give Topic 145.6 and Preview 218.4. With [`TOPIC_MIN`] and
+/// `COLUMN_PREVIEW_MIN` the columns need 472. At 960 x 600, the smallest window, the content is
+/// 376 with both panes open, so Preview is hidden and Topic gets the 104 that is left.
 pub const COLUMN_QOS: f32 = 40.0;
 
 /// The narrowest the Topic column gets, which keeps both ends of a topic cut in its middle

@@ -4,6 +4,7 @@
 //! (spawning work, quitting, reopening the window). It never touches a `Tx` or does I/O, so every
 //! transition is testable without a window.
 
+mod area_scroll;
 mod details;
 mod ending;
 mod new_profile;
@@ -27,6 +28,7 @@ use crate::read::{InspectorInput, LogKind, RULES_SPEC, ReadEffect, ReadInput, Re
 use crate::send::run::Names;
 use crate::send::{SendEffect, SendInput, SendState};
 use crate::services::{ConnectRequest, CreateRequest, SaveRequest, Services};
+use area_scroll::AreaScroll;
 use chrono::{DateTime, Utc};
 use common_capture_store::config_file::ConfigLoad;
 use common_capture_store::paths::DataPaths;
@@ -141,17 +143,18 @@ impl ConnectionState {
 }
 
 /// The result of the last save (Save config or Save profile), shown as a caption in the sheet.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SaveStatus {
     Idle,
     /// A save runs to where `SaveTo` says.
     Saving(SaveTo),
+    /// The last save landed. The sheet says so while [`ConnectForm::is_as_saved`].
     Saved,
     Failed(String),
 }
 
 /// Where a running save writes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SaveTo {
     /// The home's `config.json`; what it writes for each secret updates the form when it lands.
     Home(PendingSave),
@@ -322,6 +325,8 @@ pub struct AppState {
     /// Whether the connection pill's popover shows.
     pub pill_open: bool,
     pub section: Section,
+    /// Where the lists and the sidebars of the sections are scrolled to.
+    pub(crate) scroll: AreaScroll,
     pub connection: ConnectionState,
     pub form: ConnectForm,
     /// The open connection sheet's purpose; `None` while it is closed.
@@ -391,6 +396,7 @@ impl AppState {
             window_width: None,
             pill_open: false,
             section: Section::Read,
+            scroll: AreaScroll::default(),
             connection: ConnectionState::Disconnected,
             form,
             sheet: None,
@@ -546,6 +552,9 @@ impl AppState {
         if read.rows_landed {
             out.motion = Motion::Instant;
         }
+        if read.export_failed {
+            self.reopen_for_failure("message export", out);
+        }
     }
 
     fn archive_input(&mut self, input: ArchiveInput, out: &mut Outcome) {
@@ -556,6 +565,7 @@ impl AppState {
             also: None,
         };
         let archive = self.archive.apply(input, cx);
+        self.settle_results_scroll();
         for (kind, text) in archive.toasts {
             self.toast(kind, text);
         }
@@ -565,9 +575,8 @@ impl AppState {
         if let Some(text) = archive.bulk_failure {
             self.failure_toast(Section::Export, text);
         }
-        if archive.run_failed && self.quit.window_closed() {
-            info!("a bulk export failed with the window closed; reopening it");
-            self.reopen(out);
+        if archive.run_failed {
+            self.reopen_for_failure("export", out);
         }
     }
 
@@ -674,7 +683,10 @@ impl AppState {
                 self.save_status = SaveStatus::Saved;
                 self.send.refresh_destination(&self.form);
             }
-            Err(text) => self.config_save_failed(text),
+            Err(text) => {
+                self.config_save_failed(text);
+                self.reopen_for_failure("save", out);
+            }
         }
     }
 
@@ -1015,9 +1027,7 @@ impl AppState {
                     text: text.clone(),
                 });
                 self.failure_toast(Section::Read, text);
-                if self.quit.window_closed() {
-                    self.reopen(out);
-                }
+                self.reopen_for_failure("session", out);
             }
         }
     }
@@ -1038,9 +1048,12 @@ impl AppState {
         }
     }
 
-    fn reopen(&mut self, out: &mut Outcome) {
-        self.quit.reopened();
-        out.effects.push(Effect::ReopenWindow);
+    /// Brings a closed window back to show that `failed` did, unless the app is quitting.
+    fn reopen_for_failure(&mut self, failed: &'static str, out: &mut Outcome) {
+        if self.quit.window_closed() && self.quit.reopened() {
+            info!(failed, "a failure with the window closed; reopening it");
+            out.effects.push(Effect::ReopenWindow);
+        }
     }
 
     /// Whether the window is closed (the app keeps running for a session's at-end pass).

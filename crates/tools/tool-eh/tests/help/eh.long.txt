@@ -44,7 +44,7 @@ Options:
           If the tool should log to a file
 
       --rotate-log-file-by-day
-          Rotate the log file by day
+          Add the start date to the log file name, for one file per day
 
   -h, --help
           Print help (see a summary with '-h')

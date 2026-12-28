@@ -1,13 +1,15 @@
 //! Writing one record to a txt, csv, or json file, either alone or appended
-//! to a condensed file. Every append leaves the file complete for its format.
+//! to a condensed file. Every append leaves the file complete for its format,
+//! and a failed one leaves the file as it was.
 
 use crate::export::render::{CONTENT_HEADER, ContentRow};
 use crate::export::{ExportFormat, ExportLayout};
 use anyhow::Context;
 use common_capture::record::CaptureRecord;
+use common_file_utils::atomic_write::write_via_temp;
 use serde::Serialize;
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// How a record is laid out in its file.
@@ -25,7 +27,8 @@ struct Shape {
 /// # Errors
 /// Fails when a folder or the file cannot be written, when the record cannot
 /// be serialized, and when a condensed file to append to has another csv
-/// header or does not end in a json array (the file is left as it was).
+/// header or does not end in a json array. A condensed file is then as it was,
+/// or the error says that its end is damaged.
 pub fn write_record_file<R: CaptureRecord, L: ExportLayout<R>>(
     path: &Path,
     record: &R,
@@ -34,6 +37,24 @@ pub fn write_record_file<R: CaptureRecord, L: ExportLayout<R>>(
     include_metadata: bool,
     condense: bool,
 ) -> anyhow::Result<()> {
+    let shape = Shape {
+        include_metadata,
+        condense,
+    };
+    write_record_with(path, record, layout, format, shape, |file, bytes| {
+        file.write_all(bytes)
+    })
+}
+
+/// [`write_record_file`], where `write` puts the bytes into a condensed file.
+fn write_record_with<R: CaptureRecord, L: ExportLayout<R>>(
+    path: &Path,
+    record: &R,
+    layout: &L,
+    format: ExportFormat,
+    shape: Shape,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -41,17 +62,13 @@ pub fn write_record_file<R: CaptureRecord, L: ExportLayout<R>>(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create the folder '{}'", parent.display()))?;
     }
-    let shape = Shape {
-        include_metadata,
-        condense,
-    };
-    let append = condense && path.exists();
+    let append = shape.condense && path.exists();
 
     match format {
-        ExportFormat::Txt => write_txt(path, record, layout, shape, append),
-        ExportFormat::Csv => write_csv(path, record, layout, shape, append),
-        ExportFormat::Json if include_metadata => {
-            write_json(path, &layout.metadata_row(record), shape, append)
+        ExportFormat::Txt => write_txt(path, record, layout, shape, append, write),
+        ExportFormat::Csv => write_csv(path, record, layout, shape, append, write),
+        ExportFormat::Json if shape.include_metadata => {
+            write_json(path, &layout.metadata_row(record), shape, append, write)
         }
         ExportFormat::Json => write_json(
             path,
@@ -60,6 +77,7 @@ pub fn write_record_file<R: CaptureRecord, L: ExportLayout<R>>(
             },
             shape,
             append,
+            write,
         ),
     }
     .with_context(|| format!("Failed to export to '{}'", path.display()))
@@ -71,23 +89,25 @@ fn write_txt<R: CaptureRecord, L: ExportLayout<R>>(
     layout: &L,
     shape: Shape,
     append: bool,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
 ) -> anyhow::Result<()> {
     let content = if shape.include_metadata {
         layout.details(record)
     } else {
         record.body().to_owned()
     };
-    if !append {
-        return std::fs::write(path, content).context("Failed to write the file");
-    }
-
-    let separator = if shape.include_metadata { "\n\n" } else { "\n" };
-    let mut file = OpenOptions::new()
-        .append(true)
-        .open(path)
-        .context("Failed to open the file for appending")?;
-    file.write_all(format!("{separator}{content}").as_bytes())
-        .context("Failed to append to the file")
+    let separator = match (append, shape.include_metadata) {
+        (false, _) => "",
+        (true, true) => "\n\n",
+        (true, false) => "\n",
+    };
+    write_text(
+        path,
+        format!("{separator}{content}").as_bytes(),
+        shape,
+        append,
+        write,
+    )
 }
 
 fn write_csv<R: CaptureRecord, L: ExportLayout<R>>(
@@ -96,26 +116,20 @@ fn write_csv<R: CaptureRecord, L: ExportLayout<R>>(
     layout: &L,
     shape: Shape,
     append: bool,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
 ) -> anyhow::Result<()> {
     let header: &[&str] = if shape.include_metadata {
         layout.metadata_header()
     } else {
         &CONTENT_HEADER
     };
-    let append = append && !is_empty(path)?;
-    if append {
+    let has_header = append && !is_empty(path)?;
+    if has_header {
         check_csv_header(path, header)?;
     }
 
-    let file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(append)
-        .truncate(!append)
-        .open(path)
-        .context("Failed to open the file")?;
-    let mut writer = csv::Writer::from_writer(file);
-    if !append {
+    let mut writer = csv::Writer::from_writer(Vec::new());
+    if !has_header {
         writer
             .write_record(header)
             .context("Failed to write the CSV header")?;
@@ -130,8 +144,58 @@ fn write_csv<R: CaptureRecord, L: ExportLayout<R>>(
             .write_record([record.body()])
             .context("Failed to write the CSV record")?;
     }
+    let rows = writer
+        .into_inner()
+        .context("Failed to finish the CSV record")?;
 
-    writer.flush().context("Failed to flush the CSV file")
+    write_text(path, &rows, shape, append, write)
+}
+
+/// Writes the rendered `bytes` of a txt or csv record: at the end of the
+/// condensed file `path` when `append` is set, otherwise as the whole file.
+/// `write` puts them into a condensed file.
+fn write_text(
+    path: &Path,
+    bytes: &[u8],
+    shape: Shape,
+    append: bool,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
+    if append {
+        let (mut file, length) = open_to_append(path)?;
+        return replace_end(&mut file, length, bytes, write);
+    }
+    if shape.condense {
+        return write_first(path, bytes, write);
+    }
+    std::fs::write(path, bytes).context("Failed to write the file")
+}
+
+/// Creates the condensed file `path` with `bytes`, which `write` puts there. A
+/// failed write leaves no file.
+fn write_first(
+    path: &Path,
+    bytes: &[u8],
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
+    write_via_temp(path, |temp| {
+        let mut file = File::create(temp).context("Failed to create the file")?;
+        write(&mut file, bytes).context("Failed to write the file")
+    })
+}
+
+/// The file at `path`, open for reading and writing, and its length.
+fn open_to_append(path: &Path) -> anyhow::Result<(File, u64)> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .context("Failed to open the file")?;
+    let length = file
+        .metadata()
+        .context("Failed to read the file's metadata")?
+        .len();
+    Ok((file, length))
 }
 
 /// Refuses to append to a csv file whose header is not this layout's, so
@@ -161,8 +225,15 @@ fn is_empty(path: &Path) -> anyhow::Result<bool> {
 
 /// Writes one json row: a pretty object for an individual file, or an element
 /// of a pretty array for a condensed one. The condensed file always equals
-/// `serde_json::to_string_pretty` of the whole array.
-fn write_json(path: &Path, row: &impl Serialize, shape: Shape, append: bool) -> anyhow::Result<()> {
+/// `serde_json::to_string_pretty` of the whole array. `write` puts the bytes
+/// into a condensed file.
+fn write_json(
+    path: &Path,
+    row: &impl Serialize,
+    shape: Shape,
+    append: bool,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
     if !shape.condense {
         let object =
             serde_json::to_string_pretty(row).context("Failed to serialize the message")?;
@@ -170,54 +241,87 @@ fn write_json(path: &Path, row: &impl Serialize, shape: Shape, append: bool) -> 
     }
 
     let array = serde_json::to_string_pretty(&[row]).context("Failed to serialize the message")?;
+    write_condensed_json(path, &array, append, write)
+}
+
+/// Writes the one-element `array` to the condensed file `path`: as a new file,
+/// or its element appended to the file's array when `append` is set. `write`
+/// puts the bytes into the file.
+fn write_condensed_json(
+    path: &Path,
+    array: &str,
+    append: bool,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
     if !append {
-        return std::fs::write(path, array).context("Failed to write the file");
+        return write_first(path, array.as_bytes(), write);
     }
     let element = array
         .strip_prefix("[\n")
         .and_then(|rest| rest.strip_suffix("\n]"))
         .context("The serialized message is not a one-element array")?;
-    append_array_element(path, element)
+    append_array_element(path, element, write)
 }
 
 /// Appends an already indented `element` to the json array in `path`, by
-/// rewriting only the array's closing bracket. A file that does not end in an
-/// array is a failure and stays as it was; an empty or blank file starts a new
-/// array.
-fn append_array_element(path: &Path, element: &str) -> anyhow::Result<()> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .context("Failed to open the file")?;
-    let length = file
-        .metadata()
-        .context("Failed to read the file's metadata")?
-        .len();
+/// rewriting only the array's end. A file that does not end in an array is a
+/// failure and stays as it was; an empty or blank file starts a new array.
+fn append_array_element(
+    path: &Path,
+    element: &str,
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
+    let (mut file, length) = open_to_append(path)?;
 
-    let Some((closing, last)) = last_non_whitespace(&mut file, length)? else {
-        file.set_len(0).context("Failed to reset the blank file")?;
-        file.seek(SeekFrom::Start(0))
-            .context("Failed to seek to the start")?;
-        return file
-            .write_all(format!("[\n{element}\n]").as_bytes())
-            .context("Failed to write the file");
+    let (keep, separator) = match last_non_whitespace(&mut file, length)? {
+        None => (0, "[\n"),
+        Some((closing, b']')) => match last_non_whitespace(&mut file, closing)? {
+            Some((position, b'[')) => (position + 1, "\n"),
+            Some((position, _)) => (position + 1, ",\n"),
+            None => anyhow::bail!("The file does not hold a JSON array, so it was left unchanged"),
+        },
+        Some(_) => {
+            anyhow::bail!("The file does not end in a JSON array, so it was left unchanged")
+        }
     };
-    if last != b']' {
-        anyhow::bail!("The file does not end in a JSON array, so it was left unchanged");
-    }
-    let (keep, separator) = match last_non_whitespace(&mut file, closing)? {
-        Some((position, b'[')) => (position + 1, "\n"),
-        Some((position, _)) => (position + 1, ",\n"),
-        None => anyhow::bail!("The file does not hold a JSON array, so it was left unchanged"),
-    };
+    replace_end(
+        &mut file,
+        keep,
+        format!("{separator}{element}\n]").as_bytes(),
+        write,
+    )
+}
 
-    file.set_len(keep)
-        .context("Failed to truncate the array's end")?;
-    file.seek(SeekFrom::End(0))
-        .context("Failed to seek to the end")?;
-    file.write_all(format!("{separator}{element}\n]").as_bytes())
-        .context("Failed to append to the file")
+/// Replaces everything after the first `keep` bytes of `file` with `bytes`,
+/// which `write` puts there. When that fails, the replaced bytes are put back:
+/// they need no new space, so a full disk does not stop it.
+fn replace_end(
+    file: &mut File,
+    keep: u64,
+    bytes: &[u8],
+    write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+) -> anyhow::Result<()> {
+    let mut replaced = Vec::new();
+    file.seek(SeekFrom::Start(keep))
+        .and_then(|_| file.read_to_end(&mut replaced))
+        .and_then(|_| file.seek(SeekFrom::Start(keep)))
+        .context("Failed to read the end of the file")?;
+
+    let Err(error) = write(file, bytes).and_then(|()| file.set_len(keep + bytes.len() as u64))
+    else {
+        return Ok(());
+    };
+    let error = anyhow::Error::new(error).context("Failed to append to the file");
+    let put_back = file
+        .seek(SeekFrom::Start(keep))
+        .and_then(|_| file.write_all(&replaced))
+        .and_then(|()| file.set_len(keep + replaced.len() as u64));
+    Err(match put_back {
+        Ok(()) => error,
+        Err(put_back) => error.context(format!(
+            "The end of the file is damaged and could not be put back ({put_back})"
+        )),
+    })
 }
 
 /// The position and value of the last byte before `end` that is not ASCII
@@ -379,6 +483,168 @@ mod tests {
 
         assert!(format!("{error:#}").contains("left unchanged"), "{error:#}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), existing);
+    }
+
+    /// Writes the first half of `bytes`, then fails as a full disk does.
+    fn write_half(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+        file.write_all(&bytes[..bytes.len() / 2])?;
+        Err(io::Error::from(io::ErrorKind::StorageFull))
+    }
+
+    #[rstest]
+    #[case::an_array("[\n  {\n    \"message_content\": \"a\"\n  }\n]")]
+    #[case::an_array_with_a_long_tail(&format!("[\n  1\n]{}\n", " ".repeat(10_000)))]
+    #[case::an_empty_array("[]")]
+    #[case::a_blank_file("  \n")]
+    #[case::an_empty_file("")]
+    fn a_failed_append_leaves_a_condensed_json_file_as_it_was(#[case] existing: &str) {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("messages.json");
+        std::fs::write(&path, existing).unwrap();
+        let array = serde_json::to_string_pretty(&["b".repeat(20_000)]).unwrap();
+
+        let error = write_condensed_json(&path, &array, true, write_half).unwrap_err();
+        let after_the_failure = std::fs::read_to_string(&path).unwrap();
+        write_message(
+            &path,
+            &message("0", 1, "c"),
+            layout(ExportFormat::Json, false, true),
+        )
+        .unwrap();
+
+        let source = error.downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(after_the_failure, existing);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let last = parsed.as_array().unwrap().last().unwrap();
+        assert_eq!(last["message_content"], "c");
+    }
+
+    #[test]
+    fn an_end_that_cannot_be_put_back_is_named_beside_the_first_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("messages.json");
+        std::fs::write(&path, "[\n  1\n]").unwrap();
+
+        let error = write_condensed_json(&path, "[\n  2\n]", true, |file, _| {
+            *file = File::open(&path)?;
+            Err(io::Error::from(io::ErrorKind::StorageFull))
+        })
+        .unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("The end of the file is damaged and could not be put back"),
+            "{error:#}"
+        );
+        let source = error.downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::StorageFull);
+    }
+
+    #[test]
+    fn a_failed_first_write_leaves_no_condensed_json_file() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("messages.json");
+
+        let result = write_condensed_json(&path, "[\n  1\n]", false, write_half);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    /// Writes a message with a long body to a condensed file and fails halfway.
+    fn write_message_halfway(
+        path: &Path,
+        format: ExportFormat,
+        include_metadata: bool,
+    ) -> anyhow::Error {
+        let shape = Shape {
+            include_metadata,
+            condense: true,
+        };
+        write_record_with(
+            path,
+            &message("s", 1, &"b".repeat(20_000)),
+            &TestLayout,
+            format,
+            shape,
+            write_half,
+        )
+        .unwrap_err()
+    }
+
+    #[rstest]
+    #[case::csv(ExportFormat::Csv, true, "source,body\ns,a\n", "s,c\n")]
+    #[case::csv_body_only(ExportFormat::Csv, false, "message_content\na\n", "c\n")]
+    #[case::an_empty_csv(ExportFormat::Csv, true, "", "source,body\ns,c\n")]
+    #[case::txt(ExportFormat::Txt, true, "details:a", "\n\ndetails:c")]
+    #[case::txt_body_only(ExportFormat::Txt, false, "a", "\nc")]
+    #[case::an_empty_txt(ExportFormat::Txt, false, "", "\nc")]
+    fn a_failed_append_leaves_a_condensed_txt_or_csv_file_as_it_was(
+        #[case] format: ExportFormat,
+        #[case] include_metadata: bool,
+        #[case] existing: &str,
+        #[case] next_append: &str,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("messages");
+        std::fs::write(&path, existing).unwrap();
+
+        let error = write_message_halfway(&path, format, include_metadata);
+        let after_the_failure = std::fs::read_to_string(&path).unwrap();
+        write_message(
+            &path,
+            &message("s", 2, "c"),
+            layout(format, include_metadata, true),
+        )
+        .unwrap();
+
+        let source = error.downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(after_the_failure, existing);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            format!("{existing}{next_append}")
+        );
+    }
+
+    #[rstest]
+    fn a_failed_first_write_leaves_no_condensed_file(
+        #[values(ExportFormat::Txt, ExportFormat::Csv, ExportFormat::Json)] format: ExportFormat,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+
+        write_message_halfway(&root.path().join("messages"), format, true);
+
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[rstest]
+    #[case::csv(ExportFormat::Csv, true, "source,body\ns,a\ns,\"b,\"\"\"\n")]
+    #[case::csv_body_only(ExportFormat::Csv, false, "message_content\na\n\"b,\"\"\"\n")]
+    #[case::txt(ExportFormat::Txt, true, "details:a\n\ndetails:b,\"")]
+    #[case::txt_body_only(ExportFormat::Txt, false, "a\nb,\"")]
+    fn a_condensed_txt_or_csv_file_holds_each_message_in_order(
+        #[case] format: ExportFormat,
+        #[case] include_metadata: bool,
+        #[case] expected: &str,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("messages");
+
+        for (number, body) in [(1, "a"), (2, "b,\"")] {
+            write_message(
+                &path,
+                &message("s", number, body),
+                layout(format, include_metadata, true),
+            )
+            .unwrap();
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]

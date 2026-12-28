@@ -1,10 +1,11 @@
 use super::*;
 use crate::test_harness::builders::{
-    HOME_BROKER, at, broker_up, connect, containing, delivery, home_open, prepare, profile, state,
-    stopped,
+    HOME_BROKER, at, broker_up, connect, containing, delivery, done, home_open, prepare, profile,
+    state, stopped,
 };
 use common_gui_capture::quit::STILL_FINISHING_AFTER;
 use common_gui_rune::tokens::{INSPECTOR_MAX, INSPECTOR_MIN, WORKSPACE_MIN};
+use mqtt_core::session::SessionEnd;
 use rstest::rstest;
 use std::path::Path;
 
@@ -405,6 +406,36 @@ fn a_running_save_holds_the_quit_until_it_answers() {
 
     assert!(closed.effects.is_empty());
     assert!(matches!(saved.effects.as_slice(), [Effect::Quit]));
+}
+
+#[test]
+fn a_save_that_fails_after_the_close_brings_the_window_back_with_the_failure() {
+    let mut s = saving();
+    s.apply(Input::WindowClosed(at()));
+
+    let out = s.apply(Input::ConfigSaved(Err("disk full".to_owned())));
+
+    assert!(matches!(out.effects.as_slice(), [Effect::ReopenWindow]));
+    assert!(!s.window_is_closed());
+    assert_eq!(toast_texts(&s), ["Could not save the profile: disk full"]);
+}
+
+#[test]
+fn a_session_that_fails_after_force_quit_opens_no_window() {
+    let mut s = connected();
+    s.apply(Input::WindowClosed(at()));
+    s.apply(Input::Tick(overdue()));
+    s.apply(Input::ForceQuit);
+    s.apply(Input::WindowClosed(overdue()));
+
+    let waited = s.apply(Input::Tick(
+        overdue() + STILL_FINISHING_AFTER + chrono::TimeDelta::seconds(1),
+    ));
+    let out = s.apply(done(0, SessionEnd::Failed("disk full".to_owned()), 1));
+
+    assert!(waited.effects.is_empty(), "{:?}", waited.effects);
+    assert!(matches!(s.connection, ConnectionState::Failed(_)));
+    assert!(out.effects.is_empty(), "{:?}", out.effects);
 }
 
 #[test]

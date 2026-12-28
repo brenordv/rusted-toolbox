@@ -106,6 +106,9 @@ The statistics change one time each second. The counts start at zero with each C
 | Topics | The number of topics that sent a message. Topics with the same first 256 bytes count as one. A `+` means that there are more topics. |
 | UI dropped | The messages that the window missed under a high load, with the ones that the read rules hide. The archive holds them. |
 
+A count of a million or more shows in a short form, such as `395.1M`. Hold the pointer over the tile
+to see the whole number.
+
 The Received list names the 20 topics with the most messages. **Other topics** counts the rest.
 
 ### Message list
@@ -114,6 +117,8 @@ The Received list names the 20 topics with the most messages. **Other topics** c
   holds the older ones.
 - The columns are Received, Topic, QoS, Retained, Size, and Preview. A pin marks a retained
   message. The size is the size of the payload as the broker sent it.
+- The Preview column hides when the list is too narrow for it, for example beside the inspector in a
+  small window. The inspector shows the body.
 - The times are UTC. The inspector also shows the local time.
 - At the bottom, the list follows the new messages. When you scroll up, the list stays in place,
   and the **new** button takes you back to the newest message.
@@ -164,7 +169,7 @@ The Export section reads the archive of the data folder. It works with a session
 ### Search the archive
 
 1. Fill in one or more of the fields in the sidebar.
-2. Press **Search**.
+2. Press **Search**, or press Return in a field.
 
 | Field | Selects |
 |---|---|
@@ -197,7 +202,7 @@ the list did not load. The export does not use a field that you changed after th
 | Include metadata | Writes the topic, the receive time, and the other details with the body. |
 | One file per month | Writes one file for each month, not one file for each message. |
 | Local time | Uses the local time, not UTC, in the names of the folders and the files. |
-| Skip already exported | Skips a message that was exported before, in any format or folder, unless its file is gone. |
+| Skip already exported | Skips an exported message when its file exists in the destination. With One file per month, it skips every exported message, in any format or folder. |
 | Destination | The folder for the files. The default is `exports` in the data folder. |
 
 mqtt-gui does not save these settings in a profile. The bar at the bottom counts the exported, the
@@ -252,7 +257,7 @@ The line next to the **Publish** button shows the status:
 
 | Status | Meaning |
 |---|---|
-| Not ready to publish | A field is empty or has a problem. The line shows what the button publishes when you correct it. |
+| Not ready to publish | A field is empty or has a problem. The line shows what the button publishes when you correct it. While a profile loads, the line shows "A profile is loading". |
 | Ready to publish | What the button publishes, and to which topic. |
 | Some fields need fixing | The number of fields with a problem. |
 | Connecting | mqtt-gui connects to the broker. Each publish has its own connection and its own client id. |
@@ -333,7 +338,9 @@ when the message files are written, the export files are complete, and the publi
 takes more than 30 seconds, the window opens again with **Force quit**. The stored messages stay in
 the archive after a forced quit.
 
-If the session, the export, or the publish failed, the window opens again and shows the error.
+If the session, an export, a save of a profile, or the publish failed, the window opens again and
+shows the error. This includes a save, and an export of one message, that was still running when you
+closed the window.
 
 ## Failures
 
@@ -365,6 +372,8 @@ The notifications are at the bottom right of the window, with the newest one in 
   the focus. In a field, Option+T types a character.
 - Tab and Shift+Tab then move between the buttons of the notifications. While the sheet is open, Tab
   in the sheet does not go to the notifications.
+- The notifications do not cover the buttons at the bottom of an open sheet. They can cover the fields
+  and the close button of the sheet. To use a covered part, close the notifications.
 - When the same notification occurs again, the window does not add a second one.
 - While the details of a notification are open, new notifications wait.
 
@@ -376,6 +385,7 @@ The notifications are at the bottom right of the window, with the newest one in 
 | Ctrl+Enter (Cmd+Enter on macOS) in the Publish section | Presses Publish. |
 | Return in the sheet | Presses Connect, or Done when the sheet sets the broker of a publish. In Topic filters, it adds a line. |
 | Return in the message body | Adds a line. |
+| Return in a field of the archive search | Starts the search, in the Export section. |
 | Escape | Closes the sheet, the error details, or the open popover, and folds the notifications. In Filter rows, it clears the text. In a message list, it clears the selection. |
 | Ctrl+F (Cmd+F on macOS) | Moves the focus to Filter rows, in the Read section. |
 | Down in Filter rows | Moves the focus to the message list. |

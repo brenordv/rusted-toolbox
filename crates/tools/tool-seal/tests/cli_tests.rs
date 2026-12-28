@@ -371,6 +371,17 @@ fn recipients_file_encrypts_and_explicit_dash_output_streams_to_stdout() {
 }
 
 #[test]
+fn flags_that_print_to_stdout_are_refused_when_stdout_holds_the_data() {
+    for flag in ["--app-header", "--log-to-console"] {
+        let output = run_tool(&[flag, "keygen"]);
+
+        assert_eq!(output.status.code(), Some(2), "{}", stderr_of(&output));
+        assert_eq!(stdout_of(&output), "");
+        assert!(stderr_of(&output).contains(flag), "{}", stderr_of(&output));
+    }
+}
+
+#[test]
 fn watch_without_required_directories_is_a_usage_error() {
     let output = run_tool(&["watch"]);
 

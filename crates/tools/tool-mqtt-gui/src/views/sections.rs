@@ -9,6 +9,7 @@ use crate::state::{
     AppState, ConnectionState, Failure, FailureStage, Input, Job, Section, SheetPurpose,
     still_finishing_text,
 };
+use common_gui_capture::views::ended_sentence;
 use common_gui_rune::notices::details_button;
 use common_gui_rune::tokens::CAPTION_ROW_HEIGHT;
 use common_gui_rune::{icons, parts};
@@ -22,7 +23,7 @@ pub(super) const PUBLISH_RUNNING: &str = "A publish is running";
 /// The content area of the open section.
 pub fn content(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     let (key, area) = match s.section {
-        Section::Read => ("read", read_area(s, k, dark, layer)),
+        Section::Read => ("read", read_area(s, cx, k, dark, layer)),
         Section::Export => ("export", export::content(s, cx, k, dark, layer)),
         Section::Publish => ("publish", publish::content(s, k, layer)),
     };
@@ -102,7 +103,7 @@ pub(super) fn live_list_shows(s: &AppState) -> bool {
     connected && s.waited().is_none()
 }
 
-fn read_area(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
+fn read_area(s: &AppState, cx: &Cx<AppState>, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(waited) = s.waited() {
         return still_finishing(k, waited);
     }
@@ -136,7 +137,7 @@ fn read_area(s: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
             ..
         } => retrying(k, error),
         ConnectionState::Connected { subscription, .. } => {
-            read::content(s, k, dark, *subscription, layer)
+            read::content(s, cx, k, dark, *subscription, layer)
         }
         ConnectionState::Stopping { .. } => parts::empty_state(
             k,
@@ -212,14 +213,5 @@ pub(super) fn topic_filters(count: usize) -> String {
     match count {
         1 => "1 topic filter".to_owned(),
         count => format!("{count} topic filters"),
-    }
-}
-
-/// `text` ending as a sentence, so another one can follow it.
-pub(super) fn ended_sentence(text: &str) -> String {
-    if text.ends_with(['.', '!', '?', '…']) {
-        text.to_owned()
-    } else {
-        format!("{text}.")
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::{Input, SheetPurpose};
 use crate::test_harness::builders::{
-    HOME_BROKER, containing, home_open, launch_folder, profile, state, with_profiles,
+    HOME_BROKER, at, containing, home_open, launch_folder, profile, state, with_profiles,
 };
 use rstest::rstest;
 
@@ -242,6 +242,24 @@ fn a_failed_create_keeps_the_row_and_says_so() {
 
     assert!(row_is_open(&s));
     assert!(matches!(&s.save_status, SaveStatus::Failed(text) if text == "disk full"));
+    assert_eq!(
+        s.notices().toasts().entries()[0].options.text,
+        "Could not save the profile: disk full"
+    );
+}
+
+#[test]
+fn a_create_that_fails_after_the_close_brings_the_window_back_with_the_failure() {
+    let mut s = row_open(with_profiles(state()), "second");
+    let request = created(s.apply(Input::CreateProfilePressed));
+    s.apply(Input::WindowClosed(at()));
+
+    let out = s.apply(Input::ProfileCreated {
+        request: request.request,
+        result: Err("disk full".to_owned()),
+    });
+
+    assert!(matches!(out.effects.as_slice(), [Effect::ReopenWindow]));
     assert_eq!(
         s.notices().toasts().entries()[0].options.text,
         "Could not save the profile: disk full"

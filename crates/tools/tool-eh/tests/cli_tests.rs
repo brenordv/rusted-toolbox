@@ -1335,8 +1335,7 @@ async fn a_working_folder_moved_into_the_workspace_is_a_profile() {
 #[cfg(unix)]
 mod interrupt {
     use super::*;
-    use std::io::Read;
-    use std::process::{ChildStdout, Stdio};
+    use std::process::Stdio;
 
     const PARTITIONS: i64 = 200;
     const PER_PARTITION: i64 = 100;
@@ -1379,16 +1378,17 @@ mod interrupt {
         store.close().await.unwrap();
     }
 
-    /// Reads `stdout` until `needle` has appeared, returning everything read.
-    fn read_until(stdout: &mut ChildStdout, needle: &str) -> Vec<u8> {
-        let mut seen = Vec::new();
-        let mut buffer = [0_u8; 4096];
-        while !String::from_utf8_lossy(&seen).contains(needle) {
-            let read = stdout.read(&mut buffer).unwrap();
-            assert_ne!(read, 0, "eh closed stdout before printing {needle:?}");
-            seen.extend_from_slice(&buffer[..read]);
+    /// Waits until `folder` holds a file: the first sign of a running export,
+    /// whose progress line reaches a pipe only at the end.
+    fn wait_for_a_file(folder: &Path) {
+        let started = std::time::Instant::now();
+        while files_under(folder).is_empty() {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "eh exported no file in 60 s"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        seen
     }
 
     /// The exported count from the summary line
@@ -1411,7 +1411,8 @@ mod interrupt {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join(".eh-data");
         seed_many(&data).await;
-        let mut child = Command::new(EXE)
+        let exports = data.join("exports");
+        let child = Command::new(EXE)
             .args(["export"])
             .current_dir(root.path())
             .env("EH_WORKSPACE", root.path().join("profiles"))
@@ -1422,26 +1423,24 @@ mod interrupt {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut stdout = child.stdout.take().unwrap();
-        let mut seen = read_until(&mut stdout, "Exported: ");
+        wait_for_a_file(&exports);
 
         let signalled = Command::new("kill")
             .args(["-INT", &child.id().to_string()])
             .status()
             .unwrap();
-        stdout.read_to_end(&mut seen).unwrap();
-        let status = child.wait().unwrap();
+        let output = child.wait_with_output().unwrap();
 
         assert!(signalled.success());
-        let stdout = String::from_utf8_lossy(&seen).into_owned();
-        assert_eq!(status.code(), Some(130), "{stdout}");
+        let stdout = stdout_of(&output);
+        assert_eq!(output.status.code(), Some(130), "{stdout}");
         assert!(
             stdout.contains("Cancelled; every written file is complete."),
             "{stdout}"
         );
         let exported = summary_exported_count(&stdout);
         assert!(exported < SEEDED, "the export ran to the end: {stdout}");
-        let written = files_under(&data.join("exports"));
+        let written = files_under(&exports);
         assert_eq!(written.len() as u64, exported);
     }
 }

@@ -536,6 +536,110 @@ async fn a_csproj_line_names_its_central_versions_file() {
     );
 }
 
+const APP_WITH_SERILOG: &str =
+    "<Project><ItemGroup><PackageReference Include=\"Serilog\" /></ItemGroup></Project>";
+
+fn central_versions(items: &str) -> String {
+    format!("<Project><ItemGroup>{items}</ItemGroup></Project>")
+}
+
+#[tokio::test]
+async fn a_finding_in_the_second_central_version_of_a_csproj_ends_vulnerable() {
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "App.csproj", APP_WITH_SERILOG);
+    write(
+        root.path(),
+        "Directory.Packages.props",
+        &central_versions(
+            "<PackageVersion Include=\"Serilog\" Version=\"4.2.0\" Condition=\"'$(TargetFramework)' == 'net8.0'\" />\
+             <PackageVersion Include=\"Serilog\" Version=\"3.1.1\" Condition=\"'$(TargetFramework)' == 'net6.0'\" />",
+        ),
+    );
+    let server = osv_answering(json!([{}, {"vulns": [{"id": "GHSA-1"}]}]));
+    server.route(
+        "GET",
+        "/v1/vulns/GHSA-1",
+        Reply::json(200, &json!({"id": "GHSA-1"})),
+    );
+
+    let (end, _) = run_in(
+        root.path(),
+        file_args(Format::Text, "App.csproj"),
+        server.base(),
+        closed_port(),
+    )
+    .await;
+
+    assert_eq!(end.unwrap(), RunEnd::Reported(ExitCode::Vulnerable));
+    let queries = server.received_at(QUERYBATCH)[0].json()["queries"].clone();
+    assert_eq!(queries[0]["version"], "4.2.0");
+    assert_eq!(queries[1]["version"], "3.1.1");
+}
+
+#[tokio::test]
+async fn a_finding_in_a_version_item_of_the_project_ends_vulnerable() {
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "App.csproj",
+        "<Project><ItemGroup><PackageReference Include=\"Serilog\" /><PackageVersion Update=\"Serilog\" Version=\"3.1.1\" /></ItemGroup></Project>",
+    );
+    write(
+        root.path(),
+        "Directory.Packages.props",
+        &central_versions("<PackageVersion Include=\"Serilog\" Version=\"4.2.0\" />"),
+    );
+    let server = osv_answering(json!([{}, {"vulns": [{"id": "GHSA-1"}]}]));
+    server.route(
+        "GET",
+        "/v1/vulns/GHSA-1",
+        Reply::json(200, &json!({"id": "GHSA-1"})),
+    );
+
+    let (end, _) = run_in(
+        root.path(),
+        file_args(Format::Text, "App.csproj"),
+        server.base(),
+        closed_port(),
+    )
+    .await;
+
+    assert_eq!(end.unwrap(), RunEnd::Reported(ExitCode::Vulnerable));
+    let queries = server.received_at(QUERYBATCH)[0].json()["queries"].clone();
+    assert_eq!(queries[0]["version"], "4.2.0");
+    assert_eq!(queries[1]["version"], "3.1.1");
+}
+
+#[tokio::test]
+async fn a_wildcard_update_of_central_versions_ends_incomplete() {
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "App.csproj", APP_WITH_SERILOG);
+    write(
+        root.path(),
+        "Directory.Packages.props",
+        &central_versions(
+            "<PackageVersion Include=\"Serilog\" Version=\"4.2.0\" /><PackageVersion Update=\"Seri*\" Version=\"3.1.1\" />",
+        ),
+    );
+    let server = osv_answering(json!([{}]));
+
+    let (end, text) = run_in(
+        root.path(),
+        file_args(Format::Text, "App.csproj"),
+        server.base(),
+        closed_port(),
+    )
+    .await;
+
+    assert_eq!(end.unwrap(), RunEnd::Reported(ExitCode::Incomplete));
+    assert!(
+        text.starts_with(
+            "App.csproj: 1 package, 1 not checked, versions from Directory.Packages.props\n"
+        ),
+        "{text}"
+    );
+}
+
 fn following_links(format: Format) -> DepCheckArgs {
     DepCheckArgs {
         input: Input::All { follow_links: true },

@@ -4,6 +4,8 @@
 - The errors for a key that does not parse name the kind of key to use, and say that the older X25519
   kind is refused. The error for a recipient also shows the expected `age1pq1...` form.
 - The readme and the comments describe the post-quantum keys. They still described X25519 keys.
+- `keys::load_identities` and `keys::parse_recipients` read files in UTF-8 with a byte order mark and
+  in UTF-16 with one. The error for a file in another encoding names the path and no content.
 
 ## 2.0.0
 - Built on `age` 0.13.0, with age's hybrid post-quantum keys (`age::pq`, ML-KEM-768 plus

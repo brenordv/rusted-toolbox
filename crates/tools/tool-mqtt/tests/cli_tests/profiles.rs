@@ -111,7 +111,7 @@ fn save_config_round_trip() {
         "{header}"
     );
     assert!(
-        header.contains("  - Client id: generated per connection"),
+        header.contains("  - Client id: generated per run"),
         "{header}"
     );
     assert!(header.contains("  - config.json: used"), "{header}");

@@ -24,9 +24,12 @@ impl RulesSlot<AppState> for ReadRules {
     }
 }
 
+/// The viewport the capture rules scroll in.
+pub const SCROLL_KEY: &str = "capture-rules-scroll";
+
 const FORM_KEYS: FormPaneKeys = FormPaneKeys {
     form: "capture-rules",
-    scroll: "capture-rules-scroll",
+    scroll: SCROLL_KEY,
 };
 
 pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -77,7 +80,8 @@ pub fn sidebar(s: &AppState, cx: &Cx<AppState>, k: &Kit, layer: &mut Vec<El>) ->
     if let Some(note) = connection_note(&s.connection) {
         actions.push(parts::caption(k, note));
     }
-    form_pane(cx, k, FORM_KEYS, form, actions, None)
+    let scroll = &s.scroll.rules_form;
+    form_pane(cx, k, FORM_KEYS, form, actions, Some(scroll))
 }
 
 /// Where applied rules go, when that is not the running session.

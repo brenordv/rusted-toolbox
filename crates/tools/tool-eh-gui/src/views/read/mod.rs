@@ -7,6 +7,7 @@ mod strip;
 pub use strip::PARTITIONS_SCROLL_KEY;
 
 use super::message_list::READ_LIST;
+use super::sections;
 use crate::app::dispatch;
 use crate::read::ReadInput;
 use crate::state::{AppState, Input, ListSection};
@@ -16,7 +17,7 @@ use common_gui_capture::views::list::message_list;
 use common_gui_capture::views::search::{LiveListSlot, evicted_caption, search_bar};
 use common_gui_rune::{icons, parts};
 use eh_core::models::CapturedMessage;
-use rune::{El, col};
+use rune::{Cx, El, col};
 use rune_kit::Kit;
 
 /// The Read section's live list.
@@ -40,7 +41,14 @@ impl LiveListSlot<AppState, CapturedMessage> for ReadList {
     }
 }
 
-pub fn content(s: &AppState, k: &Kit, dark: bool, partitions: usize, layer: &mut Vec<El>) -> El {
+pub fn content(
+    s: &AppState,
+    cx: &Cx<AppState>,
+    k: &Kit,
+    dark: bool,
+    partitions: usize,
+    layer: &mut Vec<El>,
+) -> El {
     let list = &s.read.list;
     let mut area = col()
         .key("read-live")
@@ -64,13 +72,16 @@ pub fn content(s: &AppState, k: &Kit, dark: bool, partitions: usize, layer: &mut
             "waiting",
             &icons::ANTENNA,
             "Waiting for messages",
-            &format!("Reading {partitions} partitions. New messages appear here as they arrive."),
+            &format!(
+                "Reading {}. New messages appear here as they arrive.",
+                sections::partitions(partitions)
+            ),
             None,
         ));
     }
     area.child(message_list(
         s,
-        k,
+        cx,
         dark,
         ListSection::Read,
         &READ_LIST,

@@ -11,6 +11,7 @@ use common_capture_store::archive::{Applied, Archive, ArchiveSpec, ArchiveTxn, M
 use common_capture_store::export::{DiskWriteConfig, DiskWriter, ExportOutcome};
 use common_capture_store::names::{KeyNames, ToolNames, display_source};
 use common_capture_store::paths::DataPaths;
+use tracing::warn;
 
 /// mqtt's binaries and its file names in a data folder. The files are mqtt's own, so a folder
 /// that another capture tool also uses keeps the two tools' files apart.
@@ -112,6 +113,56 @@ impl MessageSink for ArchiveSink {
         self.disk.after_store(&message, outcome).await?;
         Ok(message)
     }
+
+    /// One archive write numbers and stores the whole batch, up to the first message the archive
+    /// refuses; then the dump of each stored message is written or queued. The refusal is the
+    /// error, else the first dump that could not be written. A dump that fails beside another
+    /// error is logged.
+    async fn store_all(
+        &self,
+        batch: Vec<ReceivedMessage>,
+    ) -> (Vec<MqttMessage>, Option<anyhow::Error>) {
+        let written = self.archive.write(move |txn| store_batch(txn, batch)).await;
+        let (numbered, mut error) = match written {
+            Ok(written) => written,
+            Err(error) => return (Vec::new(), Some(error)),
+        };
+
+        let mut stored = Vec::with_capacity(numbered.len());
+        for (message, outcome) in numbered {
+            if let Err(failed) = self.disk.after_store(&message, outcome).await {
+                if error.is_some() {
+                    warn!(error = %format!("{failed:#}"), "A message file could not be written");
+                } else {
+                    error = Some(failed);
+                }
+            }
+            stored.push(message);
+        }
+        (stored, error)
+    }
+}
+
+/// What [`store_batch`] wrote, in order, and the refusal that ended it early.
+type StoredBatch = (Vec<(MqttMessage, StoreOutcome)>, Option<anyhow::Error>);
+
+/// Stores `batch` in its order with [`store_numbered`] and stops at the first refusal. The
+/// refusal is part of the value: the messages before it are written and must be committed.
+///
+/// # Errors
+/// Fails only when the archive cannot be read or written, which fails the whole batch.
+fn store_batch(
+    txn: &mut ArchiveTxn<'_, MqttMessage>,
+    batch: Vec<ReceivedMessage>,
+) -> anyhow::Result<Applied<StoredBatch>> {
+    let mut stored = Vec::with_capacity(batch.len());
+    for received in batch {
+        match store_numbered(txn, received)? {
+            Applied::Done(numbered) => stored.push(numbered),
+            Applied::Refused(refused) => return Ok(Applied::Done((stored, Some(refused)))),
+        }
+    }
+    Ok(Applied::Done((stored, None)))
 }
 
 /// Stores `received` at the sequence after the archive's last one and writes that sequence back

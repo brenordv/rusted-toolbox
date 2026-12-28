@@ -62,29 +62,22 @@ pub fn strip(s: &AppState, k: &Kit, layer: &mut Vec<El>) -> El {
         .py(SPACE_MD)
         .children(tiles);
     if stats.ui_dropped > 0 {
-        strip = strip.child(
-            tile(
-                k,
-                "stat-ui-dropped",
-                "UI dropped",
-                Metric {
-                    warning: true,
-                    ..count(stats.ui_dropped)
-                },
-                8,
-            )
-            .help(
-                "Messages the window missed because it fell behind, the ones the read rules hide \
-                 included; every message is in the archive.",
-            ),
+        let dropped = Metric {
+            warning: true,
+            ..count(stats.ui_dropped)
+        };
+        let help = dropped.help(
+            "Messages the window missed because it fell behind, the ones the read rules hide \
+             included; every message is in the archive.",
         );
+        strip = strip.child(tile(k, "stat-ui-dropped", "UI dropped", dropped, 8).help(help));
     }
     strip
 }
 
-/// A tile that assistive technology reads as its label and its value.
+/// A tile that assistive technology reads as its label and its whole value.
 fn tile(k: &Kit, key: &str, label: &str, value: Metric, order: usize) -> El {
-    let name = format!("{label} {}", value.text);
+    let name = format!("{label} {}", value.full.as_ref().unwrap_or(&value.text));
     parts::stat_tile(k, key, label, value, order)
         .role("group")
         .label(name)

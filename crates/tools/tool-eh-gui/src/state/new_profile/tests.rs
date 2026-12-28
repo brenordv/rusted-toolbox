@@ -1329,6 +1329,26 @@ fn a_window_closed_while_the_profile_saves_quits_once_the_answer_lands() {
     assert!(quits(&answered));
 }
 
+#[test]
+fn a_profile_save_that_fails_after_the_close_brings_the_window_back_with_the_failure() {
+    let (mut s, request) = creating();
+    s.apply(Input::WindowClosed(Utc::now()));
+
+    let answered = s.apply(Input::ProfileCreated {
+        request,
+        result: Err("disk full".to_owned()),
+    });
+
+    assert!(matches!(
+        answered.effects.as_slice(),
+        [Effect::ReopenWindow]
+    ));
+    assert_eq!(
+        s.toasts().entries()[0].options.text,
+        "Could not save profile orders-new: disk full"
+    );
+}
+
 #[rstest::rstest]
 #[case::created(false, "Profile saved")]
 #[case::not_switched(true, "Profile not switched")]

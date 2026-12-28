@@ -167,7 +167,8 @@ A `ListSpec` is a `static` of the app. It names the columns, the keys, and the r
 says whether the list follows its last row.
 
 - `ColumnWidth::Fixed` gives a width in points. `ColumnWidth::Grow` gives a share of the free
-  width, and a minimum.
+  width, and a minimum. `ColumnWidth::GrowOrHide` is the same, but the column hides when the list
+  has no room for the least width of every column. `preview_column` uses it.
 - `time_column`, `size_column`, and `preview_column` make the columns that each tool has.
 - `Cut::Middle` keeps both ends of a value in view, and the value is then the tooltip. The tooltip
   shows 500 characters at most (`TOOLTIP_MAX_CHARS`). `views::whole_text_tooltip` makes the same
@@ -243,7 +244,7 @@ the name of a tool does not match them.
 
 | Feature | Adds |
 |---|---|
-| `test-harness` | `bridge::test_support`, `StoreSlot::seat`, and the same feature of `common-gui-rune`, for the tests of a tool |
+| `test-harness` | `bridge::test_support`, `StoreSlot::seat`, `test_log`, and the same feature of `common-gui-rune`, for the tests of a tool |
 | `demo` | `EngineSession::idle`, a session without an engine, for a demo binary |
 
 Enable `test-harness` in `[dev-dependencies]` or behind a dev-only feature of the tool. Release

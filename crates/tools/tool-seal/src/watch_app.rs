@@ -127,13 +127,16 @@ fn run_startup(
 /// Error batches may mean lost events, so each one re-proves confinement
 /// and re-sweeps; a dead event channel means the watcher thread died and
 /// nothing is being watched, which must end the run loudly rather than
-/// idle forever.
+/// idle forever. The same goes for a watch folder that is gone, which the
+/// watcher does not always report: every turn ends with a look at the folder.
+/// A folder replaced by another one between two looks is not noticed.
 fn event_loop(
     receiver: &Receiver<DebounceEventResult>,
     context: &mut WatchContext,
     totals: &mut RunTotals,
     shutdown: &Arc<AtomicBool>,
 ) -> Result<RunOutcome> {
+    let mut folder_unreadable = false;
     loop {
         if shutdown.load(Ordering::Relaxed) {
             return Ok(RunOutcome::Interrupted);
@@ -150,6 +153,35 @@ fn event_loop(
             Err(RecvTimeoutError::Disconnected) => {
                 bail!("the folder watcher stopped unexpectedly; nothing is being watched anymore");
             }
+        }
+        folder_unreadable = check_watch_folder(&context.watch_dir, folder_unreadable)?;
+    }
+}
+
+/// Whether the watch folder cannot be read right now for a reason other than
+/// being gone. That can pass (a network timeout, for one), so it is a
+/// warning, given only when the previous look was fine (`was_unreadable` is
+/// false).
+///
+/// # Errors
+/// When there is nothing at the path, or something other than a folder. On
+/// Windows a network share that cannot be found counts as nothing.
+fn check_watch_folder(watch_dir: &Path, was_unreadable: bool) -> Result<bool> {
+    match std::fs::metadata(watch_dir) {
+        Ok(metadata) if metadata.is_dir() => Ok(false),
+        Ok(_) => bail!(
+            "the watch folder {} is not a folder anymore; nothing is being watched",
+            watch_dir.display()
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => bail!(
+            "the watch folder {} does not exist anymore; nothing is being watched",
+            watch_dir.display()
+        ),
+        Err(error) => {
+            if !was_unreadable {
+                warn!(path = %watch_dir.display(), error = %error, "cannot read the watch folder; changes in it may be missed");
+            }
+            Ok(true)
         }
     }
 }
@@ -452,6 +484,7 @@ fn print_summary(totals: &RunTotals) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
     use seal_crypto::Identity;
     use seal_crypto::keys::{generate_identity, public_key_of};
     use std::path::PathBuf;
@@ -664,6 +697,65 @@ mod tests {
             event_loop(&receiver, &mut context, &mut totals, &unset_shutdown()).unwrap_err();
 
         assert!(format!("{error:#}").contains("watch folder"));
+    }
+
+    /// A shutdown flag that sets itself after `limit`, so a loop that never fails still ends.
+    fn shutdown_after(limit: Duration) -> Arc<AtomicBool> {
+        let shutdown = unset_shutdown();
+        let flag = Arc::clone(&shutdown);
+        thread::spawn(move || {
+            thread::sleep(limit);
+            flag.store(true, Ordering::Relaxed);
+        });
+        shutdown
+    }
+
+    fn replace_with_a_file(folder: &Path) {
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::write(folder, b"not a folder").unwrap();
+    }
+
+    fn remove(folder: &Path) {
+        std::fs::remove_dir(folder).unwrap();
+    }
+
+    #[rstest]
+    #[case::removed(remove)]
+    #[case::replaced_with_a_file(replace_with_a_file)]
+    fn event_loop_fails_when_the_watch_folder_goes_away(#[case] take_away: fn(&Path)) {
+        let base = tempfile::tempdir().unwrap();
+        let (watch, safe) = fixture_dirs(base.path());
+        let mut context = make_context(&watch, &safe, &generate_identity());
+        let (_sender, receiver) = channel::<DebounceEventResult>();
+        let mut totals = RunTotals::default();
+        let folder = watch.clone();
+        thread::spawn(move || {
+            thread::sleep(SHUTDOWN_POLL * 2);
+            take_away(&folder);
+        });
+
+        let outcome = event_loop(
+            &receiver,
+            &mut context,
+            &mut totals,
+            &shutdown_after(Duration::from_secs(5)),
+        );
+
+        let error = outcome.unwrap_err();
+        assert!(
+            format!("{error:#}").contains(&watch.display().to_string()),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_watch_folder_that_cannot_be_read_for_another_reason_does_not_end_the_run() {
+        let base = tempfile::tempdir().unwrap();
+        let unreadable = Path::new("a name with a \0 byte");
+
+        assert!(check_watch_folder(unreadable, false).unwrap());
+        assert!(check_watch_folder(unreadable, true).unwrap());
+        assert!(!check_watch_folder(base.path(), true).unwrap());
     }
 
     #[test]

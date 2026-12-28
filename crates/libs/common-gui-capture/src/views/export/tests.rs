@@ -21,7 +21,7 @@ use common_gui_rune::tokens::{
     INSPECTOR_MIN, SIDEBAR_WIDTH, SPACE_LG, SPACE_MD, TOOLBAR_HEIGHT, WORKSPACE_MIN,
 };
 use rstest::rstest;
-use rune::{Cx, ElementInfo, Key, Runtime, TextEdit, el};
+use rune::{Cx, ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit, el};
 use rune_kit::TextField;
 
 /// A laid-out edge counts as the same within this many points.
@@ -364,9 +364,12 @@ fn type_text(rt: &mut Runtime<Host>, text: &str) {
     settle(rt);
 }
 
-/// The widest rules with no keyword, so the text field holds an issue.
+/// The widest rules with no keyword and no time that can be read, so every field holds an issue
+/// and the form is too tall for the sidebar.
 fn no_keyword(archive: &mut ArchiveState<TestRecord>) {
     widest_rules(archive);
+    archive.form.time_start.replace_text("yesterday");
+    archive.form.time_end.replace_text("today");
     archive.form.text.replace_text("");
 }
 
@@ -534,6 +537,112 @@ fn the_results_and_the_form_come_back_where_their_scroll_memories_say() {
     assert_eq!(after, before);
 }
 
+/// Puts the focus in the form's field labeled `label` with a press.
+fn focus_field(rt: &mut Runtime<Host>, label: &str) {
+    let inside = format!("{}/", element(rt, FORM_KEY).path);
+    let [x, y, width, height] = rt
+        .elements()
+        .into_iter()
+        .find(|element| {
+            element.path.starts_with(&inside) && element.label.as_deref() == Some(label)
+        })
+        .unwrap_or_else(|| panic!("no field labeled {label}"))
+        .rect;
+    rt.pointer_down(x + width / 2.0, y + height / 2.0);
+    rt.pointer_up(x + width / 2.0, y + height / 2.0);
+    settle(rt);
+}
+
+/// Return with no modifier.
+fn return_key() -> KeyEvent {
+    KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    }
+}
+
+#[rstest]
+#[case::start("Start")]
+#[case::end("End")]
+#[case::keywords("Keywords or pattern")]
+fn return_in_a_field_of_the_form_starts_one_search(#[case] label: &str) {
+    let mut rt = showing(Extra::Absent, widest_rules);
+    focus_field(&mut rt, label);
+
+    rt.key(return_key());
+    for _ in 0..3 {
+        rt.repeat_key(return_key());
+    }
+    settle(&mut rt);
+
+    assert!(
+        matches!(rt.state.effects.as_slice(), [ArchiveEffect::Search(_)]),
+        "{:?}",
+        rt.state.effects
+    );
+    assert!(has_key(&rt, "export-searching"));
+}
+
+#[test]
+fn a_held_return_starts_no_search_once_the_last_one_ended() {
+    let mut rt = showing(Extra::Absent, widest_rules);
+    focus_field(&mut rt, "Start");
+    press_key(&mut rt, Key::Enter);
+    let landed = ArchiveInput::PageLoaded {
+        generation: 1,
+        elapsed_ms: 1,
+        result: Ok(page(messages(3), None)),
+    };
+    deliver(&mut rt, |host, _| {
+        host.archive_input(landed);
+        true
+    });
+
+    rt.repeat_key(return_key());
+    settle(&mut rt);
+
+    assert_eq!(rt.state.effects.len(), 1, "{:?}", rt.state.effects);
+    assert!(has_text(&rt, "3 matches"));
+}
+
+#[test]
+fn return_with_another_modifier_starts_no_search() {
+    let mut rt = showing(Extra::Absent, widest_rules);
+    focus_field(&mut rt, "Start");
+
+    command(&mut rt, Key::Enter);
+
+    assert!(rt.state.effects.is_empty(), "{:?}", rt.state.effects);
+}
+
+#[test]
+fn return_starts_no_search_while_a_field_has_an_issue() {
+    let mut rt = showing(Extra::Absent, |archive| {
+        widest_rules(archive);
+        archive.form.time_end.replace_text("today");
+    });
+    focus_field(&mut rt, "Start");
+
+    press_key(&mut rt, Key::Enter);
+
+    assert!(rt.state.effects.is_empty(), "{:?}", rt.state.effects);
+}
+
+#[test]
+fn return_starts_no_search_while_a_page_loads() {
+    let mut rt = showing(Extra::Absent, |archive| {
+        widest_rules(archive);
+        apply_all(archive, [ArchiveInput::SearchPressed]);
+    });
+    let loading = rt.state.archive.fetch_in_flight();
+    focus_field(&mut rt, "Start");
+
+    press_key(&mut rt, Key::Enter);
+
+    assert!(loading);
+    assert!(rt.state.effects.is_empty(), "{:?}", rt.state.effects);
+}
+
 #[test]
 fn clear_empties_the_form_on_screen_and_keeps_the_results() {
     let mut rt = showing(Extra::Absent, |archive| {
@@ -548,6 +657,22 @@ fn clear_empties_the_form_on_screen_and_keeps_the_results() {
     assert_eq!(before, [true; 3]);
     assert_eq!(fields.map(|label| has_text(&rt, label)), [false; 3]);
     assert!(has_text(&rt, "3 matches"));
+}
+
+#[rstest]
+#[case::one(1, "1 match")]
+#[case::two(2, "2 matches")]
+fn the_line_over_the_results_counts_the_matches(#[case] count: usize, #[case] expected: &str) {
+    let rt = showing(Extra::Absent, |archive| matches_loaded(archive, count));
+
+    let elements = rt.elements();
+
+    let lines: Vec<_> = elements
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .filter(|text| text.starts_with(char::is_numeric) && text.contains("match"))
+        .collect();
+    assert_eq!(lines, [expected]);
 }
 
 #[test]

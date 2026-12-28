@@ -10,6 +10,13 @@ fn get_touch_binary_path() -> &'static str {
     env!("CARGO_BIN_EXE_touch")
 }
 
+/// Creates the empty file `path` for a test that compares its times. Virus
+/// scanners and search indexers read new files at a time of their own, which
+/// moves the access time; an empty file gives them nothing to read.
+fn create_empty_file(path: &std::path::Path) {
+    fs::write(path, "").unwrap();
+}
+
 /// Pins both timestamps of `path` to a fixed past instant and returns the
 /// values read back from the filesystem. Starting from a pinned past instant
 /// makes "updated" and "unchanged" assertions unambiguous regardless of when
@@ -32,11 +39,7 @@ fn pin_file_times(path: &std::path::Path) -> (FileTime, FileTime) {
 fn test_cli_time_option_access_only() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_access.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch with --time=access
@@ -71,11 +74,7 @@ fn test_cli_time_option_access_only() {
 fn test_cli_time_option_modify_only() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_modify.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch with --time=modify
@@ -110,11 +109,7 @@ fn test_cli_time_option_modify_only() {
 fn test_cli_time_option_atime_alias() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_atime.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch with --time=atime (alias for access)
@@ -149,11 +144,7 @@ fn test_cli_time_option_atime_alias() {
 fn test_cli_time_option_mtime_alias() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_mtime.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch with --time=mtime (alias for modify)
@@ -188,11 +179,7 @@ fn test_cli_time_option_mtime_alias() {
 fn test_cli_time_option_use_alias() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_use.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch with --time=use (alias for access)
@@ -227,11 +214,7 @@ fn test_cli_time_option_use_alias() {
 fn test_cli_default_behavior_updates_both() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test_cli_default.txt");
-    fs::write(&file_path, "test content").unwrap();
-
-    // Let any file-content scanner triggered by the write above finish, so a
-    // scan does not bump the access time mid-test, then pin the timestamps.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    create_empty_file(&file_path);
     let (original_atime, original_mtime) = pin_file_times(&file_path);
 
     // Run touch without any time-specific options (should update both)
