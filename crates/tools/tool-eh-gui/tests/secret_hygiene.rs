@@ -23,7 +23,7 @@ use eh_gui::test_harness::services::ServiceCall;
 use eh_gui::views::details::{COPY_KEY, FAILURE_KEY};
 use eh_gui::views::{NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY, NEW_PROFILE_SAVE_KEY};
 use eh_persistence::config::SensitiveValues;
-use eh_persistence::secrets::CONNECTION_STRING_SECRET;
+use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
 use eh_persistence::workspace::Workspace;
 use std::io::Write;
 use std::path::Path;

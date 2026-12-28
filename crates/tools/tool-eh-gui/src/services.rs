@@ -22,6 +22,7 @@ use anyhow::Context;
 use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::paths::{DataPaths, plain_relative};
 use common_capture_store::search::{SearchPage, SearchQuery};
+use common_capture_store::secret_store::SecretsStore;
 use common_gui_rune::window::{GPU_BACKENDS, window_failure};
 use eh_core::connection::EventHubTarget;
 use eh_core::engine::CaptureEngine;
@@ -32,7 +33,6 @@ use eh_persistence::config::{
     resolve_target_with, save_config, with_stored_secrets,
 };
 use eh_persistence::export::WritingSink;
-use eh_persistence::secrets::SecretsStore;
 use eh_persistence::workspace::{ConfigHome, Profile, ProfileName, Workspace};
 use rune::{AppHandle, Tx};
 use std::path::{Path, PathBuf};
@@ -128,7 +128,7 @@ pub fn open_secrets<T>(
     use_store: impl FnOnce(&SecretsStore) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     let gate = SECRETS_GATE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = SecretsStore::open(paths)?;
+    let store = SecretsStore::open(paths, &EH_TOOL)?;
     let result = use_store(&store);
     drop(store);
     drop(gate);

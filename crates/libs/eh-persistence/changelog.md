@@ -6,6 +6,10 @@
   `DataPaths::archive_db`, `secrets_db`, and `ensure_base` take the tool's names (`EH_TOOL`), and
   eh's paths are unchanged. `SearchPage` is generic. `DEFAULT_DATA_FOLDER` is at the crate root,
   with `EH_TOOL` and `EH_KEYS`.
+- Breaking: `SecretsStore` moved to `common_capture_store::secret_store`, and
+  `SecretsStore::open` takes the tool's names. The `secrets` module is now `secret_names`, with
+  `CONNECTION_STRING_SECRET` and `client_secret_name`. The secrets file and its format are
+  unchanged.
 - `MessageStore` is built on `Archive<CapturedMessage>`. Its methods and the archive format are
   unchanged.
 - Log lines from the archive writer, opening and closing the archive, exports, disk writes, and

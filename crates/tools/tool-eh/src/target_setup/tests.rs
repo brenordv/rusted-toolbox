@@ -5,7 +5,7 @@ use eh_persistence::config::{
     AuthMethodConfig, CONFIG_FILE_NAME, ConfigLoad, CredentialKindConfig, StoredSecret,
     TargetConfig, load_config,
 };
-use eh_persistence::secrets::CONNECTION_STRING_SECRET;
+use eh_persistence::secret_names::CONNECTION_STRING_SECRET;
 use eh_persistence::workspace::{ProfileName, Workspace};
 use std::path::PathBuf;
 
@@ -160,7 +160,7 @@ fn save_config_writes_config_json_and_the_secret_and_says_where() {
 
     let saved = std::fs::read_to_string(fixture.root.path().join(CONFIG_FILE_NAME)).unwrap();
     assert!(!saved.contains("SharedAccessKey"), "{saved}");
-    let secrets = SecretsStore::open(&fixture.paths()).unwrap();
+    let secrets = SecretsStore::open(&fixture.paths(), &EH_TOOL).unwrap();
     assert_eq!(
         secrets
             .get(CONNECTION_STRING_SECRET)
@@ -203,7 +203,7 @@ fn a_client_secret_neither_given_nor_stored_fails_with_guidance() {
 #[test]
 fn a_stored_connection_string_is_read_when_none_was_given() {
     let fixture = Fixture::new();
-    SecretsStore::open(&fixture.paths())
+    SecretsStore::open(&fixture.paths(), &EH_TOOL)
         .unwrap()
         .put(
             CONNECTION_STRING_SECRET,
@@ -314,7 +314,7 @@ async fn a_given_hub_is_kept_and_only_the_missing_namespace_is_filled() {
 #[tokio::test]
 async fn re_saving_a_profile_with_only_a_stored_string_leaves_the_names_unfilled() {
     let fixture = Fixture::in_profile().await;
-    SecretsStore::open(&fixture.paths())
+    SecretsStore::open(&fixture.paths(), &EH_TOOL)
         .unwrap()
         .put(CONNECTION_STRING_SECRET, &STRING_WITH_HUB.to_owned().into())
         .unwrap();

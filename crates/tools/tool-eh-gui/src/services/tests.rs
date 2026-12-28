@@ -6,7 +6,7 @@ use common_cli::app_logger::FileLogging;
 use common_utils::string_utils::SecretString;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
 use eh_persistence::config::{AuthMethodConfig, CredentialKindConfig, StoredSecret, TargetConfig};
-use eh_persistence::secrets::{CONNECTION_STRING_SECRET, client_secret_name};
+use eh_persistence::secret_names::{CONNECTION_STRING_SECRET, client_secret_name};
 
 const CONNECTION_STRING: &str = "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=listen;SharedAccessKey=c2VjcmV0;EntityPath=orders";
 
@@ -64,7 +64,7 @@ async fn a_typed_connection_string_resolves_without_the_secrets_file() {
 async fn a_stored_connection_string_resolves_through_the_secrets_file() {
     let root = tempfile::tempdir().unwrap();
     let request = request(connection_string_auth(), SensitiveValues::default(), &root);
-    SecretsStore::open(&request.paths)
+    SecretsStore::open(&request.paths, &EH_TOOL)
         .unwrap()
         .put(
             CONNECTION_STRING_SECRET,
@@ -84,7 +84,7 @@ async fn a_stored_connection_string_resolves_through_the_secrets_file() {
 async fn a_stored_client_secret_is_read_for_its_client() {
     let root = tempfile::tempdir().unwrap();
     let request = request(client_secret_auth(), SensitiveValues::default(), &root);
-    SecretsStore::open(&request.paths)
+    SecretsStore::open(&request.paths, &EH_TOOL)
         .unwrap()
         .put(
             &client_secret_name("client"),
@@ -468,9 +468,9 @@ async fn a_crafted_connection_string_reaches_no_error_surface() {
 fn two_raw_opens_of_one_secrets_file_collide() {
     let root = tempfile::tempdir().unwrap();
     let paths = DataPaths::new(root.path().join("data"));
-    let first = SecretsStore::open(&paths).unwrap();
+    let first = SecretsStore::open(&paths, &EH_TOOL).unwrap();
 
-    let second = SecretsStore::open(&paths);
+    let second = SecretsStore::open(&paths, &EH_TOOL);
 
     assert!(second.is_err());
     drop(first);
@@ -641,7 +641,7 @@ async fn a_created_profile_holds_its_config_and_typed_string_and_lists_ready() {
     let profile = created(answer).unwrap();
     assert_eq!(profile.dir(), workspace.root().join("orders-new"));
     let paths = DataPaths::new(profile.dir().join(".eh-data"));
-    let stored = SecretsStore::open(&paths)
+    let stored = SecretsStore::open(&paths, &EH_TOOL)
         .unwrap()
         .get(CONNECTION_STRING_SECRET)
         .unwrap();

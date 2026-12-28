@@ -6,7 +6,7 @@
 pub mod config;
 pub mod export;
 mod search;
-pub mod secrets;
+pub mod secret_names;
 pub mod store;
 pub mod workspace;
 
