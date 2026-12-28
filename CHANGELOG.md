@@ -43,6 +43,9 @@
 - New tool `mqtt-gui` 1.0.0: a desktop window for MQTT brokers, built on Rune. It connects with the
   engine of `mqtt`, stores every message in the same archive, and opens, saves, and creates the
   same profiles. This version does not list the messages in the window.
+- `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
+  file open for a moment. The tool tries for half a second to replace the file. This applies to
+  each tool that saves through `common-file-utils`.
 - `common-mock-data` 4.0.1: the `sequence` line of the template help names no service. The help
   of `eh send` and of `mqtt publish` shows the new line.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
