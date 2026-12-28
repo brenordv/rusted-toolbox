@@ -263,6 +263,35 @@ Before committing, step through every frame. The demo's paths are short temporar
 inspectors of eh-gui and mqtt-gui print each message's time in UTC and in the machine's local time
 zone.
 
+## Demos on the website
+
+The website in `docs/` does not use the GIFs. It plays an MP4 of a recording, with a WebP poster, and both are
+in `docs/media/`. The name of the two files is the stem of the GIF, except for these recordings:
+
+| Tool | Stem of the GIF | Name in `docs/media/` |
+|---|---|---|
+| dep-check-gui | `check` | `dep-check-gui` |
+| eh-gui | `live--read` | `eh-gui-read` |
+| eh-gui | `seeded-export--export` | `eh-gui-export` |
+| mqtt-gui | `live--read` | `mqtt-gui` |
+| seal-gui | `files-encrypt` | `seal-gui-files-encrypt` |
+| seal-gui | `text-encrypt` | `seal-gui-text-encrypt` |
+| speak | `configured--compose` | `speak-gui` |
+
+The website does not use the other recordings of a tool that is in this table. For `https`, it uses only the
+clip in a browser, `https-browser`. Make the two files again after you record a GIF again:
+
+```bash
+ffmpeg -i crates/tools/tool-b64/.demo/b64.gif -an -c:v libx264 -preset veryslow -crf 24 \
+  -tune animation -movflags +faststart \
+  -vf "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" docs/media/b64.mp4
+ffmpeg -sseof -0.25 -i docs/media/b64.mp4 -frames:v 1 -c:v libwebp -quality 82 \
+  -compression_level 6 docs/media/b64.webp
+```
+
+The poster is the last frame, because the last frame of a terminal demo shows the result. When the last frame
+shows an empty form, take the poster from a different time: use `-ss 6` in place of `-sseof -0.25`.
+
 ## Recording in CI
 
 The committed GIFs are recorded in WSL. The Demos workflow (`.github/workflows/demos.yml`)

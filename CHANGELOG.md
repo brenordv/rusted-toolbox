@@ -58,8 +58,8 @@
   comment in the root `Cargo.toml` gives the reason for each part that stays off.
 - `deny.toml` allows the font license OFL-1.1 for the crate `rune-text-fonts` only. It no longer
   allows `anomalyco/rune` as a git source. Its comment lists the three checks of a Rune update.
-- The new Rune keeps a cache of compiled graphics code outside `~/.rusted-toolbox`. The root readme
-  names the folders. The cache holds no data of the user.
+- The new Rune keeps a cache of compiled graphics code outside `~/.rusted-toolbox`. The file
+  `privacy-and-observability.md` names the folders. The cache holds no data of the user.
 - `alert`, `speak`, `seal-gui`, and `dep-check-gui` log the reason and exit with code 1 when Rune
   cannot create their window. They exited with code 0 and logged nothing.
 - `eh-gui` exits with code 1 when Rune cannot create its window. It exited with code 0.
@@ -125,6 +125,17 @@
 - `mock` takes negative values for `--min` and `--max`, and a birthday matches the age.
 - `mock` and `dep-check` no longer panic when the reader of their output closes the pipe.
 - All tools: `--log-to-console` writes color codes only to a terminal, and it respects `NO_COLOR`.
+- The root readme starts with a table of the tools: the idea, a link to the demo, the interface, and whether
+  the tool reads STDIN, fits in a pipeline, and is ready for an AI agent. The license section is gone from
+  the readme. `LICENSE.md` does not change.
+- The root readme no longer says that you can compare fingerprints in `whisper`. The tool does not show the
+  fingerprint of the other person, so use it on a network that you trust.
+- New page `privacy-and-observability.md`: where the tools connect, where they keep their data, and how to
+  use OpenTelemetry. The section "Where tools keep their data" of the root readme moved to it.
+- New script `convenience-build-windows.ps1`: it builds the tools on Windows and puts them on the PATH of
+  the user.
+- New website in `docs/`, for GitHub Pages: a landing page, a page with all the tools, and a page that goes
+  from a problem to the tools that solve it. It uses no other host, no cookies, and no analytics.
 - Dependency bumps: `rusqlite` 0.43.0 to 0.44.0, `walkdir` 2.5.1 to 3.1.1, `tokio` 1.54.1 to
   1.55.0, `zip` 9.9.0 to 9.10.1, `rustls` 0.23.47 to 0.23.49, `uuid` 1.29.3 to 1.30.0,
   `unicode-segmentation` 1.13.3 to 1.14.0, and patch releases of 12 more crates. A full

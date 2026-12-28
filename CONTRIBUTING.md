@@ -45,8 +45,8 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/mqtt-core`: the broker target, message model, subscriber session, publisher, message archive, `config.json`, and profiles behind `mqtt` and `mqtt-gui`.
    - `crates/libs/seal-crypto`: the streaming age encryption engine behind `seal` and `seal-gui`.
    - If more than one tool needs it, it belongs in a `common-*` crate rather than duplicating logic.
-3. **Root `README.md`**: add a reference to any new tool here, and keep the links pointing at `crates/tools/<crate>/readme.md`.
-4. **A tool's data**: anything a tool saves for itself goes in its folder in the toolbox home, `~/.rusted-toolbox/<package name>`. Log files get there through `common_utils::file_system::get_app_folder`; saved data takes the folder from `toolbox_home()`, which is `None` with no home folder (data never falls back to the current folder). When a release moves data a tool already saved somewhere else, `common_file_utils::adoption::adopt` moves it from its old default place on start, and the tool logs the outcome with `Adoption::report`. The root readme's "Where tools keep their data" section lists every tool's data.
+3. **Root `README.md` and the website**: a new tool gets a row in the table of the root `README.md`, and an entry in `docs/tools.html`. Keep the two the same: the idea, the interface, STDIN, pipeline, and AI-ready. The name links to `crates/tools/<crate>/readme.md`, and `[Demo]` links to the `#demo` section of that readme. GitHub Pages serves the `docs/` folder as it is, with no build step. [`.demos/README.md`](.demos/README.md#demos-on-the-website) says how to make the videos.
+4. **A tool's data**: anything a tool saves for itself goes in its folder in the toolbox home, `~/.rusted-toolbox/<package name>`. Log files get there through `common_utils::file_system::get_app_folder`; saved data takes the folder from `toolbox_home()`, which is `None` with no home folder (data never falls back to the current folder). When a release moves data a tool already saved somewhere else, `common_file_utils::adoption::adopt` moves it from its old default place on start, and the tool logs the outcome with `Adoption::report`. The "Where tools keep their data" section of [`privacy-and-observability.md`](privacy-and-observability.md) lists every tool's data. The same file lists what each tool connects to and sends: update it when a tool gets a new connection or OpenTelemetry export.
 5. **Build scripts (`build.sh`, `build.bat`)**: they build the whole workspace in one pass and copy every produced binary into `dist/` (`dist\windows\` on Windows). There is no per-tool list to maintain: a new tool crate is picked up automatically. On non-Windows systems, `cat`, `touch`, `head`, and `tail` are built but not copied, since coreutils already provides them.
 
 ## Dependencies (centralized)
@@ -61,7 +61,7 @@ Dependency versions live in one place: the root `Cargo.toml`.
 ## Adding a new tool
 1. Create `crates/tools/tool-<name>` with the file layout above. The `crates/tools/*` glob in the root `Cargo.toml` picks it up; no `members` edit is needed.
 2. Inherit metadata (`edition.workspace = true`, etc.) and dependencies (`common-cli = { workspace = true }`, ...) from the workspace.
-3. Add the tool to `README.md`.
+3. Add the tool to the table in `README.md`, to `docs/tools.html`, and to `privacy-and-observability.md`.
 
 ## Continuous integration
 - `.github/workflows/ci.yml` runs on every push to `master` and every PR: `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` on Linux, plus `cargo test --workspace --locked` on Windows, Linux, and macOS.

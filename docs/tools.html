@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All the tools - Rusted Toolbox</title>
+<meta name="description" content="Every tool in the Rusted Toolbox, each with a recording of it at work. Filter by CLI, GUI, STDIN, pipelines, and AI agents.">
+<meta name="theme-color" content="#0f0d0b">
+<link rel="canonical" href="https://brenordv.github.io/rusted-toolbox/tools.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="All the tools in the Rusted Toolbox">
+<meta property="og:description" content="Every tool in the box, each with a recording of it at work.">
+<meta property="og:url" content="https://brenordv.github.io/rusted-toolbox/tools.html">
+<meta property="og:image" content="https://brenordv.github.io/rusted-toolbox/hero/share.jpg">
+<meta property="og:image:alt" content="A rusted green toolbox with its lid open. Orange light comes out of it, and four tools float above it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="favicon.svg" width="26" height="26" alt=""><span>Rusted Toolbox</span></a>
+    <nav aria-label="Main">
+      <a href="tools.html" aria-current="page">Tools</a>
+      <a href="solve.html">Solve</a>
+      <a href="https://github.com/brenordv/rusted-toolbox">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="wrap page-head">
+    <h1>The whole menu.</h1>
+    <p class="lede">Every tool in the box. Select a picture to play its demo, or a name to read its manual.</p>
+  </div>
+
+  <div class="filters" role="search" aria-label="Filter the tools" hidden>
+    <div class="wrap">
+      <input type="search" placeholder="Find a tool" aria-label="Find a tool" autocomplete="off" spellcheck="false">
+      <div class="chips" role="group" aria-label="Show only the tools with">
+        <button type="button" data-is="cli" aria-pressed="false">CLI</button>
+        <button type="button" data-is="gui" aria-pressed="false">GUI</button>
+        <button type="button" data-is="stdin" aria-pressed="false">Reads STDIN</button>
+        <button type="button" data-is="pipeline" aria-pressed="false">Pipeline</button>
+        <button type="button" data-is="ai" aria-pressed="false">AI-ready</button>
+      </div>
+      <p class="count" role="status"></p>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <p class="none lede" hidden>No tool here does all of that. Turn a filter off to see more.</p>
+    <div class="menu">
+      <article class="tool" id="alert" data-is="cli gui ai">
+        <a class="plate" href="media/alert.mp4" data-name="alert" aria-label="Play the demo of alert"><img src="media/alert.webp" width="440" height="220" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-alert/readme.md">alert</a></h2>
+        <p>Show a message above your other windows, and wait until you close it</p>
+        <ul><li>CLI + GUI</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="b64" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/b64.mp4" data-name="b64" aria-label="Play the demo of b64"><img src="media/b64.webp" width="1000" height="600" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-b64/readme.md">b64</a></h2>
+        <p>Encode and decode Base64</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="cat" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/cat.mp4" data-name="cat" aria-label="Play the demo of cat"><img src="media/cat.webp" width="1000" height="600" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-cat/readme.md">cat</a></h2>
+        <p>Print files, and show the characters that you cannot see</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="csv-split" data-is="cli pipeline ai">
+        <a class="plate" href="media/csv-split.mp4" data-name="csv-split" aria-label="Play the demo of csv-split"><img src="media/csv-split.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-csv-split/readme.md">csv-split</a></h2>
+        <p>Split a large file or CSV into smaller ones</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="csvn" data-is="cli pipeline ai">
+        <a class="plate" href="media/csvn.mp4" data-name="csvn" aria-label="Play the demo of csvn"><img src="media/csvn.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-csvn/readme.md">csvn</a></h2>
+        <p>Fill the blanks and repair the rows of a CSV</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="dep-check" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/dep-check.mp4" data-name="dep-check" aria-label="Play the demo of dep-check"><img src="media/dep-check.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-dep-check/readme.md">dep-check</a></h2>
+        <p>Find known vulnerabilities in your dependencies</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="dep-check-gui" data-is="gui">
+        <a class="plate" href="media/dep-check-gui.mp4" data-name="dep-check-gui" aria-label="Play the demo of dep-check-gui"><img src="media/dep-check-gui.webp" width="760" height="720" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-dep-check-gui/readme.md">dep-check-gui</a></h2>
+        <p>The same check as dep-check, in a window</p>
+        <ul><li>GUI</li></ul>
+      </article>
+      <article class="tool" id="eh" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/eh.mp4" data-name="eh" aria-label="Play the demo of eh"><img src="media/eh.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-eh/readme.md">eh</a></h2>
+        <p>Read, archive, export, and send Azure Event Hubs events</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="eh-gui" data-is="gui">
+        <a class="plate" href="media/eh-gui-read.mp4" data-name="eh-gui" aria-label="Play the demo of eh-gui"><img src="media/eh-gui-read.webp" width="960" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-eh-gui/readme.md">eh-gui</a></h2>
+        <p>Watch, search, export, and send events in a window</p>
+        <ul><li>GUI</li></ul>
+      </article>
+      <article class="tool" id="get-lines" data-is="cli pipeline ai">
+        <a class="plate" href="media/get-lines.mp4" data-name="get-lines" aria-label="Play the demo of get-lines"><img src="media/get-lines.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-get-lines/readme.md">get-lines</a></h2>
+        <p>Search for many terms in one pass, with one output file for each term</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="gitignore" data-is="cli pipeline ai">
+        <a class="plate" href="media/gitignore.mp4" data-name="gitignore" aria-label="Play the demo of gitignore"><img src="media/gitignore.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-gitignore/readme.md">gitignore</a></h2>
+        <p>Create or update the <code>.gitignore</code> of a project</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="guid" data-is="cli pipeline ai">
+        <a class="plate" href="media/guid.mp4" data-name="guid" aria-label="Play the demo of guid"><img src="media/guid.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-guid/readme.md">guid</a></h2>
+        <p>Generate GUIDs (UUID v4)</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="head" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/head.mp4" data-name="head" aria-label="Play the demo of head"><img src="media/head.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-head/readme.md">head</a></h2>
+        <p>Print the start of a file</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="https" data-is="cli ai">
+        <a class="plate" href="media/https-browser.mp4" data-name="https" aria-label="Play the demo of https"><img src="media/https-browser.webp" width="960" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-http-server/readme.md">https</a></h2>
+        <p>Serve a folder over HTTP</p>
+        <ul><li>CLI</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="imgx" data-is="cli pipeline ai">
+        <a class="plate" href="media/imgx.mp4" data-name="imgx" aria-label="Play the demo of imgx"><img src="media/imgx.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-image/readme.md">imgx</a></h2>
+        <p>Resize, convert, and grayscale many images at once</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="jwt" data-is="cli pipeline ai">
+        <a class="plate" href="media/jwt.mp4" data-name="jwt" aria-label="Play the demo of jwt"><img src="media/jwt.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-jwt/readme.md">jwt</a></h2>
+        <p>Read the claims and the expiry of a JWT</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="lookup" data-is="cli pipeline ai">
+        <a class="plate" href="media/lookup.mp4" data-name="lookup" aria-label="Play the demo of lookup"><img src="media/lookup.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-lookup/readme.md">lookup</a></h2>
+        <p>Find text in files, or find files by name</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="mock" data-is="cli pipeline ai">
+        <a class="plate" href="media/mock.mp4" data-name="mock" aria-label="Play the demo of mock"><img src="media/mock.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-mock/readme.md">mock</a></h2>
+        <p>Generate realistic test data</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="mqtt" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/mqtt.mp4" data-name="mqtt" aria-label="Play the demo of mqtt"><img src="media/mqtt.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-mqtt/readme.md">mqtt</a></h2>
+        <p>Read, archive, export, and publish MQTT messages</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="mqtt-gui" data-is="gui">
+        <a class="plate" href="media/mqtt-gui.mp4" data-name="mqtt-gui" aria-label="Play the demo of mqtt-gui"><img src="media/mqtt-gui.webp" width="960" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-mqtt-gui/readme.md">mqtt-gui</a></h2>
+        <p>Watch, search, export, and publish messages in a window</p>
+        <ul><li>GUI</li></ul>
+      </article>
+      <article class="tool" id="netquality" data-is="cli ai">
+        <a class="plate" href="media/netquality.mp4" data-name="netquality" aria-label="Play the demo of netquality"><img src="media/netquality.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-netquality/readme.md">netquality</a></h2>
+        <p>Monitor your connection, and report when it gets worse</p>
+        <ul><li>CLI</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="pingx" data-is="cli pipeline ai">
+        <a class="plate" href="media/pingx.mp4" data-name="pingx" aria-label="Play the demo of pingx"><img src="media/pingx.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-pingx/readme.md">pingx</a></h2>
+        <p>Ping with timestamps, statistics, and CSV or JSON output</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="qrcode" data-is="cli pipeline ai">
+        <a class="plate" href="media/qrcode.mp4" data-name="qrcode" aria-label="Play the demo of qrcode"><img src="media/qrcode.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-qrcode/readme.md">qrcode</a></h2>
+        <p>Make a QR code in the terminal or in a file</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="remove-zw" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/remove-zw.mp4" data-name="remove-zw" aria-label="Play the demo of remove-zw"><img src="media/remove-zw.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-remove-zw/readme.md">remove-zw</a></h2>
+        <p>Remove invisible characters from text</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="rxget" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/rxget.mp4" data-name="rxget" aria-label="Play the demo of rxget"><img src="media/rxget.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-rxget/readme.md">rxget</a></h2>
+        <p>Extract the values that a regex matches</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="seal" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/seal.mp4" data-name="seal" aria-label="Play the demo of seal"><img src="media/seal.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-seal/readme.md">seal</a></h2>
+        <p>Encrypt files for the people that you name</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="seal-gui" data-is="gui">
+        <a class="plate" href="media/seal-gui-files-encrypt.mp4" data-name="seal-gui" aria-label="Play the demo of seal-gui"><img src="media/seal-gui-files-encrypt.webp" width="960" height="704" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-seal-gui/readme.md">seal-gui</a></h2>
+        <p>The same encryption as seal, for text and files, in a window</p>
+        <ul><li>GUI</li></ul>
+      </article>
+      <article class="tool" id="speak" data-is="cli gui stdin pipeline ai">
+        <a class="plate" href="media/speak-gui.mp4" data-name="speak" aria-label="Play the demo of speak"><img src="media/speak-gui.webp" width="720" height="560" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-speak/readme.md">speak</a></h2>
+        <p>Say text aloud through your own speech server</p>
+        <ul><li>CLI + GUI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="tail" data-is="cli stdin pipeline ai">
+        <a class="plate" href="media/tail.mp4" data-name="tail" aria-label="Play the demo of tail"><img src="media/tail.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-tail/readme.md">tail</a></h2>
+        <p>Print the end of a file, or follow it while it grows</p>
+        <ul><li>CLI</li><li>Reads STDIN</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="touch" data-is="cli pipeline ai">
+        <a class="plate" href="media/touch.mp4" data-name="touch" aria-label="Play the demo of touch"><img src="media/touch.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-touch/readme.md">touch</a></h2>
+        <p>Create files, and set their timestamps</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="ts" data-is="cli pipeline ai">
+        <a class="plate" href="media/ts.mp4" data-name="ts" aria-label="Play the demo of ts"><img src="media/ts.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-timestamp/readme.md">ts</a></h2>
+        <p>Convert Unix timestamps to dates, and dates to timestamps</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+      <article class="tool" id="whisper" data-is="cli">
+        <a class="plate" href="media/whisper.mp4" data-name="whisper" aria-label="Play the demo of whisper"><img src="media/whisper.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-whisper/readme.md">whisper</a></h2>
+        <p>Chat with one person, encrypted end to end, with no server between you</p>
+        <ul><li>CLI</li></ul>
+      </article>
+      <article class="tool" id="whurl" data-is="cli pipeline ai">
+        <a class="plate" href="media/whurl.mp4" data-name="whurl" aria-label="Play the demo of whurl"><img src="media/whurl.webp" width="1000" height="600" loading="lazy" alt=""></a>
+        <h2><a href="https://github.com/brenordv/rusted-toolbox/blob/master/crates/tools/tool-whurl/readme.md">whurl</a></h2>
+        <p>Run Hurl files that include other Hurl files</p>
+        <ul><li>CLI</li><li>Pipeline</li><li>AI-ready</li></ul>
+      </article>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/brenordv/rusted-toolbox">GitHub</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/releases/latest">Download</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/privacy-and-observability.md">Privacy</a></li>
+      <li><a href="https://github.com/brenordv/rusted-toolbox/blob/master/LICENSE.md">License</a></li>
+    </ul>
+    <p>This site sets no cookies and loads nothing from other hosts. GitHub hosts it, and logs the IP addresses of visitors for security.</p>
+  </div>
+</footer>
+</body>
+</html>
