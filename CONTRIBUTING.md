@@ -40,7 +40,7 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - `crates/libs/eh-core`: the Event Hubs connection, capture engine, message model, and producer behind `eh`.
    - `crates/libs/eh-persistence`: the message archive, search, exporters, and `config.json` handling behind `eh`.
    - `crates/libs/head-tail-core`: the shared engine machinery behind `tool-head` and `tool-tail`.
-   - `crates/libs/mqtt-core`: the broker target, message model, subscriber session, and publisher behind `mqtt` and `mqtt-gui`.
+   - `crates/libs/mqtt-core`: the broker target, message model, subscriber session, publisher, message archive, `config.json`, and profiles behind `mqtt` and `mqtt-gui`.
    - `crates/libs/seal-crypto`: the streaming age encryption engine behind `seal` and `seal-gui`.
    - If more than one tool needs it, it belongs in a `common-*` crate rather than duplicating logic.
 3. **Root `README.md`**: add a reference to any new tool here, and keep the links pointing at `crates/tools/<crate>/readme.md`.
