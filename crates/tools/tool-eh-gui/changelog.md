@@ -53,6 +53,7 @@
 - Internal: eh-gui builds on Rune at `e21fa624` of the fork `brenordv/rune`.
 - A GPU is optional: the CPU draws the window when there is none. The log line for a window that
   could not be created gives the reason from Rune. It no longer says that eh-gui draws with the GPU.
+- When Rune cannot create the window, eh-gui exits with code 1. It exited with code 0.
 
 ## 2.0.0
 - The Profile picker reads the workspace at `~/.rusted-toolbox/eh/profiles` (it was

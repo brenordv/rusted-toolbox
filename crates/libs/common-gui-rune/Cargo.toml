@@ -14,6 +14,12 @@ test-harness = ["dep:serde_json", "rune/json"]
 # Dev-only `window::run_demo`, for a tool's demo binary. Release builds leave it out.
 demo = ["rune/devtools"]
 
+[[test]]
+name = "watched_exit"
+path = "tests/watched_exit.rs"
+harness = false
+required-features = ["test-harness"]
+
 [dependencies]
 # Internal
 common-utils = { workspace = true }

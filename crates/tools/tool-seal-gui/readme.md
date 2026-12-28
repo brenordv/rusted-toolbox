@@ -115,7 +115,31 @@ One background thread runs one job at a time; a button that would start a
 second one is disabled while one runs, and the status line says which (a Files
 batch is one job, however many files it holds). If the thread ever stops, a
 caption on every tab says so and the window needs a restart; nothing hangs.
-Closing the window during a job lets that job finish before the program exits.
+
+When you close the window during a job, the window goes at once. The program
+stays until the job ends.
+
+- The close does not cancel the job, and nothing in the window cancels a
+  running job.
+- Wait for the log line `job finished` or `job failed` before you use the files
+  or seal them again. The default log level shows both lines. The level `warn`
+  hides `job finished`.
+- The line `the worker thread stopped without being asked to` means that the
+  job did not finish.
+- Before you delete the originals, make sure that the `job finished` line shows
+  `failed=0` and `skipped=0`. A skipped file has an older output.
+- During the wait, seal-gui can write this line to stderr every three seconds:
+  `rune: still quitting ... ms after the quit started: ...`. The line is normal.
+- These causes can still cut a running job:
+  - Quit on macOS
+  - a sign-out
+  - Ctrl+C in the terminal
+  - a close of the console or terminal window
+  - a GPU thread that is stuck for 10 seconds
+- On Windows, a start from Explorer opens a console window too. It stays open
+  during the wait. Do not close it before the job ends.
+- A cut Unseal can leave a file `.tmp*` with readable content in the output
+  folder. Delete that file.
 
 ## Linux
 

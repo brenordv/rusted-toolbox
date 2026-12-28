@@ -23,10 +23,11 @@ const RUNTIME_WORKERS: usize = 2;
 /// the window. Rune reads no process arguments: clap owns the command line, so Rune's own flags
 /// (its headless dumps among them) are refused like any other unknown flag.
 ///
-/// Any quit ends the process inside Rune with exit code 0, and nothing after the run executes
-/// then. That includes the quit after a window that could not be created: the log has the
-/// reason. The exit code is 1 when the working directory cannot be read, the runtime or the
-/// window's event loop cannot start, or the event loop loses its display.
+/// A user's quit ends the process inside Rune with exit code 0, and nothing after the run executes
+/// then. The exit code is 1 when the working directory cannot be read, the runtime or the window's
+/// event loop cannot start, the event loop loses its display, or the window cannot be created; the
+/// log has the reason. After a window that could not be created, a GPU thread that is still stuck
+/// ten seconds after the quit makes Rune end the process with exit code 0 instead.
 fn main() {
     // A build can enable more than one rustls provider, which leaves rustls no default for
     // the Event Hubs connection to use; this sets one before anything connects.

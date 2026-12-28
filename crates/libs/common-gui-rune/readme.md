@@ -100,9 +100,12 @@ error has the context from the caller, with the reason from Rune as its cause. A
 such an error: the CPU then draws the window.
 
 An app with `keep_running` stays alive without a window. When two seconds pass with an error from
-Rune and no window, the watch keeps the reason and quits the app. This quit, like each normal quit,
-ends the process inside Rune with exit code 0. `WindowWatch::failure()` gives the reason to `main`
-only in a process that called `rune::orderly_exit`. The watch logs nothing.
+Rune and no window, the watch keeps the reason, asks Rune for an orderly exit, and quits the app. The
+run then returns, and `WindowWatch::failure()` gives the reason to `main`. The watch logs nothing.
+
+A normal quit ends the process inside Rune with exit code 0, and no code after the run executes. Call
+`rune::orderly_exit` before the run when `main` has work to do after a close. DESIGN.md section 10
+says which apps must not do this.
 
 ## Workspace windows
 
@@ -159,7 +162,7 @@ An app state holds one `Notices` and implements `NoticeHost`. `NoticeHost::notic
 
 ## Test support
 
-The `test-harness` feature adds two modules for tests:
+The `test-harness` feature adds these modules for tests:
 
 - `test_harness`: headless helpers over Rune's `Runtime`, generic over the state type
   (`runtime_at(state, view, size)`, `runtime_with_keys`, `settle`, `deliver`, `press`,
@@ -167,6 +170,9 @@ The `test-harness` feature adds two modules for tests:
   `text_visible`, `focused_key`, `focus_is_inside`, `label_of`, `is_disabled`, `a11y_nodes`,
   `a11y_node`, `use_memory_clipboard`, `clipboard_text`, `answer_dialog`, `tooltip_of`,
   `tooltip_over`, `inside`, `inside_window`, `past_the_window`).
+- `test_harness::child`: runs a test program again as a child process and ends it after 120 seconds.
+  Use it for code that ends its own process or needs the main thread. The program is a `[[test]]`
+  target with `harness = false`.
 - `contrast`: WCAG ratio helpers and the `Contract` collector for a contrast-contract test.
 
 A consumer lists the crate again under `[dev-dependencies]` with the feature on, so a plain

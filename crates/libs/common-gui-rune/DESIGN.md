@@ -666,9 +666,18 @@ Window lifecycle:
   the window is gone, with the entry point waiting on it and late posts dropped, or the app
   keeps running and reopens (`keep_running`, the quit rule of section 14). Pick the first unless losing
   the work loses user data. The first needs `rune::orderly_exit` (next rule).
-- A quit ends the process inside Rune with exit code 0. No code after `App::try_run` runs, and no
-  destructor runs. `try_run` returns only an error, unless the entry point calls
-  `rune::orderly_exit` before it runs the app. Section 15 lists what this breaks today.
+- A normal quit ends the process inside Rune with exit code 0. No code after `App::try_run` runs,
+  and no destructor runs. `rune::orderly_exit` changes this for the whole process: Rune drops the
+  windows and the app state, and `try_run` returns. Rune reads this setting only when a window
+  closes or the app quits, so a call directly before the quit also works.
+- seal-gui calls `rune::orderly_exit` before it runs the app, because its entry point waits for the
+  running job. `spawn_window_watch` and the tick of eh-gui call it only when the window cannot be
+  created. `try_run` then returns, and the entry point exits with code 1.
+- An app whose state can hold an archive does not call `rune::orderly_exit` for a user's close. The
+  drop of the last archive handle waits for the writer thread, without a limit and on the main
+  thread. Force quit promises an immediate end, so nothing may wait there.
+- Two causes end the process inside Rune with exit code 0 even in an orderly exit: Quit on macOS,
+  and a GPU thread that is stuck for 10 seconds. The drop of the GPU device has no limit.
 - A thread the entry point waits on is stopped by a message it reads in order, not by hoping
   its channel closes: the state that holds the sender may outlive the event loop.
 - A tokio runtime that owns blocking work is ended with `shutdown_background` after the event
@@ -677,8 +686,8 @@ Window lifecycle:
   `run_watched` adds its context to the reason from Rune. The entry point logs the error and exits
   with code 1. A missing GPU is not such an error, because the CPU then draws the window.
 - An app with `keep_running` stays alive without that window. `spawn_window_watch` detects that
-  (`window_failure`, 2 s grace), keeps the reason, and quits the app. The `WindowWatch` must stay
-  alive for the run.
+  (`window_failure`, 2 s grace), keeps the reason, asks for an orderly exit, and quits the app. The
+  `WindowWatch` must stay alive for the run.
 - Windows does not deliver Rune's theme change on Windows 10; the watch polls `UISettings`
   once a second and the view reads `system_dark.unwrap_or(cx.system_dark())`.
 - A GUI logs to a file at `info` by default, because nobody watches a window's stderr. It
@@ -699,7 +708,8 @@ lands; clipboard content through `rune::clipboard::memory()`; file dialogs
 
 What it cannot prove, and what the owner checks in a window instead: pixels and colors, light
 mode, per-OS font widths, real motion timing, Reduce Motion, screen reader speech, dead keys
-and IME, a real UI Automation client, and the event-loop entry code.
+and IME, a real UI Automation client, and the event-loop entry code. How the event loop ends has
+tests on Windows: a windowless app in a child process (`test_harness::child`).
 
 Techniques that caught real bugs:
 
@@ -886,9 +896,6 @@ in `src/test_harness/sequence_tests.rs`.
 1. Light mode has no automated check beyond contrast pairs. It is a standing owner check.
 2. "One `Submit` per surface" cannot be asserted headlessly.
 3. The shared logger has no file-only mode, so a GUI's `info` lines also reach stderr.
-4. No tool calls `rune::orderly_exit`, so no entry point runs after a quit (section 10). A close
-   of seal-gui stops a running job. When eh-gui or mqtt-gui cannot create its window, it exits
-   with code 0, and mqtt-gui does not log the reason.
 
 ## 16. References
 

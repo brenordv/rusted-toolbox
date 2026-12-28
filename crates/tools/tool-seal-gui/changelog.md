@@ -7,6 +7,8 @@
   code 0 and logged nothing.
 - A button that opens a dialog or starts a job keeps the keyboard focus until the dialog or the job
   ends. The focus used to leave the button.
+- When you close the window during a job, seal-gui finishes the job before it exits. The close used to
+  stop the job. The readme lists the causes that still cut a job.
 
 ## 3.0.0
 - Built on `seal-crypto` 2.0.0: new identities are post-quantum (`AGE-SECRET-KEY-PQ-1...`,

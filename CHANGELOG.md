@@ -62,6 +62,8 @@
   names the folders. The cache holds no data of the user.
 - `alert`, `speak`, `seal-gui`, and `dep-check-gui` log the reason and exit with code 1 when Rune
   cannot create their window. They exited with code 0 and logged nothing.
+- `eh-gui` exits with code 1 when Rune cannot create its window. It exited with code 0.
+- `seal-gui` finishes a running job after you close its window. The close used to stop the job.
 - `seal-gui` takes files that you drop on its list on Linux with Wayland.
 - In `eh-gui`, Tab in the connection sheet no longer goes to the notifications. Alt+T does.
 - `common-file-utils` 2.4.1: on Windows, a save no longer fails when another program has the old
