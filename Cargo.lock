@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "common-mock-data"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4850,16 +4850,21 @@ dependencies = [
 
 [[package]]
 name = "mqtt"
-version = "2.4.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
+ "common-capture",
+ "common-capture-cli",
+ "common-capture-store",
  "common-cli",
+ "common-mock-data",
  "common-signal-monitor",
  "common-utils",
- "common-utils-ext",
  "mqtt-core",
- "rumqttc",
+ "rstest",
+ "tempfile",
  "tokio",
  "tracing",
 ]

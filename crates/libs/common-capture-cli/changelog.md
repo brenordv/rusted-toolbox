@@ -13,6 +13,7 @@
 - `export`: `ExportJob`, the `ExportStore` trait, and `run`.
 - `profiles`: the `profile list` command.
 - `body`: `load_body`, `BodyFlags`, `ArgText`, and the template helpers.
-- `dry_run`: `DryRunJob` and `run`.
+- `dry_run`: `DryRunJob`, `run`, and `print_renders`. A render error names the render with the
+  `unit` word of the tool and its index.
 - `waits`: `open_or_interrupt`, `wait_noting_stop`, and `rate`.
 - `outcome`: `RunOutcome`, `ConfigSource`, `rendered_error`, and `env_secret`.

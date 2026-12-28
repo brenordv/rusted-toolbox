@@ -19,6 +19,7 @@
   use the `common_capture_cli::render` and `common_capture_cli::export` targets. A `RUST_LOG`
   filter on `eh` no longer matches them. The warning for a preview line that eh cannot write now
   shows the full error chain (`failed to write output: <io error>`), not the io error alone.
+- The help of `eh send` describes `{{sequence}}` as "not a number the service assigns".
 - A build of eh alone now wraps its help text at the width of the terminal, as a build of the
   whole workspace already did.
 

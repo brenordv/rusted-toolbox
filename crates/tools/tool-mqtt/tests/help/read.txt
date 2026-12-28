@@ -1,0 +1,48 @@
+Subscribe to topic filters, store every message in the local archive, and print them
+
+Usage: mqtt read [OPTIONS]
+
+Options:
+  -H, --host <HOST>               Broker host name or IP address [default: localhost]
+  -p, --port <PORT>               Broker port [default: 1883, or 8883 with TLS]
+      --tls                       Connect with TLS and check the broker's certificate against the
+                                  system's trusted roots
+      --ca-file <PATH>            Also trust this CA (PEM, one certificate); implies --tls
+  -u, --username <NAME>           User name [default: anonymous]
+      --password <SECRET>         Password; needs a user name. Visible in the process list and shell
+                                  history: prefer the MQTT_PASSWORD environment variable, or save it
+                                  once with --profile NAME --save-config
+      --client-id <ID>            Client id for this run; never saved [default: mqtt plus 16 hex
+                                  characters, new for each connection]
+      --save-config               Save this run's settings to the profile (the password goes to the
+                                  secrets file of its data folder, not encrypted), then continue
+  -b, --base-data-folder <PATH>   Data folder holding the archive and the secrets file [default:
+                                  .mqtt-data]
+      --profile <NAME>            Use the saved profile NAME (its config.json and data folder); with
+                                  --save-config, save this run's settings to it, creating it if
+                                  needed
+  -t, --topic <FILTER>            Topic filter to subscribe to; repeat for several. + matches one
+                                  level, # every level below [default: #]
+  -q, --qos <QOS>                 QoS asked for on every subscription [default: 0] [possible values:
+                                  0, 1, 2]
+      --payload-only              Print the payload alone, without the topic and the tab before it
+      --dump-filter <KEYWORDS>    Comma-separated keywords; a message matches when its body contains
+                                  any of them, ignoring case. Spaces around a keyword and empty
+                                  items are ignored
+      --filter-regex <PATTERN>    Regular expression matched against the body, ignoring case unless
+                                  the pattern starts with (?-i)
+      --disk-mode <MODE>          Also write matching messages to files: as they arrive, or when the
+                                  run ends [default: off] [possible values: off, immediate, at-end]
+  -r, --received-msg-path <PATH>  Folder for message files, relative to the data folder unless
+                                  absolute [default: inbound]
+      --dump-content-only         Write only the message body to message files
+  -h, --help                      Print help
+
+Examples:
+  mqtt read                                   (every topic on localhost:1883)
+  mqtt read -H broker.example --tls -u ana -t 'home/+/temp'   (password in MQTT_PASSWORD)
+  mqtt read -t 'home/#' --payload-only | jq .
+  mqtt read --profile home --dump-filter error,timeout
+
+Ctrl-C ends the read. Every message goes to the archive; the text filter chooses the messages that
+print and go to message files.

@@ -1,0 +1,104 @@
+Publish one message, or a template, a given number of times
+
+Usage: mqtt publish [OPTIONS] --topic <TOPIC> <--message <TEXT>|--message-file <PATH>>
+
+Options:
+  -H, --host <HOST>
+          Broker host name or IP address [default: localhost]
+
+  -p, --port <PORT>
+          Broker port [default: 1883, or 8883 with TLS]
+
+      --tls
+          Connect with TLS and check the broker's certificate against the system's trusted roots
+
+      --ca-file <PATH>
+          Also trust this CA (PEM, one certificate); implies --tls
+
+  -u, --username <NAME>
+          User name [default: anonymous]
+
+      --password <SECRET>
+          Password; needs a user name. Visible in the process list and shell history: prefer the
+          MQTT_PASSWORD environment variable, or save it once with --profile NAME --save-config
+
+      --client-id <ID>
+          Client id for this run; never saved [default: mqtt plus 16 hex characters, new for each
+          connection]
+
+      --save-config
+          Save this run's settings to the profile (the password goes to the secrets file of its data
+          folder, not encrypted), then continue
+
+  -b, --base-data-folder <PATH>
+          Data folder holding the archive and the secrets file [default: .mqtt-data]
+
+      --profile <NAME>
+          Use the saved profile NAME (its config.json and data folder); with --save-config, save
+          this run's settings to it, creating it if needed
+
+  -t, --topic <TOPIC>
+          Topic to publish to; a topic name, without wildcards
+
+  -m, --message <TEXT>
+          The message, sent as UTF-8
+
+      --message-file <PATH>
+          Read the message from a file (sent byte for byte); `-` reads stdin
+
+  -n, --count <N>
+          How many times to publish the message
+          
+          [default: 1]
+
+      --interval-ms <MS>
+          Publish one message every MS milliseconds (start to start) instead of as fast as the
+          broker confirms
+
+  -q, --qos <QOS>
+          QoS of every publication [default: 1]
+          
+          [possible values: 0, 1, 2]
+
+      --retain
+          Ask the broker to keep the message as the topic's retained message; with an empty message,
+          clear the retained message
+
+      --template
+          Treat the message as a template: every {{type option=value}} placeholder gets a fresh mock
+          value in each message, {{now}} and {{utc-now}} the time the message is built, {{sequence}}
+          the message's number in the run from 0 (see the list below)
+
+      --dry-run
+          Print the rendered messages instead of publishing them; connects to nothing and reads no
+          profile
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Template placeholders (with --template; \{{ writes a literal {{):
+  person: person.first-name, person.last-name, person.full-name, person.email, person.phone,
+  person.street, person.city, person.state, person.country, person.postal-code, person.address,
+  person.birthday
+  internet: internet.username, internet.password, internet.url, internet.image-url,
+  internet.file-url
+  random: random.date, random.time, random.datetime, random.timestamp, random.color-hex,
+  random.color-rgb, random.integer, random.float, random.car-brand, random.guid
+  commerce: commerce.company, commerce.product, commerce.product-description, commerce.job-title,
+  commerce.industry, commerce.buzzword
+  clock: now, utc-now
+  counter: sequence
+
+Placeholder options:
+  min=N max=N: random.integer, random.float (whole numbers, both included)
+  precision=N: random.float (decimal places, up to 100)
+  length=N: internet.password, commerce.product-description (up to 1048576)
+  age=N: person.birthday (years)
+  range=N: random.date, random.datetime, random.timestamp (years, 1 to 100000)
+  past, future: random.date, random.time, random.datetime, random.timestamp
+  locale=CODE: person.* except birthday, internet.username, commerce.company, commerce.job-title,
+  commerce.industry
+  escape=json: every placeholder (escapes ", \, and U+0000 to U+001F inside a JSON string)
+  now, utc-now: escape only; the current time, RFC 3339 in ms (now: local offset, utc-now: Z)
+  sequence: escape only; a count of the events that show it, from 0 at app start (not a number the
+  service assigns)

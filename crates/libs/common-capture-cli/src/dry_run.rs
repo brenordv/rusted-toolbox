@@ -29,8 +29,8 @@ pub struct DryRunJob {
 /// One render may produce `cap` bytes at most.
 ///
 /// # Errors
-/// Fails when a render fails (naming its index and the placeholder) and when
-/// stdout fails for any reason but a closed reader.
+/// Fails when a render fails (naming it by `words.unit`, its index, and the
+/// placeholder) and when stdout fails for any reason but a closed reader.
 pub fn run(
     job: DryRunJob,
     cap: usize,
@@ -42,7 +42,7 @@ pub fn run(
         renderer.notice(&notice);
     }
     let out = io::stdout().lock();
-    let printed = print_renders(&job.template, job.count, cap, out, shutdown)?;
+    let printed = print_renders(&job.template, job.count, cap, words, out, shutdown)?;
     let (summary, outcome) = ending(&printed, job.count, words);
     renderer.notice(&summary);
     Ok(outcome)
@@ -84,12 +84,13 @@ pub fn ending(printed: &Printed, count: u64, words: &ToolWords) -> (String, RunO
 /// the number its `{{sequence}}` shows. Checks `shutdown` before each render.
 ///
 /// # Errors
-/// Fails when a render fails, naming its zero-based index, and when a write
-/// fails with anything but a closed pipe.
+/// Fails when a render fails, naming it by `words.unit` and its zero-based
+/// index, and when a write fails with anything but a closed pipe.
 pub fn print_renders(
     template: &Template,
     count: u64,
     cap: usize,
+    words: &ToolWords,
     mut out: impl Write,
     shutdown: &AtomicBool,
 ) -> anyhow::Result<Printed> {
@@ -99,7 +100,7 @@ pub fn print_renders(
         }
         let body = template
             .render(cap, Utc::now(), index)
-            .with_context(|| format!("event {index}"))?;
+            .with_context(|| format!("{} {index}", words.unit))?;
         match write_event(&mut out, &body, index > 0) {
             Ok(()) => {}
             Err(error) if error.is::<BrokenPipe>() => return Ok(Printed::ReaderClosed(index)),

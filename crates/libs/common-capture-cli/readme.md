@@ -1,8 +1,8 @@
 # common-capture-cli
 
 The command-line code that capture tools share: the flag groups, the config home, the terminal
-output, and three commands. The `eh` tool uses this lib. The lib knows no broker and no message
-type.
+output, and three commands. The `eh` tool and the `mqtt` tool use this lib. The lib knows no
+broker and no message type.
 
 | Module | Holds |
 |---|---|
@@ -28,7 +28,7 @@ names the tool or its data from that constant.
 | `name` | `eh` | "not an eh config" and "`eh profile list`" |
 | `read_command` | `eh read` | the error for a data folder without an archive |
 | `save_flags` | `<target flags>` | the line for a workspace without profiles |
-| `unit` | `event` | the dry-run summaries and the template notice |
+| `unit` | `event` | the dry-run summaries, the dry-run render error, and the template notice |
 | `time_verb` | `enqueued` | the help of the six time flags |
 | `units` | `events` | the help of the six time flags |
 | `data_folder` | `.eh-data` | the default in the help of `-b` |

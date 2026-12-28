@@ -1,9 +1,51 @@
 # Changelog
 
-## Unreleased
-- The first connection error of an outage logs at `info`. It logged at `error`. The tool retries
-  the connection, so the line reports a retry and not a failure.
-- The reconnect delays and the connection error logging come from `mqtt-core`.
+## 3.0.0
+This release replaces the command line. Each item in the first list breaks a 2.x command line.
+
+Breaking changes:
+- The commands are `read`, `export`, `publish`, and `profile list`. The commands `reads`, `post`,
+  and `send` are removed. Use `publish` in place of `post` and `send`.
+- `-o` is removed. The host flag is `-H/--host`, and its default is `localhost`.
+- `-a` is removed. The password flag is `--password`. A password needs a user name. A user name
+  needs no password.
+- `read` prints the topic, a tab, and the payload on each line. `--payload-only` prints the 2.x
+  lines.
+- `read` stores every message in an archive in the data folder (`.mqtt-data`, or
+  `-b/--base-data-folder`).
+- `read --topic` defaults to `#`, and the flag can be repeated.
+- `publish --message` keeps `-m`. An empty message needs `--retain`.
+- `--app-header` does not print the message. It shows the source and the length of the message.
+- A `publish` that Ctrl-C stops before every confirmation exits with code 130. It exited with
+  code 1.
+- A bare `mqtt` prints the help and exits with code 2.
+
+New:
+- `export` writes the archived messages to txt, csv, or json files, with text, time, and topic
+  filters.
+- Profiles: `--profile NAME` uses a saved profile, and `--save-config` saves the settings of the
+  run to it. `profile list` lists the profiles. mqtt reads settings only from a profile, never
+  from a `config.json` file in the current folder.
+- `--password` can come from the `MQTT_PASSWORD` environment variable. A saved profile keeps the
+  password in the secrets file of its data folder. That file is not encrypted.
+- TLS: `--tls` checks the certificate of the broker against the trusted roots of the system.
+  `--ca-file` adds a CA certificate.
+- `--client-id` sets the client id of a run. Without it, mqtt generates a client id for each
+  connection.
+- `read`: `-q/--qos`, the text filters `--dump-filter` and `--filter-regex`, and message files
+  with `--disk-mode`.
+- `read` subscribes again after a reconnect.
+- `read` prints notices for each connection event and a summary when it ends.
+- `publish`: `--message-file` (a file or stdin), `-n/--count`, `--interval-ms`, `-q/--qos`,
+  `--retain`, `--template`, and `--dry-run`.
+- `publish` prints a progress line and a summary with the published and confirmed counts.
+- mqtt accepts and publishes payloads of up to 16 MiB.
+
+Changed:
+- mqtt prints a notice when it sends a password without TLS to another machine.
+- The first connection error of an outage prints as a notice on stderr. A repeat of the same
+  error logs at `debug`.
+- The connection, the session, the publisher, and the archive come from `mqtt-core`.
 
 ## 2.4.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/mqtt/logs` (they went to
