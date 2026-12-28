@@ -18,11 +18,12 @@ use crate::views::{
     BODY_KEY, COUNT_KEY, NAME_ISSUE_KEY, NEW_PROFILE_KEY, NEW_PROFILE_NAME_KEY,
     NEW_PROFILE_SAVE_KEY, PICKER_KEY, PROFILE_GROUP_KEY,
 };
+use common_capture::pacing::Pacing;
+use common_capture::stats::StatsSnapshot;
 use common_cli::app_logger::FileLogging;
 use eh_core::connection::target_names;
 use eh_core::engine::{EngineCommand, EngineEvent};
-use eh_core::producer::{Pacing, SendEnd, SendSummary};
-use eh_core::stats::StatsSnapshot;
+use eh_core::producer::{SendEnd, SendSummary};
 use eh_persistence::config::{ConfigLoad, resolve_target_with};
 use rune::Key;
 use std::time::Duration;

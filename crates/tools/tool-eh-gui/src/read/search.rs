@@ -6,7 +6,7 @@
 //! also looks at the message and correlation ids.
 
 use crate::read::rows::RowBuffer;
-use eh_core::filters::contains_any_ci;
+use common_capture::filters::contains_any_ci;
 use eh_core::models::CapturedMessage;
 use regex::{Regex, RegexBuilder};
 use std::sync::Arc;

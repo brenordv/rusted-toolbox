@@ -4,7 +4,7 @@
 use crate::read::rows::sentence;
 use crate::read::search::MAX_PATTERN_CHARS;
 use chrono::{DateTime, SecondsFormat, Utc};
-use eh_core::filters::{
+use common_capture::filters::{
     CaptureFilters, TextFilter, TimeFilter, TimeWindow, parse_time, parse_time_with_granularity,
 };
 use rune::TextEdit;

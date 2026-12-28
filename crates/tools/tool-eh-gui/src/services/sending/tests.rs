@@ -1,8 +1,9 @@
 use super::*;
 use common_azure::auth::{AuthMethod, CredentialKind};
+use common_capture::pacing::Pacing;
 use common_mock_data::template::Template;
 use eh_core::connection::DEFAULT_CONSUMER_GROUP;
-use eh_core::producer::{Pacing, Routing};
+use eh_core::producer::Routing;
 use eh_persistence::config::{
     AuthMethodConfig, CredentialKindConfig, SensitiveValues, TargetConfig, ToolConfig,
 };

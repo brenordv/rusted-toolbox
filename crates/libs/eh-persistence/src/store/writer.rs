@@ -11,8 +11,9 @@ use crate::store::schema::{
 };
 use anyhow::{Context, anyhow};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture::record::StoreOutcome;
 use eh_core::connection::EventHubIdentity;
-use eh_core::engine::{Checkpoint, StoreOutcome};
+use eh_core::engine::Checkpoint;
 use eh_core::models::CapturedMessage;
 use redb::{Database, ReadableTable, Table, WriteTransaction};
 use std::panic::AssertUnwindSafe;

@@ -2,6 +2,7 @@
 
 use azure_messaging_eventhubs::models::{AmqpSimpleValue, MessageId, ReceivedEventData};
 use chrono::{DateTime, SecondsFormat, Utc};
+use common_capture::record::{CaptureRecord, ListRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -48,6 +49,47 @@ pub struct CapturedMessage {
     pub properties: BTreeMap<String, String>,
     pub body: String,
     pub body_kind: BodyKind,
+}
+
+impl CaptureRecord for CapturedMessage {
+    /// The partition id and the sequence number.
+    fn key_parts(&self) -> (&str, i64) {
+        (&self.key.partition_id, self.key.sequence_number)
+    }
+
+    /// The broker-assigned enqueue time.
+    fn filter_time(&self) -> Option<DateTime<Utc>> {
+        self.enqueued_time
+    }
+
+    fn captured_at(&self) -> DateTime<Utc> {
+        self.processed_at
+    }
+
+    fn body(&self) -> &str {
+        &self.body
+    }
+}
+
+impl ListRecord for CapturedMessage {
+    type Key = MessageKey;
+
+    fn key(&self) -> MessageKey {
+        self.key.clone()
+    }
+
+    /// `p{partition}-s{sequence}`.
+    fn row_key(&self) -> String {
+        format!("p{}-s{}", self.key.partition_id, self.key.sequence_number)
+    }
+
+    /// The message id, then the correlation id, each when present.
+    fn search_fields(&self) -> impl Iterator<Item = &str> {
+        self.message_id
+            .iter()
+            .chain(&self.correlation_id)
+            .map(String::as_str)
+    }
 }
 
 /// Converts an SDK event into a [`CapturedMessage`].
@@ -264,6 +306,53 @@ mod tests {
         assert_eq!(captured.processed_at, processed);
         assert_eq!(captured.body, "hello");
         assert_eq!(captured.body_kind, BodyKind::Utf8);
+    }
+
+    fn captured_with_ids(
+        message_id: Option<&str>,
+        correlation_id: Option<&str>,
+    ) -> CapturedMessage {
+        CapturedMessage {
+            message_id: message_id.map(str::to_owned),
+            correlation_id: correlation_id.map(str::to_owned),
+            ..captured_from("3", &event(42, now(), "hello"), now()).unwrap()
+        }
+    }
+
+    #[test]
+    fn eh_messages_are_capture_records() {
+        let enqueued = now() - Duration::minutes(3);
+        let processed = now();
+
+        let captured = captured_from("3", &event(42, enqueued, "hello"), processed).unwrap();
+
+        assert_eq!(captured.key_parts(), ("3", 42));
+        assert_eq!(captured.filter_time(), Some(enqueued));
+        assert_eq!(captured.captured_at(), processed);
+        assert_eq!(CaptureRecord::body(&captured), "hello");
+    }
+
+    #[rstest]
+    #[case::both(Some("order-1"), Some("trace-9"), vec!["order-1", "trace-9"])]
+    #[case::message_id_only(Some("order-1"), None, vec!["order-1"])]
+    #[case::correlation_id_only(None, Some("trace-9"), vec!["trace-9"])]
+    #[case::neither(None, None, vec![])]
+    fn eh_messages_are_list_records(
+        #[case] message_id: Option<&str>,
+        #[case] correlation_id: Option<&str>,
+        #[case] expected: Vec<&str>,
+    ) {
+        let captured = captured_with_ids(message_id, correlation_id);
+
+        assert_eq!(captured.row_key(), "p3-s42");
+        assert_eq!(
+            captured.key(),
+            MessageKey {
+                partition_id: "3".to_owned(),
+                sequence_number: 42
+            }
+        );
+        assert_eq!(captured.search_fields().collect::<Vec<_>>(), expected);
     }
 
     #[test]

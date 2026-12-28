@@ -42,6 +42,7 @@ use crate::services::apply_input;
 use crate::state::{AppState, Input};
 use crate::views::{view, window_key};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_capture::stats::StatsSnapshot;
 pub use common_gui_rune::test_harness::{
     FRAME, SETTLE_FRAMES, a11y_node, a11y_nodes, command, command_mods, element, focus_is_inside,
     focused_key, has_key, has_text, label_of, press, press_key, rect, settle, text_visible,
@@ -49,7 +50,6 @@ pub use common_gui_rune::test_harness::{
 use common_gui_rune::test_harness::{clipboard_text, type_into, use_memory_clipboard};
 use eh_core::engine::{EngineCommand, EngineEvent};
 use eh_core::models::CapturedMessage;
-use eh_core::stats::StatsSnapshot;
 use rune::accesskit::{Action, Role};
 use rune::clipboard::MemoryClipboard;
 use rune::{Key, KeyEvent, Mods, Runtime};

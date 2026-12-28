@@ -7,9 +7,9 @@
 //! closing says nothing about how the run ended.
 
 use chrono::{DateTime, Utc};
+use common_capture::filters::CaptureFilters;
+use common_capture::stats::StatsSnapshot;
 use eh_core::engine::{EngineChannels, EngineCommand, EngineEvent, RunSummary};
-use eh_core::filters::CaptureFilters;
-use eh_core::stats::StatsSnapshot;
 use eh_persistence::export::ExportOutcome;
 use std::future::Future;
 use std::sync::Arc;

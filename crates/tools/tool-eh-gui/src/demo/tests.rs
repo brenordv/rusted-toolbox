@@ -1,9 +1,10 @@
 use super::*;
 use crate::state::ConnectionState;
+use common_capture::filters::{CaptureFilters, TextFilter};
+use common_capture::record::StoreOutcome;
 use common_mock_data::template::Template;
 use eh_core::connection::EventHubIdentity;
-use eh_core::engine::{Checkpoint, EngineCommand, EngineEvent, MessageSink, RunEnd, StoreOutcome};
-use eh_core::filters::{CaptureFilters, TextFilter};
+use eh_core::engine::{Checkpoint, EngineCommand, EngineEvent, MessageSink, RunEnd};
 use eh_core::models::CapturedMessage;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -357,11 +358,11 @@ fn seeded_scenarios_reach_their_states_through_apply_and_render() {
     let partitions = seeded(Scenario::SeededPartitions, root.path(), &rt);
 
     let shown = partitions.read.shown.as_ref().unwrap();
-    assert_eq!(shown.stats.per_partition.len(), 32);
+    assert_eq!(shown.stats.per_source.len(), 32);
     assert!(
         shown
             .stats
-            .per_partition
+            .per_source
             .values()
             .all(|partition| partition.received >= 10_000_000)
     );
@@ -434,7 +435,7 @@ fn the_demo_data_folder_lies_under_its_root() {
     assert!(state.workspace().unwrap().root().starts_with(root.path()));
 }
 
-fn send_request(count: u64, pacing: eh_core::producer::Pacing) -> SendRequest {
+fn send_request(count: u64, pacing: common_capture::pacing::Pacing) -> SendRequest {
     let form = crate::form::ConnectForm::default();
     let (config, given) = form.to_config();
     SendRequest {
@@ -500,7 +501,7 @@ impl SendPosts {
 async fn a_paced_demo_send_posts_one_event_per_interval_the_first_at_once() {
     let posts = SendPosts::default();
     let started = tokio::time::Instant::now();
-    let pacing = eh_core::producer::Pacing::interval(Duration::from_secs(1)).unwrap();
+    let pacing = common_capture::pacing::Pacing::interval(Duration::from_secs(1)).unwrap();
 
     send::demo_send(send_request(3, pacing), posts.sink(started)).await;
 
@@ -522,7 +523,7 @@ async fn a_paced_demo_send_posts_one_event_per_interval_the_first_at_once() {
 async fn a_cancel_during_a_paced_wait_ends_the_demo_send_within_a_poll() {
     let posts = SendPosts::default();
     let started = tokio::time::Instant::now();
-    let pacing = eh_core::producer::Pacing::interval(Duration::from_secs(1)).unwrap();
+    let pacing = common_capture::pacing::Pacing::interval(Duration::from_secs(1)).unwrap();
     let request = send_request(3, pacing);
     let cancel = Arc::clone(&request.cancel);
     let running = tokio::spawn(send::demo_send(request, posts.sink(started)));
@@ -535,7 +536,7 @@ async fn a_cancel_during_a_paced_wait_ends_the_demo_send_within_a_poll() {
     assert_eq!(end, eh_core::producer::SendEnd::Cancelled);
     assert_eq!(sent, 2);
     assert!(
-        at <= Duration::from_millis(1_500) + eh_core::cancel::CANCEL_POLL,
+        at <= Duration::from_millis(1_500) + common_capture::cancel::CANCEL_POLL,
         "{at:?}"
     );
 }
@@ -552,7 +553,7 @@ async fn a_demo_send_takes_a_number_for_every_event_it_counts(
     let started = tokio::time::Instant::now();
     let request = SendRequest {
         template: Some(Arc::new(Template::compile(source).unwrap())),
-        ..send_request(25, eh_core::producer::Pacing::batched())
+        ..send_request(25, common_capture::pacing::Pacing::batched())
     };
     let sequence = Arc::clone(&request.sequence);
 
@@ -567,7 +568,7 @@ async fn a_batched_demo_send_of_one_event_ends_after_one_step() {
     let started = tokio::time::Instant::now();
 
     send::demo_send(
-        send_request(1, eh_core::producer::Pacing::batched()),
+        send_request(1, common_capture::pacing::Pacing::batched()),
         posts.sink(started),
     )
     .await;

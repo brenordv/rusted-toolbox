@@ -1423,6 +1423,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "common-capture"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "regex",
+ "rstest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "common-cli"
 version = "1.9.0"
 dependencies = [
@@ -2394,6 +2407,7 @@ dependencies = [
  "chrono",
  "clap",
  "common-azure",
+ "common-capture",
  "common-cli",
  "common-mock-data",
  "common-signal-monitor",
@@ -2410,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "eh-core"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "azure_core",
@@ -2418,14 +2432,13 @@ dependencies = [
  "azure_messaging_eventhubs",
  "chrono",
  "common-azure",
+ "common-capture",
  "common-mock-data",
  "common-utils",
  "futures-util",
- "regex",
  "rstest",
  "rustls",
  "serde",
- "serde_json",
  "tokio",
  "tracing",
 ]
@@ -2438,6 +2451,7 @@ dependencies = [
  "chrono",
  "clap",
  "common-azure",
+ "common-capture",
  "common-cli",
  "common-gui-rune",
  "common-mock-data",
@@ -2463,6 +2477,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "common-azure",
+ "common-capture",
  "common-file-utils",
  "common-utils",
  "csv",

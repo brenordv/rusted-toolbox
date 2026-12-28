@@ -11,7 +11,7 @@ use crate::send::{SendInput, SendRequest};
 use crate::services::ConnectRequest;
 use crate::state::{AppState, Input, SEND_STOP_BOUND};
 use chrono::Utc;
-use eh_core::cancel::{CANCEL_POLL, flag_set};
+use common_capture::cancel::{CANCEL_POLL, flag_set};
 use eh_core::connection::EventHubTarget;
 use eh_core::producer::{
     EventHubProducer, OutgoingEvent, SendEnd, SendPlan, SendProgress, SendSummary, next_event,

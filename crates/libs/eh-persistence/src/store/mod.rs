@@ -8,9 +8,10 @@ mod writer;
 use crate::paths::DataPaths;
 use anyhow::{Context, anyhow};
 use chrono::{DateTime, Utc};
+use common_capture::record::StoreOutcome;
 use common_file_utils::permissions::open_owner_only;
 use eh_core::connection::EventHubIdentity;
-use eh_core::engine::{Checkpoint, MessageSink, StoreOutcome};
+use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{CapturedMessage, MessageKey};
 use redb::backends::FileBackend;
 use redb::{

@@ -3,7 +3,7 @@ use crate::archive::results::Results;
 use crate::archive::test_support::{messages, page};
 use crate::archive::{ArchiveInput, PageRequest};
 use crate::read::rules::TextMode;
-use eh_core::filters::TextFilter;
+use common_capture::filters::TextFilter;
 use rune::TextEdit;
 
 fn paths() -> DataPaths {

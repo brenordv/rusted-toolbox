@@ -4,9 +4,9 @@ use crate::archive::test_support::{messages as archive_messages, page as archive
 use crate::bridge::test_support::detached_session;
 use crate::form::SecretSource;
 use crate::read::inspector::ExportPhase;
+use common_capture::stats::{StatsSnapshot, StatsTracker};
 use eh_core::engine::{EngineCommand, PartitionEnd};
 use eh_core::models::MessageKey;
-use eh_core::stats::{StatsSnapshot, StatsTracker};
 use eh_persistence::export::ExportOutcome;
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
@@ -1287,10 +1287,10 @@ fn an_appearance_change_redraws_only_when_it_differs() {
     assert_eq!(f.state.theme.told(), Some(true));
 }
 
-fn bacon_rules() -> eh_core::filters::CaptureFilters {
-    eh_core::filters::CaptureFilters {
+fn bacon_rules() -> common_capture::filters::CaptureFilters {
+    common_capture::filters::CaptureFilters {
         time: None,
-        text: Some(eh_core::filters::TextFilter::Contains(vec![
+        text: Some(common_capture::filters::TextFilter::Contains(vec![
             "bacon".to_owned(),
         ])),
     }
