@@ -1,5 +1,8 @@
 # Workspace Changelog
 
+## v13
+- `https` 2.9.0 now supports in-browser media playback for media files.
+
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):
   identities are `AGE-SECRET-KEY-PQ-1...` and public keys `age1pq1...`. `seal` and `seal-gui`
