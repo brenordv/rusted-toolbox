@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+- `project_files` reads lock and project files into packages: `read_file` reads one file by
+  its name (`FileKind`), `scan` finds the files under a folder, and `group` joins the packages
+  of each ecosystem.
+- The readers cover `Cargo.lock`, `package-lock.json` (lockfileVersion 2 and 3), `uv.lock`
+  (version 1), pip requirements files, `pyproject.toml`, `.csproj`, and `.props` files.
+- `FileRead` counts the packages, the entries without a pinned version, the skipped entries,
+  and the entries that are not checked.
+- `scan` does not follow links unless the caller asks, and then stops at `MAX_WALKED_ENTRIES`.
+- Limits: `MAX_FILE_BYTES` (64 MiB) for each file and `MAX_PROJECT_PACKAGES` (5,000) for each
+  ecosystem.
+- `package::spec_from_parts` builds a `PackageSpec` from a name and an optional version under
+  the rules of a typed package.
+- New dependencies: `toml` and `roxmltree`.
+
 ## 1.0.0
 - First release: ecosystems, package input, the OSV.dev and deps.dev sources, the merge, the
   report, the rate-limit store.

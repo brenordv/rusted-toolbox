@@ -32,7 +32,9 @@ pub enum IssueKind {
     NoPackages,
 }
 
-/// The most packages one check takes: OSV.dev's batch maximum and GitHub's `affects` maximum.
+/// The most packages a typed list holds. A check itself takes more: each source splits a long
+/// list (OSV.dev in batches of 1,000, GitHub in chunks of 100, deps.dev four requests at a
+/// time).
 pub const MAX_PACKAGES: usize = 1000;
 /// The longest package name accepted, in characters.
 pub const MAX_NAME_CHARS: usize = 256;
@@ -65,6 +67,31 @@ pub fn parse_spec(ecosystem: Ecosystem, text: &str) -> Result<PackageSpec, Strin
         input: input.to_owned(),
         name: name.to_owned(),
         version,
+    })
+}
+
+/// A package from a name and a version that are already apart, under the rules of
+/// [`parse_spec`]. `input` is `name@version`, or the name alone.
+///
+/// # Errors
+/// A sentence saying what is wrong with the name or the version.
+pub fn spec_from_parts(
+    ecosystem: Ecosystem,
+    name: &str,
+    version: Option<&str>,
+) -> Result<PackageSpec, String> {
+    check_name(ecosystem, name)?;
+    let input = match version {
+        Some(version) => {
+            check_version(version)?;
+            format!("{name}@{version}")
+        }
+        None => name.to_owned(),
+    };
+    Ok(PackageSpec {
+        input,
+        name: name.to_owned(),
+        version: version.map(str::to_owned),
     })
 }
 

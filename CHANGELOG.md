@@ -4,6 +4,10 @@
 - `https` 2.9.0 now supports in-browser media playback for media files.
 - `https` lists the addresses of the machine at startup when `--host` is `0.0.0.0` or `::`
   (new dependency: `if-addrs` 0.16.0).
+- `dep-check` 1.1.0 and `dep-check-core` 1.1.0 check the packages of a project's lock and
+  project files: `--file <PATH>` for one file, `--all` for every file under the current folder,
+  and `--follow-links` to follow links in that scan (new dependencies: `toml` 1.2.3 and
+  `roxmltree` 0.21.2).
 
 ## v12
 - `seal-crypto` 2.0.0 moves to `age` 0.13.0's hybrid post-quantum keys (`age::pq`):

@@ -1,6 +1,7 @@
 //! The dep-check binary's command line: help, usage errors, and refused input. None of these
 //! runs reaches a check, so nothing is sent anywhere.
 
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 fn dep_check(args: &[&str]) -> Output {
@@ -97,6 +98,102 @@ fn a_dash_name_after_the_separator_is_refused_as_a_package() {
         "{}",
         stderr_of(&output)
     );
+}
+
+fn dep_check_in(folder: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_dep-check"))
+        .args(args)
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .output()
+        .expect("dep-check runs")
+}
+
+#[test]
+fn a_missing_file_path_exits_2_with_one_line_naming_it() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let output = dep_check_in(folder.path(), &["--file", "nowhere/Cargo.lock"]);
+
+    let stderr = stderr_of(&output);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("nowhere/Cargo.lock: could not be read ("),
+        "{stderr}"
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn a_folder_named_like_a_lock_file_exits_2_with_the_could_not_be_read_line() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("Cargo.lock")).unwrap();
+
+    let output = dep_check_in(folder.path(), &["--file", "Cargo.lock"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr_of(&output).contains("Cargo.lock: could not be read (not a regular file)"),
+        "{}",
+        stderr_of(&output)
+    );
+}
+
+#[test]
+fn all_in_an_empty_folder_exits_2() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let output = dep_check_in(folder.path(), &["--all"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr_of(&output).contains("no lock or project files under the current folder"),
+        "{}",
+        stderr_of(&output)
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn a_relative_project_path_finds_the_central_versions_file_above_the_project() {
+    let folder = tempfile::tempdir().unwrap();
+    let (sibling, project) = (folder.path().join("a"), folder.path().join("b"));
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(
+        project.join("App.csproj"),
+        "<Project><ItemGroup><PackageReference Include=\"Serilog\" /></ItemGroup></Project>",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.path().join("Directory.Packages.props"),
+        "<Project><ItemGroup>",
+    )
+    .unwrap();
+
+    let output = dep_check_in(&sibling, &["--file", "../b/App.csproj"]);
+
+    let stderr = stderr_of(&output);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr.contains("App.csproj: ") && stderr.contains("Directory.Packages.props: line 1: "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn follow_links_without_all_exits_2() {
+    for args in [
+        &["--follow-links"][..],
+        &["--file", "Cargo.lock", "--follow-links"],
+        &["-e", "cargo", "--follow-links", "serde"],
+    ] {
+        let output = dep_check(args);
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
 }
 
 #[test]

@@ -4,6 +4,7 @@ use dep_check::cli_utils::{TOOL, USER_AGENT, initialize};
 use dep_check::dep_check_app::{Deps, RunEnd, exit_code_of, run};
 use dep_check_core::engine::{Checker, system_clock};
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use tracing::error;
 
 fn main() {
@@ -32,6 +33,7 @@ fn main() {
                 stdout: std::io::stdout().lock(),
                 checker,
                 clock: system_clock(),
+                root: PathBuf::from("."),
             };
             runtime.block_on(run(args, deps))
         });

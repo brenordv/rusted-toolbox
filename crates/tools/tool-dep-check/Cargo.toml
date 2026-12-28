@@ -1,6 +1,6 @@
 [package]
 name = "dep-check"
-version = "1.0.0"
+version = "1.1.0"
 description = "Checks packages of one ecosystem for known vulnerabilities and supply-chain facts through OSV.dev, deps.dev, and the GitHub Advisory Database."
 edition.workspace = true
 authors.workspace = true
@@ -16,6 +16,7 @@ dep-check-core = { workspace = true }
 # External
 anyhow = { workspace = true }
 clap = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -26,4 +27,5 @@ dep-check-core = { workspace = true, features = ["test-support"] }
 chrono = { workspace = true }
 rstest = { workspace = true }
 tempfile = { workspace = true }
+tracing-subscriber = { workspace = true }
 url = { workspace = true }

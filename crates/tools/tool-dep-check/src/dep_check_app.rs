@@ -1,6 +1,8 @@
 //! One run of dep-check: read the packages, check them, write the report.
 
-use crate::models::{DepCheckArgs, ExitCode, Format};
+mod project;
+
+use crate::models::{DepCheckArgs, ExitCode, Format, Input};
 use anyhow::{Context, Result, bail};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
 use dep_check_core::ecosystem::Ecosystem;
@@ -10,6 +12,7 @@ use dep_check_core::package::{PackageSpec, parse_specs};
 use dep_check_core::render::{source_phrase, text_report};
 use dep_check_core::report::Outcome;
 use std::io::{Read, Write};
+use std::path::PathBuf;
 
 /// The most stdin dep-check reads.
 pub const MAX_STDIN_BYTES: usize = 1024 * 1024;
@@ -24,6 +27,8 @@ pub struct Deps<R: Read, W: Write> {
     pub stdout: W,
     pub checker: Checker,
     pub clock: Clock,
+    /// The folder `--all` scans and a relative `--file` path starts at.
+    pub root: PathBuf,
 }
 
 /// How a run that did not fail ended.
@@ -36,18 +41,35 @@ pub enum RunEnd {
 }
 
 /// Reads the packages, checks them, and writes the report to stdout, which then holds the
-/// report and nothing else.
+/// report and nothing else. A typed list gives one report. A lock or project file, or a scan
+/// of the folder, gives one report per ecosystem under the lines for the files read, and
+/// never reads stdin.
 ///
 /// # Errors
 /// A failure of the run itself (exit 4): stdin could not be read, stdout could not be written,
 /// or no source answered for any package. A reader that closed the pipe is not a failure.
 pub async fn run<R: Read, W: Write>(args: DepCheckArgs, mut deps: Deps<R, W>) -> Result<RunEnd> {
-    let packages = match read_packages(&args, &mut deps)? {
+    let (ecosystem, typed) = match &args.input {
+        Input::Packages {
+            ecosystem,
+            packages,
+        } => (*ecosystem, packages),
+        Input::File(path) => {
+            return project::run(project::Source::File(path), args.format, &mut deps).await;
+        }
+        Input::All { follow_links } => {
+            let source = project::Source::All {
+                follow_links: *follow_links,
+            };
+            return project::run(source, args.format, &mut deps).await;
+        }
+    };
+    let packages = match read_packages(ecosystem, typed, &mut deps)? {
         Ok(packages) => packages,
         Err(line) => return Ok(RunEnd::Refused(line)),
     };
     let request = CheckRequest {
-        ecosystem: args.ecosystem,
+        ecosystem,
         packages,
         offline: OfflineUse::Off,
     };
@@ -65,8 +87,12 @@ pub async fn run<R: Read, W: Write>(args: DepCheckArgs, mut deps: Deps<R, W>) ->
             bytes
         }
     };
-    let code = ExitCode::of(report.outcome);
-    match write_out(&mut deps.stdout, &bytes).and_then(|()| flush_out(&mut deps.stdout)) {
+    write_report(&mut deps.stdout, &bytes, ExitCode::of(report.outcome))
+}
+
+/// Writes `bytes` to `stdout` and ends the run with `code`.
+fn write_report<W: Write>(stdout: &mut W, bytes: &[u8], code: ExitCode) -> Result<RunEnd> {
+    match write_out(stdout, bytes).and_then(|()| flush_out(stdout)) {
         Ok(()) => Ok(RunEnd::Reported(code)),
         // The reader took what it wanted and closed the pipe; the verdict stands.
         Err(error) if error.is::<BrokenPipe>() => Ok(RunEnd::Reported(code)),
@@ -87,13 +113,14 @@ pub fn exit_code_of(result: &Result<RunEnd>) -> ExitCode {
 /// The packages from the arguments, or else from stdin. The inner `Err` is the line to show
 /// when they cannot be used.
 fn read_packages<R: Read, W: Write>(
-    args: &DepCheckArgs,
+    ecosystem: Ecosystem,
+    typed: &[String],
     deps: &mut Deps<R, W>,
 ) -> Result<Result<Vec<PackageSpec>, String>> {
-    if !args.packages.is_empty() {
+    if !typed.is_empty() {
         return Ok(parse(
-            args.ecosystem,
-            args.packages.iter().map(String::as_str),
+            ecosystem,
+            typed.iter().map(String::as_str),
             "argument",
         ));
     }
@@ -115,7 +142,7 @@ fn read_packages<R: Read, W: Write>(
     let lines = text
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line));
-    Ok(parse(args.ecosystem, lines, "line"))
+    Ok(parse(ecosystem, lines, "line"))
 }
 
 /// `lines` as packages, or the line to show, naming the `unit` ("line" or "argument") that
