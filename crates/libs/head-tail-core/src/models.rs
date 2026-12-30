@@ -1,3 +1,5 @@
+pub use common_cli::stream_run::{RunOutcome, RunResult};
+
 /// Unit a `-n`/`-c` count applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CountUnit {
@@ -54,39 +56,6 @@ impl HeaderPolicy {
             HeaderPolicy::Always => true,
             HeaderPolicy::Never => false,
             HeaderPolicy::Auto => input_count > 1,
-        }
-    }
-}
-
-/// How a run ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunOutcome {
-    /// All inputs were processed (some may have failed individually).
-    Completed,
-    /// A Ctrl+C shutdown was observed; output is partial.
-    Interrupted,
-}
-
-/// Outcome plus the per-input success flag, mapped to an exit code by
-/// [`io_shared::exit_from_result`](crate::io_shared::exit_from_result).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RunResult {
-    pub outcome: RunOutcome,
-    pub all_ok: bool,
-}
-
-impl RunResult {
-    pub fn completed(all_ok: bool) -> Self {
-        RunResult {
-            outcome: RunOutcome::Completed,
-            all_ok,
-        }
-    }
-
-    pub fn interrupted() -> Self {
-        RunResult {
-            outcome: RunOutcome::Interrupted,
-            all_ok: false,
         }
     }
 }

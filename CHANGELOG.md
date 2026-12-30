@@ -5,6 +5,9 @@
   with part of the data. Before, `seal` kept that file and exited with 0.
 - `rxget` 1.2.1 exits with 130 when Ctrl+C ends its input. Ctrl+C also stops `rxget` and the dry
   runs of `eh` and `mqtt` when `--log-to-console` is set.
+- The run loop that `head` 1.3.2 and `tail` 1.4.2 share moved from `head-tail-core` 1.1.1 to the new
+  module `stream_run` of `common-cli` 1.10.0. Their error lines now use the log target
+  `common_cli::stream_run`.
 
 ## v13
 - `https` 2.9.0 now supports in-browser media playback for media files.

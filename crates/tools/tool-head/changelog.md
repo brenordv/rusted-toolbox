@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+- Internal: the run loop that head shares with tail moved to `common-cli`. The behavior of head
+  does not change. The error lines now use the `common_cli::stream_run` log target. A `RUST_LOG`
+  filter on `head_tail_core` no longer matches them.
+
 ## 1.3.1
 - Ctrl+C stops head without printing `WARN ... Shutdown signal received, stopping`, as GNU
   head does. The exit code is still 130, and `--log-level debug` still logs the interrupt

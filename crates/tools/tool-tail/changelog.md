@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2
+- Internal: the run loop that tail shares with head moved to `common-cli`. The behavior of tail
+  does not change. The error lines now use the `common_cli::stream_run` log target. A `RUST_LOG`
+  filter on `head_tail_core` no longer matches them.
+
 ## 1.4.1
 - Ctrl+C stops tail, `tail -f` included, without printing `WARN ... Shutdown signal received,
   stopping`, as GNU tail does. The exit code is still 130, and `--log-level debug` still logs

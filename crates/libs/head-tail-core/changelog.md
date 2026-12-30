@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+- The run plumbing moved to `common_cli::stream_run` (`common-cli` 1.10.0). `io_shared` and `models`
+  re-export the moved names, so the callers do not change.
+- The errors that this code logs now have the log target `common_cli::stream_run`. The target was
+  `head_tail_core::io_shared`.
+
 ## 1.1.0
 - The count grammar now matches GNU's parser rather than only its documentation: lowercase `k`
   and `m` are accepted, and the `B`/`iB` modifiers combine with every scale letter (`KB`, `kiB`,
