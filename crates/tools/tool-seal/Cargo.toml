@@ -1,6 +1,6 @@
 [package]
 name = "seal"
-version = "2.0.0"
+version = "2.0.1"
 description = "Encrypts and decrypts files with key-based age encryption"
 edition.workspace = true
 authors.workspace = true

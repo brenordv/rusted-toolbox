@@ -20,6 +20,8 @@ level instead of warn, for a tool that should stop on Ctrl-C without a message.
 - With `immediate_exit` false (every current caller), the returned `AtomicBool`
   starts `false` and flips to `true` on interrupt. The tool polls it and winds
   down its own work; nothing exits on its behalf.
+- The handler sets the flag before it logs the interrupt. The line can be missing when a tool
+  ends at once, or when it holds the stdout lock and `--log-to-console` is set.
 - With `immediate_exit` true, the handler exits the process itself with code 0,
   via `exit_success()`. Two consequences, both intentional while the mode has no
   callers: a script cannot tell an interrupt from a normal success by exit code

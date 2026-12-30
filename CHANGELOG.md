@@ -1,5 +1,11 @@
 # Workspace Changelog
 
+## v14
+- `seal` 2.0.1: Ctrl+C on a pipe into `seal encrypt` exits with 130 and removes the file with part
+  of the data. Before, `seal` kept that file and exited with 0.
+- `rxget` 1.2.1 exits with 130 when Ctrl+C ends its input or its output. Ctrl+C also stops `rxget`
+  and the dry runs of `eh` and `mqtt` when `--log-to-console` is set.
+
 ## v13
 - `https` 2.9.0 now supports in-browser media playback for media files.
 - `https` lists the addresses of the machine at startup when `--host` is `0.0.0.0` or `::`

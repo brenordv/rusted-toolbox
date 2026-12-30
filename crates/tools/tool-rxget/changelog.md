@@ -1,3 +1,10 @@
+# 1.2.1
+- Ctrl+C on a pipe into `rxget` exits with 130. Before, `rxget` took the end of the pipe for a
+  normal end and exited with 0.
+- Ctrl+C also works with `--log-to-console`. Before, it had no effect.
+- Ctrl+C exits with 130 also when it stops the program that reads the output of `rxget`. Before,
+  the exit code was 0.
+
 # 1.2.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/rxget/logs` (they went to
   `~/.rxget/logs`). The old folder is not moved, since another program may use that name;

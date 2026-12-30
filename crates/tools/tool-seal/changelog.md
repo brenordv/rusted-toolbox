@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
+- Ctrl+C on a pipe into `seal encrypt` exits with 130 and removes the file with part of the data.
+  Before, `seal` kept that file and exited with 0. In rare cases the pipe ends before `seal` sees
+  the Ctrl+C, and the file stays. The readme says how to check.
 - An X25519 key from seal 1.1.0 or earlier gets an error that says why it is refused. The error for a
   recipient also shows the expected `age1pq1...` form.
 - The help of `encrypt` and `watch` shows `age1pq1...` keys, and so does the error for a missing

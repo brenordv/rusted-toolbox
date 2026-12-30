@@ -56,6 +56,10 @@ $ seal decrypt -i key.txt -o - report.pdf.age | less
 ```
 Stdin input and stdout output need no flags; `-o -` forces stdout for a file input.
 
+seal cannot see that the program before the pipe failed. A pipe that ends early gives a sealed
+file that opens without an error and holds part of the data. Check the exit code of that program,
+for example with `set -o pipefail` in bash, before you delete the source.
+
 ## Where output goes
 
 | Case                                  | Default output                                     |
