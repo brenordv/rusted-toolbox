@@ -178,8 +178,8 @@ pub fn count_stream<R: Read>(
     Ok((counts, failure))
 }
 
-/// Counts an open file, like [`count_stream`]. In [`CountMode::Bytes`] it reads only the end of
-/// a large regular file.
+/// Counts an open file, like [`count_stream`]. The file must be at its start. In
+/// [`CountMode::Bytes`] it reads only the end of a large regular file.
 ///
 /// # Errors
 /// Fails with the [`Interrupted`] marker, or when the seek fails.
@@ -214,9 +214,8 @@ fn skip_ahead(file: &mut File) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common_cli::test_readers::EndsOnInterrupt;
+    use common_cli::test_readers::{EndsOnInterrupt, FailingReader};
     use rstest::rstest;
-    use std::io;
     use tempfile::tempdir;
 
     /// Each expected row is the output of GNU `wc -lwmcL`.
@@ -374,21 +373,7 @@ mod tests {
 
     #[test]
     fn read_error_returns_the_counts_so_far() {
-        /// Yields one line, and then an error.
-        struct FailsAfterALine {
-            line_read: bool,
-        }
-        impl Read for FailsAfterALine {
-            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                if self.line_read {
-                    return Err(io::Error::other("the disk is gone"));
-                }
-                self.line_read = true;
-                buf[..4].copy_from_slice(b"a b\n");
-                Ok(4)
-            }
-        }
-        let mut reader = FailsAfterALine { line_read: false };
+        let mut reader = b"a b\n".chain(FailingReader);
         let flag = AtomicBool::new(false);
 
         let (counts, failure) =

@@ -78,13 +78,19 @@ fn a_name_list_from_a_pipe_counts_every_name() {
 }
 
 #[test]
-fn a_dash_in_a_name_list_from_a_pipe_is_refused() {
-    let output = run_wc(&["--files0-from=-"], b"-");
+fn each_record_that_names_no_file_is_reported() {
+    let output = run_wc(&["--files0-from=-", "--total=never"], b"\0-\0\xff\0");
 
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     let stderr = text(&output.stderr);
-    assert!(stderr.contains("no file name of '-' allowed"), "{stderr}");
+    for message in [
+        "-:1: invalid zero-length file name",
+        "no file name of '-' allowed",
+        "-:3: file name is not valid UTF-8",
+    ] {
+        assert!(stderr.contains(message), "{message}: {stderr}");
+    }
 }
 
 #[test]

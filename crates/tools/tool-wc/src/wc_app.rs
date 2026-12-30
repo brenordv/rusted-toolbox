@@ -120,8 +120,9 @@ fn read_name_list(list: &str, shutdown: &AtomicBool, buf: &mut [u8]) -> Result<V
     Ok(entries)
 }
 
-/// The width of each number: the digits of the sum of the file sizes, and at least
-/// [`UNKNOWN_SIZE_WIDTH`] when the size of an input is not known.
+/// The width of each number. It is 1 for `--total=only`, and for one count of one input.
+/// Otherwise it is the number of digits of the sum of the file sizes, and at least
+/// [`UNKNOWN_SIZE_WIDTH`] when an input is stdin or is not a regular file.
 fn number_width(config: &WcConfig, entries: &[Entry]) -> usize {
     if config.total == TotalMode::Only || (entries.len() == 1 && config.selection.len() == 1) {
         return 1;
