@@ -1,4 +1,5 @@
 use clap::ValueEnum;
+use common_cli::stream_run::RunOutcome;
 use regex::bytes::Regex;
 use std::path::PathBuf;
 
@@ -11,15 +12,6 @@ pub enum RunMode {
     UniquePerFile,
     /// Print each distinct value once per run (first occurrence wins).
     UniquePerRun,
-}
-
-/// How the run ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunOutcome {
-    /// Every target was scanned (some may have failed individually).
-    Completed,
-    /// A Ctrl+C shutdown was observed mid-scan; output is partial.
-    Interrupted,
 }
 
 /// Counters behind the debug-level end-of-run summary.

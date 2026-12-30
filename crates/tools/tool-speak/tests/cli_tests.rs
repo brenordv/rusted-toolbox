@@ -1,7 +1,7 @@
+use common_cli::test_process::run_with_stdin;
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use tempfile::{TempDir, tempdir};
 
 const EXE: &str = env!("CARGO_BIN_EXE_speak");
@@ -9,23 +9,13 @@ const EXE: &str = env!("CARGO_BIN_EXE_speak");
 /// Runs speak with `home` as the user's home folder (`USERPROFILE` on Windows, `HOME`
 /// elsewhere), so a run never reads or moves the settings of the user running the tests.
 fn speak_in(home: &Path, args: &[&str], piped: &str) -> Output {
-    let mut child = Command::new(EXE)
+    let mut command = Command::new(EXE);
+    command
         .args(args)
         .env_remove("RUST_LOG")
         .env("HOME", home)
-        .env("USERPROFILE", home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to run speak");
-    child
-        .stdin
-        .take()
-        .expect("speak's stdin")
-        .write_all(piped.as_bytes())
-        .expect("failed to write speak's stdin");
-    child.wait_with_output().expect("failed to wait for speak")
+        .env("USERPROFILE", home);
+    run_with_stdin(&mut command, piped.as_bytes()).expect("failed to run speak")
 }
 
 fn speak(args: &[&str], piped: &str) -> Output {

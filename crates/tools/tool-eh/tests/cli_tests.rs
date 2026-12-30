@@ -1,5 +1,6 @@
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use common_capture_store::paths::DataPaths;
+use common_cli::test_process::run_with_stdin;
 use eh_core::connection::EventHubIdentity;
 use eh_core::engine::{Checkpoint, MessageSink};
 use eh_core::models::{BodyKind, CapturedMessage, MessageKey};
@@ -515,30 +516,17 @@ fn a_body_file_over_the_cap_fails_naming_the_cap_and_creates_nothing() {
 
 #[test]
 fn a_body_piped_on_stdin_is_read_before_the_target_is_checked() {
-    use std::io::Write;
-    use std::process::Stdio;
-
     let root = tempfile::tempdir().unwrap();
-    let mut child = Command::new(EXE)
+    let mut command = Command::new(EXE);
+    command
         .args(["--app-header", "send", "--body-file", "-"])
         .current_dir(root.path())
         .env("EH_WORKSPACE", root.path().join("profiles"))
         .env_remove("EH_CONNECTION_STRING")
         .env_remove("EH_CLIENT_SECRET")
-        .env_remove("RUST_LOG")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"{\"orderId\": 1}")
-        .unwrap();
+        .env_remove("RUST_LOG");
 
-    let output = child.wait_with_output().unwrap();
+    let output = run_with_stdin(&mut command, b"{\"orderId\": 1}").unwrap();
 
     assert_eq!(output.status.code(), Some(1));
     assert!(

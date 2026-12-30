@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1
+- Internal: `cat` uses the run loop of `common-cli`, which `head`, `tail`, and `wc` also use. Two
+  texts change. The error for a file that cannot be opened is now `cannot open 'x' for reading`.
+  Before, it was `failed to open 'x'`. The error lines for a file and the debug line for a closed
+  output pipe now use the `common_cli::stream_run` log target. A `RUST_LOG` filter on `cat` no longer
+  matches them.
+
 ## 2.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/cat/logs` (they went to
   `~/.cat/logs`). The old folder is not moved, since another program may use that name;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1
+- Internal: the tests start `remove-zw` through a shared helper of `common-cli`. The tool does not
+  change.
+
 ## 2.3.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/remove-zw/logs` (they went to
   `~/.remove-zw/logs`). The old folder is not moved, since another program may use that

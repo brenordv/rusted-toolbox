@@ -13,6 +13,9 @@
 - The run loop that `head` 1.3.2 and `tail` 1.4.2 share moved from `head-tail-core` 1.1.1 to the new
   module `stream_run` of `common-cli` 1.10.0. The error lines of that loop now use the log target
   `common_cli::stream_run`.
+- `cat` 2.1.1 uses the same run loop. `get-lines` 2.1.1, `csv-split` 3.1.2, `seal`, `rxget`, `eh`, and
+  `common-capture-cli` 1.0.1 use the run outcome of `common-cli` in place of their own copies. The
+  tests of six tools, `remove-zw` 2.3.1 among them, start their tool through one shared helper.
 
 ## v13
 - `https` 2.9.0 now supports in-browser media playback for media files.

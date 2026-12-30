@@ -15,10 +15,11 @@ use crate::interactive::Start;
 use crate::models::EhCommand;
 use crate::send_cli::RENDER_CAP;
 use common_capture_cli::export::ExportStore;
-use common_capture_cli::outcome::{RunOutcome, rendered_error};
+use common_capture_cli::outcome::rendered_error;
 use common_capture_cli::{dry_run, export, profiles};
 use common_capture_store::export::{ExportOptions, ExportOutcome};
 use common_capture_store::search::SearchQuery;
+use common_cli::stream_run::exit_from_outcome;
 use common_cli::tool_exit_helpers::{exit_error, exit_success, exit_with_code};
 use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
 use common_utils::constants::EXIT_CODE_INTERRUPTED_BY_USER;
@@ -73,8 +74,7 @@ async fn main() {
     };
 
     match outcome {
-        Ok(RunOutcome::Completed) => exit_success(),
-        Ok(RunOutcome::Interrupted) => exit_with_code(EXIT_CODE_INTERRUPTED_BY_USER),
+        Ok(outcome) => exit_from_outcome(outcome),
         Err(error) => fail(&error),
     }
 }
