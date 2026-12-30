@@ -2,7 +2,9 @@ use crate::counting::{CountMode, count_file, count_stream};
 use crate::models::{Counts, InputSource, TotalMode, WcConfig};
 use anyhow::{Context, Result, anyhow};
 use common_cli::broken_pipe::{flush_out, write_out};
-use common_cli::stream_run::{Input, RunResult, finish_run, open_input, run_each, split_items};
+use common_cli::stream_run::{
+    Input, RunResult, check_shutdown, finish_run, open_input, run_each, split_items,
+};
 use common_utils::constants::SIZE_128KB;
 use std::io::{self, Read, Write};
 use std::sync::atomic::AtomicBool;
@@ -58,7 +60,7 @@ fn run_inner<W: Write>(config: &WcConfig, shutdown: &AtomicBool, out: &mut W) ->
         InputSource::Operands(files) => files.iter().cloned().map(Entry::Named).collect(),
         InputSource::NameList(list) => read_name_list(list, shutdown, &mut buf)?,
     };
-    let width = number_width(config, &entries);
+    let width = number_width(config, &entries, shutdown)?;
     let mode = CountMode::for_selection(&config.selection);
     let mut totals = Counts::default();
 
@@ -123,14 +125,18 @@ fn read_name_list(list: &str, shutdown: &AtomicBool, buf: &mut [u8]) -> Result<V
 /// The width of each number. It is 1 for `--total=only`, and for one count of one input.
 /// Otherwise it is the number of digits of the sum of the file sizes, and at least
 /// [`UNKNOWN_SIZE_WIDTH`] when an input is stdin or is not a regular file.
-fn number_width(config: &WcConfig, entries: &[Entry]) -> usize {
+///
+/// # Errors
+/// Fails only with the marker of Ctrl+C, because a long list of files takes time to look up.
+fn number_width(config: &WcConfig, entries: &[Entry], shutdown: &AtomicBool) -> Result<usize> {
     if config.total == TotalMode::Only || (entries.len() == 1 && config.selection.len() == 1) {
-        return 1;
+        return Ok(1);
     }
 
     let mut minimum = 1;
     let mut size_sum = 0u64;
     for entry in entries {
+        check_shutdown(shutdown)?;
         // A rejected record and a file without metadata add nothing here. The count of each
         // entry reports both.
         let Ok(input) = entry.input() else { continue };
@@ -145,7 +151,7 @@ fn number_width(config: &WcConfig, entries: &[Entry]) -> usize {
             },
         }
     }
-    minimum.max(size_sum.to_string().len())
+    Ok(minimum.max(size_sum.to_string().len()))
 }
 
 /// Writes one output line and flushes it, so that each result shows as soon as it is ready.
@@ -177,6 +183,7 @@ mod tests {
     use super::*;
     use crate::cli_utils::{CliArgs, build_wc_config};
     use clap::Parser;
+    use common_cli::stream_run::Interrupted;
     use common_cli::test_writers::{ClosedByInterrupt, FailAfter};
     use rstest::rstest;
     use std::path::MAIN_SEPARATOR;
@@ -314,6 +321,17 @@ mod tests {
         let result = run(&config, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
 
         assert_eq!(result, RunResult::interrupted());
+    }
+
+    #[test]
+    fn ctrl_c_ends_the_look_up_of_the_file_sizes() {
+        let (_dir, root) = samples();
+        let config = config_of(&[format!("{root}2b"), format!("{root}2w")]);
+        let entries = [Entry::Named(format!("{root}2b"))];
+
+        let error = number_width(&config, &entries, &AtomicBool::new(true)).unwrap_err();
+
+        assert!(error.is::<Interrupted>());
     }
 
     #[test]
