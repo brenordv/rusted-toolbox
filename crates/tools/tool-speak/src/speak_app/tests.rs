@@ -2,32 +2,17 @@ use super::*;
 use crate::test_support::{Listener, Reply};
 use anyhow::anyhow;
 use common_audio::test_support::tone_wav;
+use common_cli::test_readers::FailingReader;
 use rstest::rstest;
 use serde_json::json;
 use std::cell::RefCell;
-use std::io::{self, Cursor};
+use std::io::{BufReader, Cursor};
 use std::rc::Rc;
 use tempfile::TempDir;
 
 const SPOKEN: &str = "Hello from the tests";
 
 type Played = Rc<RefCell<Vec<Clip>>>;
-
-struct UnreadableStdin;
-
-impl Read for UnreadableStdin {
-    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-        Err(io::Error::other("stdin must not be read"))
-    }
-}
-
-impl BufRead for UnreadableStdin {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        Err(io::Error::other("stdin must not be read"))
-    }
-
-    fn consume(&mut self, _: usize) {}
-}
 
 struct Run {
     dir: TempDir,
@@ -111,7 +96,7 @@ fn resolve_text_returns_the_argument_without_reading_stdin() {
     let resolved = resolve_text(
         Some("  Hello  ".to_owned()),
         false,
-        &mut UnreadableStdin,
+        &mut BufReader::new(FailingReader),
         64,
     )
     .unwrap();
@@ -130,7 +115,7 @@ fn resolve_text_reads_a_piped_stdin_when_there_is_no_argument() {
 
 #[test]
 fn resolve_text_with_no_argument_at_a_terminal_says_what_to_pass_and_reads_nothing() {
-    let error = resolve_text(None, true, &mut UnreadableStdin, 64).unwrap_err();
+    let error = resolve_text(None, true, &mut BufReader::new(FailingReader), 64).unwrap_err();
 
     assert!(
         error
@@ -171,7 +156,7 @@ fn resolve_text_refuses_piped_bytes_that_are_not_utf8() {
 
 #[test]
 fn resolve_text_reports_a_stdin_that_cannot_be_read() {
-    let error = resolve_text(None, false, &mut UnreadableStdin, 64).unwrap_err();
+    let error = resolve_text(None, false, &mut BufReader::new(FailingReader), 64).unwrap_err();
 
     assert!(format!("{error:#}").contains("Failed to read the text from stdin"));
 }
