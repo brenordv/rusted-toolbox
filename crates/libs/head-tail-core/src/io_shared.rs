@@ -1,13 +1,13 @@
 use crate::models::HeaderPolicy;
 use anyhow::{Context, Result};
-use common_cli::stream_run::{open_input, run_each};
+use common_cli::stream_run::{open_input, read_chunk, run_each};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::atomic::AtomicBool;
 
 pub use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
 pub use common_cli::stream_run::{
-    Input, Interrupted, check_shutdown, exit_from_result, finish_run, probe_seekable, read_chunk,
+    Input, Interrupted, check_shutdown, exit_from_result, finish_run, next_chunk, probe_seekable,
     resolve_inputs, split_items,
 };
 
@@ -224,9 +224,8 @@ pub fn copy_limited<R: Read, W: Write>(
     let mut remaining = limit;
     let mut copied = 0u64;
     while remaining > 0 {
-        check_shutdown(shutdown)?;
         let want = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
-        let n = read_chunk(reader, &mut buf[..want]).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, &mut buf[..want])?;
         if n == 0 {
             break;
         }
@@ -250,8 +249,7 @@ pub fn copy_to_end<R: Read, W: Write>(
 ) -> Result<u64> {
     let mut copied = 0u64;
     loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             return Ok(copied);
         }

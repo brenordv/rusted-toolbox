@@ -1,8 +1,11 @@
 # Changelog
 
 ## 1.1.1
+- `copy_limited` and `copy_to_end` report a Ctrl+C that ends the input. Before, they took it for a
+  normal end.
 - The run plumbing moved to `common_cli::stream_run` (`common-cli` 1.10.0). `io_shared` and `models`
-  re-export the moved names, so the callers do not change.
+  re-export the names that `head` and `tail` use. `io_shared` has `next_chunk` in place of
+  `read_chunk`.
 - The errors that this code logs now have the log target `common_cli::stream_run`. The target was
   `head_tail_core::io_shared`.
 

@@ -213,6 +213,20 @@ pub fn read_chunk<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<us
     }
 }
 
+/// Reads the next chunk of an input, checking for Ctrl+C before the read and again when the
+/// input ends: Ctrl+C also stops the program that feeds a pipe, and the pipe then just ends.
+///
+/// # Errors
+/// Propagates read failures, and the [`Interrupted`] marker when the shutdown flag is set.
+pub fn next_chunk<R: Read>(reader: &mut R, shutdown: &AtomicBool, buf: &mut [u8]) -> Result<usize> {
+    check_shutdown(shutdown)?;
+    let n = read_chunk(reader, buf).context("failed to read input")?;
+    if n == 0 {
+        check_shutdown(shutdown)?;
+    }
+    Ok(n)
+}
+
 /// Runs `on_item` for every delimiter-terminated item read from `reader`; a
 /// trailing fragment without the delimiter counts as a final item. An item
 /// keeps its delimiter.
@@ -232,8 +246,7 @@ where
 {
     let mut partial: Vec<u8> = Vec::new();
     loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             break;
         }
@@ -255,6 +268,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_readers::EndsOnInterrupt;
     use anyhow::anyhow;
 
     #[test]
@@ -345,6 +359,22 @@ mod tests {
 
         assert!(error.is::<Interrupted>());
         assert_eq!(visited, 0);
+    }
+
+    #[test]
+    fn next_chunk_reports_an_interrupt_that_ends_the_input() {
+        let flag = AtomicBool::new(false);
+
+        let error = next_chunk(&mut EndsOnInterrupt(&flag), &flag, &mut [0u8; 8]).unwrap_err();
+
+        assert!(error.is::<Interrupted>());
+    }
+
+    #[test]
+    fn next_chunk_returns_zero_at_a_normal_end() {
+        let n = next_chunk(&mut &b""[..], &AtomicBool::new(false), &mut [0u8; 8]).unwrap();
+
+        assert_eq!(n, 0);
     }
 
     #[test]
