@@ -48,7 +48,7 @@ impl Entry {
 /// Fails when the name list cannot be read or the totals cannot be written. The failure of one
 /// input is logged, and the result's `all_ok` is then false.
 pub fn run<W: Write>(config: &WcConfig, shutdown: &AtomicBool, out: &mut W) -> Result<RunResult> {
-    finish_run(run_inner(config, shutdown, out), out).context("wc")
+    finish_run(run_inner(config, shutdown, out), shutdown, out).context("wc")
 }
 
 fn run_inner<W: Write>(config: &WcConfig, shutdown: &AtomicBool, out: &mut W) -> Result<bool> {
@@ -177,7 +177,7 @@ mod tests {
     use super::*;
     use crate::cli_utils::{CliArgs, build_wc_config};
     use clap::Parser;
-    use common_cli::test_writers::FailAfter;
+    use common_cli::test_writers::{ClosedByInterrupt, FailAfter};
     use rstest::rstest;
     use std::path::MAIN_SEPARATOR;
     use tempfile::{TempDir, tempdir};
@@ -303,6 +303,17 @@ mod tests {
 
             assert_eq!(result, RunResult::completed(true), "{argv:?}");
         }
+    }
+
+    #[test]
+    fn ctrl_c_that_closes_the_output_pipe_ends_the_run_as_interrupted() {
+        let (_dir, root) = samples();
+        let config = config_of(&[format!("{root}2b")]);
+        let flag = AtomicBool::new(false);
+
+        let result = run(&config, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
+
+        assert_eq!(result, RunResult::interrupted());
     }
 
     #[test]

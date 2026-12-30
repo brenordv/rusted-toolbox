@@ -19,6 +19,9 @@
   ends.
 - `stream_run` also has `exit_from_outcome`, for a tool whose run has no failures for single inputs.
   `finish_run` logs a debug line when the output pipe is closed.
+- `stream_run::closed_pipe_outcome` says how a run ends when its output pipe is closed: interrupted
+  after Ctrl+C, and completed in all other cases. `finish_run` uses it.
+- `test_writers` has `ClosedByInterrupt`, an output whose reader stops with the same Ctrl+C.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

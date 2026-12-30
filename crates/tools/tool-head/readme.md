@@ -94,7 +94,7 @@ These flags are common to every tool in this workspace and have no short form:
   files; the exit code is 1 at the end.
 - When the reading end of a pipe closes early (`head big.txt | grep -m1 x`), the run stops
   quietly and exits 0. GNU dies from SIGPIPE (exit 141) instead; re-raising the signal is not
-  portable to Windows.
+  portable to Windows. After Ctrl+C, the exit code is 130 also when the pipe is closed.
 - File content and file names pass through unmodified. Hostile content or names can carry
   terminal control sequences, and a file name containing a newline can visually forge a header
   line.

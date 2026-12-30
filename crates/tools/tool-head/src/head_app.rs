@@ -38,7 +38,7 @@ pub fn run<W: Write>(config: &HeadConfig, shutdown: &AtomicBool, out: &mut W) ->
             )
         },
     );
-    finish_run(inner, out)
+    finish_run(inner, shutdown, out)
 }
 
 fn head_one_input<W: Write>(
@@ -204,7 +204,7 @@ fn elide_last_bytes<R: Read, W: Write>(
 mod tests {
     use super::*;
     use common_cli::test_readers::EndsOnInterrupt;
-    use common_cli::test_writers::FailAfter;
+    use common_cli::test_writers::{ClosedByInterrupt, FailAfter};
     use head_tail_core::io_shared::Interrupted;
     use head_tail_core::models::{HeaderPolicy, RunOutcome};
     use rstest::rstest;
@@ -424,6 +424,19 @@ mod tests {
         let result = run(&cfg, &flag, &mut out).unwrap();
         assert!(result.all_ok);
         assert_eq!(result.outcome, RunOutcome::Completed);
+    }
+
+    #[test]
+    fn ctrl_c_that_closes_the_output_pipe_yields_interrupted() {
+        let dir = tempdir().unwrap();
+        let a = dir.path().join("a");
+        std::fs::write(&a, b"data\n").unwrap();
+
+        let mut cfg = config(CountUnit::Lines, 10, false);
+        cfg.files = vec![a.to_string_lossy().to_string()];
+        let flag = AtomicBool::new(false);
+        let result = run(&cfg, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
+        assert_eq!(result.outcome, RunOutcome::Interrupted);
     }
 
     #[test]

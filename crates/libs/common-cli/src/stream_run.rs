@@ -135,19 +135,27 @@ impl RunResult {
 }
 
 /// Shared tail-end of an engine run: flushes, and maps the marker errors
-/// (closed pipe, Ctrl+C) to their quiet outcomes.
+/// (closed pipe, Ctrl+C) to their quiet outcomes. A closed pipe is a success,
+/// whatever failed before, unless Ctrl+C was pressed.
 ///
 /// # Errors
 /// Returns only non-marker failures (an unwritable destination, say); the
 /// markers become [`RunResult`] outcomes instead.
-pub fn finish_run<W: Write>(result: Result<bool>, out: &mut W) -> Result<RunResult> {
-    match result {
-        Ok(all_ok) => match flush_out(out) {
-            Ok(()) => Ok(RunResult::completed(all_ok)),
-            Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe()),
-            Err(error) => Err(error),
-        },
-        Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe()),
+pub fn finish_run<W: Write>(
+    result: Result<bool>,
+    shutdown: &AtomicBool,
+    out: &mut W,
+) -> Result<RunResult> {
+    let flushed = result.and_then(|all_ok| {
+        flush_out(out)?;
+        Ok(all_ok)
+    });
+    match flushed {
+        Ok(all_ok) => Ok(RunResult::completed(all_ok)),
+        Err(error) if error.is::<BrokenPipe>() => Ok(match closed_pipe_outcome(shutdown) {
+            RunOutcome::Completed => RunResult::completed(true),
+            RunOutcome::Interrupted => RunResult::interrupted(),
+        }),
         Err(error) if error.is::<Interrupted>() => {
             let _ = out.flush();
             Ok(RunResult::interrupted())
@@ -156,10 +164,16 @@ pub fn finish_run<W: Write>(result: Result<bool>, out: &mut W) -> Result<RunResu
     }
 }
 
-/// The result of a run whose output pipe was closed: a success, whatever failed before.
-fn closed_pipe() -> RunResult {
+/// How a run ends when its output pipe is closed. The reader usually has what it wanted, so the
+/// run completed; but Ctrl+C also stops the program that reads the pipe, so a set shutdown flag
+/// means the run was interrupted.
+pub fn closed_pipe_outcome(shutdown: &AtomicBool) -> RunOutcome {
     debug!("stopping early: output pipe closed by the consumer");
-    RunResult::completed(true)
+    if shutdown.load(Ordering::Relaxed) {
+        RunOutcome::Interrupted
+    } else {
+        RunOutcome::Completed
+    }
 }
 
 /// Maps an engine result to the shared exit contract: 130 on interrupt
@@ -410,21 +424,32 @@ mod tests {
 
     #[test]
     fn a_pipe_closed_at_the_last_flush_is_a_success() {
-        let result = finish_run(Ok(false), &mut ClosedPipe).unwrap();
+        let result = finish_run(Ok(false), &AtomicBool::new(false), &mut ClosedPipe).unwrap();
 
         assert_eq!(result, RunResult::completed(true));
     }
 
     #[test]
+    fn ctrl_c_wins_over_a_closed_output_pipe() {
+        for run in [Ok(true), Err(anyhow::Error::new(BrokenPipe))] {
+            let result = finish_run(run, &AtomicBool::new(true), &mut ClosedPipe).unwrap();
+
+            assert_eq!(result, RunResult::interrupted());
+        }
+    }
+
+    #[test]
     fn finish_run_maps_markers_to_quiet_outcomes() {
         let mut out = Vec::new();
-        let ok = finish_run(Ok(true), &mut out).unwrap();
+        let unset = AtomicBool::new(false);
+        let ok = finish_run(Ok(true), &unset, &mut out).unwrap();
         assert_eq!(ok, RunResult::completed(true));
 
-        let pipe = finish_run(Err(anyhow::Error::new(BrokenPipe)), &mut out).unwrap();
+        let pipe = finish_run(Err(anyhow::Error::new(BrokenPipe)), &unset, &mut out).unwrap();
         assert_eq!(pipe, RunResult::completed(true));
 
-        let interrupted = finish_run(Err(anyhow::Error::new(Interrupted)), &mut out).unwrap();
+        let interrupted =
+            finish_run(Err(anyhow::Error::new(Interrupted)), &unset, &mut out).unwrap();
         assert_eq!(interrupted, RunResult::interrupted());
     }
 }

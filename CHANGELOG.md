@@ -10,6 +10,8 @@
   runs of `eh` and `mqtt` when `--log-to-console` is set.
 - `head` 1.3.2 and `tail` 1.4.2 exit with 130 when Ctrl+C ends their input. Before, the exit code
   was 0. Ctrl+C also stops them when `--log-to-console` and `--log-level debug` are set.
+- After Ctrl+C, `head`, `tail`, `rxget`, `get-lines` 2.1.1, `seal`, and the dry runs of `eh` and `mqtt`
+  exit with 130 also when the output pipe is already closed. Before, the exit code was 0.
 - The run loop that `head` 1.3.2 and `tail` 1.4.2 share moved from `head-tail-core` 1.1.1 to the new
   module `stream_run` of `common-cli` 1.10.0. The error lines of that loop now use the log target
   `common_cli::stream_run`.

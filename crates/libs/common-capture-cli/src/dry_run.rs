@@ -8,6 +8,7 @@ use crate::tool::ToolWords;
 use anyhow::Context;
 use chrono::Utc;
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::stream_run::closed_pipe_outcome;
 use common_mock_data::template::Template;
 use common_utils::string_utils::escape_for_terminal_display;
 use std::io::{self, Write};
@@ -103,7 +104,12 @@ pub fn print_renders(
             .with_context(|| format!("{} {index}", words.unit))?;
         match write_event(&mut out, &body, index > 0) {
             Ok(()) => {}
-            Err(error) if error.is::<BrokenPipe>() => return Ok(Printed::ReaderClosed(index)),
+            Err(error) if error.is::<BrokenPipe>() => {
+                return Ok(match closed_pipe_outcome(shutdown) {
+                    RunOutcome::Completed => Printed::ReaderClosed(index),
+                    RunOutcome::Interrupted => Printed::Interrupted(index),
+                });
+            }
             Err(error) => return Err(error).context("Failed to write the dry run to stdout"),
         }
     }

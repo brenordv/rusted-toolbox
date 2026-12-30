@@ -15,9 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const MSG_BINARY_TO_TERMINAL: &str =
     "refusing to write binary ciphertext to a terminal; use --armor or redirect";
 
-/// Runs the resolved job. A failure with the shutdown flag set reports as
-/// [`RunOutcome::Interrupted`] rather than an error: the input wrapper aborts
-/// the stream when the flag flips, so the underlying error is the interrupt.
+/// Runs the resolved job.
 pub fn run(command: SealCommand, shutdown: &Arc<AtomicBool>) -> Result<RunOutcome> {
     let result = match command {
         SealCommand::Keygen(job) => run_keygen(&job),
@@ -28,10 +26,15 @@ pub fn run(command: SealCommand, shutdown: &Arc<AtomicBool>) -> Result<RunOutcom
         SealCommand::Watch(job) => return run_watch(&job, shutdown),
     };
 
+    outcome_of(result, shutdown)
+}
+
+/// A failure with the shutdown flag set reports as [`RunOutcome::Interrupted`] rather than an
+/// error: the input wrapper aborts the stream when the flag flips, and Ctrl+C also stops the
+/// program that reads the output pipe, so the underlying error is the interrupt.
+fn outcome_of(result: Result<()>, shutdown: &AtomicBool) -> Result<RunOutcome> {
     match result {
-        Err(error) if shutdown.load(Ordering::Relaxed) && !error.is::<BrokenPipe>() => {
-            Ok(RunOutcome::Interrupted)
-        }
+        Err(_) if shutdown.load(Ordering::Relaxed) => Ok(RunOutcome::Interrupted),
         Err(error) => Err(error),
         Ok(()) => Ok(RunOutcome::Completed),
     }
@@ -413,6 +416,17 @@ mod tests {
 
         let error = reader.read(&mut [0u8; 4]).unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn an_interrupt_wins_over_a_closed_output_pipe() {
+        let closed = || Err(anyhow::Error::new(BrokenPipe));
+
+        let outcome = outcome_of(closed(), &AtomicBool::new(true)).unwrap();
+        assert_eq!(outcome, RunOutcome::Interrupted);
+
+        let error = outcome_of(closed(), &AtomicBool::new(false)).unwrap_err();
+        assert!(error.is::<BrokenPipe>());
     }
 
     #[test]
