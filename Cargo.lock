@@ -8751,6 +8751,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wc"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "common-cli",
+ "common-signal-monitor",
+ "common-utils",
+ "rstest",
+ "tempfile",
+ "unicode-width",
+]
+
+[[package]]
 name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
