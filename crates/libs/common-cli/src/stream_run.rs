@@ -176,6 +176,18 @@ pub fn closed_pipe_outcome(shutdown: &AtomicBool) -> RunOutcome {
     }
 }
 
+/// Maps the [`BrokenPipe`] marker to the outcome that [`closed_pipe_outcome`] gives. Every other
+/// result passes through.
+///
+/// # Errors
+/// Returns each failure that is not the marker, also after Ctrl+C.
+pub fn end_at_closed_pipe(result: Result<RunOutcome>, shutdown: &AtomicBool) -> Result<RunOutcome> {
+    match result {
+        Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe_outcome(shutdown)),
+        other => other,
+    }
+}
+
 /// Maps an engine result to the shared exit contract: 130 on interrupt
 /// (which wins over per-file failures), 0 when every input processed,
 /// 1 otherwise.
@@ -427,6 +439,29 @@ mod tests {
         let result = finish_run(Ok(false), &AtomicBool::new(false), &mut ClosedPipe).unwrap();
 
         assert_eq!(result, RunResult::completed(true));
+    }
+
+    #[test]
+    fn a_closed_output_pipe_ends_the_run_quietly() {
+        for (ctrl_c, expected) in [
+            (true, RunOutcome::Interrupted),
+            (false, RunOutcome::Completed),
+        ] {
+            let closed = Err(anyhow::Error::new(BrokenPipe));
+
+            let outcome = end_at_closed_pipe(closed, &AtomicBool::new(ctrl_c)).unwrap();
+
+            assert_eq!(outcome, expected, "Ctrl+C: {ctrl_c}");
+        }
+    }
+
+    #[test]
+    fn another_failure_stays_an_error_after_ctrl_c() {
+        let failed = Err(anyhow!("the folder watcher died"));
+
+        let error = end_at_closed_pipe(failed, &AtomicBool::new(true)).unwrap_err();
+
+        assert_eq!(error.to_string(), "the folder watcher died");
     }
 
     #[test]

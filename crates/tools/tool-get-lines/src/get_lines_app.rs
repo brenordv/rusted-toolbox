@@ -1,8 +1,8 @@
 use crate::models::GetLinesConfig;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use anyhow::{Context, Result, bail};
-use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
-use common_cli::stream_run::{RunOutcome, closed_pipe_outcome};
+use common_cli::broken_pipe::{flush_out, write_out};
+use common_cli::stream_run::{RunOutcome, end_at_closed_pipe};
 use common_utils::constants::SIZE_128KB;
 use common_utils::string_utils::sanitize_string_for_filename;
 use std::collections::HashSet;
@@ -285,18 +285,15 @@ fn run_with_cap(
 
 /// Combines the scan and flush results into the run outcome.
 ///
-/// A [`BrokenPipe`]-marked failure is a clean stop: the console consumer closed the pipe, and
-/// [`closed_pipe_outcome`] tells whether Ctrl+C was the reason. Any other failure is
-/// propagated, with a scan error taking precedence over a flush error.
+/// A pipe that the console consumer closed is a clean stop. Any other failure is propagated, with
+/// a scan error taking precedence over a flush error.
 fn resolve_outcome(
     scan_result: Result<RunOutcome>,
     flush_result: Result<()>,
     shutdown: &AtomicBool,
 ) -> Result<RunOutcome> {
-    match scan_result.and_then(|outcome| flush_result.map(|()| outcome)) {
-        Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe_outcome(shutdown)),
-        other => other,
-    }
+    let result = scan_result.and_then(|outcome| flush_result.map(|()| outcome));
+    end_at_closed_pipe(result, shutdown)
 }
 
 /// The single-threaded scan loop.
@@ -379,6 +376,7 @@ fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::broken_pipe::BrokenPipe;
     use common_cli::test_writers::ClosedPipe;
     use std::fs;
     use std::path::Path;
