@@ -361,6 +361,7 @@ mod tests {
         let (_dir, mut file) = file_of(SIZE_128KB + 5);
 
         assert_eq!(skip_ahead(&mut file).unwrap(), 5);
+        file.rewind().unwrap();
         assert_eq!(byte_count(&mut file), SIZE_128KB as u64 + 5);
     }
 
