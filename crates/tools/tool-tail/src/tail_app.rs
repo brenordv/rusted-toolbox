@@ -753,6 +753,27 @@ mod tests {
         assert!(error.is::<Interrupted>());
     }
 
+    #[rstest]
+    #[case::last_lines(CountUnit::Lines)]
+    #[case::last_bytes(CountUnit::Bytes)]
+    fn an_interrupted_pipe_prints_none_of_its_last_items(#[case] unit: CountUnit) {
+        let flag = AtomicBool::new(false);
+        let mut reader = b"a\nb\n".chain(EndsOnInterrupt(&flag));
+        let mut out = Vec::new();
+
+        let error = tail_stream(
+            &mut reader,
+            &config(unit, 5),
+            &flag,
+            &mut out,
+            &mut [0u8; 8],
+        )
+        .unwrap_err();
+
+        assert!(error.is::<Interrupted>());
+        assert!(out.is_empty());
+    }
+
     fn run_seekable(cfg: &TailConfig, content: &[u8], chunk: usize) -> Vec<u8> {
         let dir = tempdir().unwrap();
         let path = dir.path().join("in.txt");

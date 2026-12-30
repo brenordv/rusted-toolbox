@@ -2,7 +2,8 @@
 
 ## 1.4.2
 - Ctrl+C on a pipe into `tail` exits with 130, and the forms for the last NUM lines or bytes print
-  nothing. Before, they printed the end of the part that had arrived, and the exit code was 0.
+  nothing from that pipe. Before, they printed the end of the part that had arrived, and the exit
+  code was 0.
 - Ctrl+C also works with `--log-to-console --log-level debug`. Before, it had no effect.
 - Internal: the run loop that tail shares with head moved to `common-cli`. The error lines of a run
   without `-f` now use the `common_cli::stream_run` log target. A `RUST_LOG` filter on
