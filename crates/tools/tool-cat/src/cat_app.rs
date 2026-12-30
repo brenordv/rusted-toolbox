@@ -406,7 +406,7 @@ mod tests {
     use super::*;
     use crate::cli_utils::CliArgs;
     use clap::Parser;
-    use common_cli::test_writers::FailAfter;
+    use common_cli::test_writers::{FailAfter, FailingFlush};
     use rstest::*;
     use tempfile::tempdir;
 
@@ -769,6 +769,36 @@ mod tests {
         let ok = run(&o, &mut out);
 
         assert!(ok);
+    }
+
+    #[test]
+    fn output_lost_at_the_last_flush_ends_run_with_failure() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("data.txt");
+        std::fs::write(&path, b"data\n").unwrap();
+        let mut o = opts();
+        o.files = vec![path.to_str().unwrap().to_string()];
+
+        assert!(!run(&o, &mut FailingFlush));
+    }
+
+    #[test]
+    fn a_blocking_source_is_flushed_after_each_chunk() {
+        let raw = raw_copy(&mut &b"a\n"[..], &mut FailingFlush, 4, true, "test");
+        assert!(raw.is_err());
+
+        let mut o = opts();
+        o.number = true;
+        let cooked = cook_stream(
+            &mut &b"a\n"[..],
+            &o,
+            &mut CatState::new(),
+            &mut FailingFlush,
+            4,
+            true,
+            "test",
+        );
+        assert!(cooked.is_err());
     }
 
     #[test]

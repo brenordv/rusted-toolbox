@@ -280,6 +280,7 @@ where
 mod tests {
     use super::*;
     use crate::test_readers::EndsOnInterrupt;
+    use crate::test_writers::ClosedPipe;
     use anyhow::anyhow;
 
     #[test]
@@ -405,6 +406,13 @@ mod tests {
             .unwrap();
             assert_eq!(items, [b"a\0".to_vec(), b"b".to_vec()], "buffer of {size}");
         }
+    }
+
+    #[test]
+    fn a_pipe_closed_at_the_last_flush_is_a_success() {
+        let result = finish_run(Ok(false), &mut ClosedPipe).unwrap();
+
+        assert_eq!(result, RunResult::completed(true));
     }
 
     #[test]
