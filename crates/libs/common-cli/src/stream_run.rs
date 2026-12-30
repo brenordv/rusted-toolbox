@@ -175,8 +175,8 @@ pub fn exit_from_result(result: Result<RunResult>) -> ! {
 
 /// Marks a run stopped by the Ctrl+C shutdown flag.
 ///
-/// The engines map it to `RunOutcome::Interrupted`, which the exit mapping
-/// turns into exit code 130.
+/// [`finish_run`] maps it to [`RunOutcome::Interrupted`], which
+/// [`exit_from_result`] turns into exit code 130.
 #[derive(Debug)]
 pub struct Interrupted;
 
