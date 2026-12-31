@@ -6,11 +6,10 @@ mod watch_pipeline;
 
 use crate::cli_utils::initialize;
 use crate::seal_app::run;
-use common_cli::broken_pipe::BrokenPipe;
 use common_cli::stream_run::exit_from_outcome;
-use common_cli::tool_exit_helpers::{exit_error, exit_success};
+use common_cli::tool_exit_helpers::exit_error;
 use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
-use tracing::{debug, error};
+use tracing::error;
 
 /// File encryption tool over the age format.
 ///
@@ -30,10 +29,6 @@ fn main() {
 
     match run(command, &shutdown) {
         Ok(outcome) => exit_from_outcome(outcome),
-        Err(e) if e.is::<BrokenPipe>() => {
-            debug!("stopping early: output pipe closed by the consumer");
-            exit_success();
-        }
         Err(e) => {
             error!("{:#}", e);
             exit_error();

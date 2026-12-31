@@ -1,7 +1,7 @@
 use crate::models::{EngineResult, RunMode, RunStats, RxgetConfig, Target};
 use anyhow::{Context, Result};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
-use common_cli::stream_run::RunOutcome;
+use common_cli::stream_run::{RunOutcome, closed_pipe_outcome};
 use common_utils::constants::SIZE_128KB;
 use std::collections::HashSet;
 use std::fs::File;
@@ -20,39 +20,27 @@ pub fn run<W: Write>(
     out: &mut W,
 ) -> Result<EngineResult> {
     let mut stats = RunStats::default();
-    let inner = run_inner(config, shutdown, out, &mut stats);
-    let result = match inner {
-        Ok((outcome, all_ok)) => match flush_out(out) {
-            Ok(()) => Ok(EngineResult {
-                outcome,
-                all_ok,
-                stats,
-            }),
-            // Ctrl+C also stops the program that reads this output, and the flush then fails.
-            Err(error) if error.is::<BrokenPipe>() => Ok(EngineResult {
-                outcome,
-                all_ok: true,
-                stats,
-            }),
-            Err(error) => Err(error),
-        },
-        Err(error) if error.is::<BrokenPipe>() => Ok(EngineResult {
-            outcome: RunOutcome::Completed,
-            all_ok: true,
-            stats,
-        }),
-        Err(error) => Err(error),
+    let flushed = run_inner(config, shutdown, out, &mut stats).and_then(|ended| {
+        flush_out(out)?;
+        Ok(ended)
+    });
+    let (outcome, all_ok) = match flushed {
+        Err(error) if error.is::<BrokenPipe>() => (closed_pipe_outcome(shutdown), true),
+        other => other?,
     };
 
-    if let Ok(engine) = &result {
-        debug!(
-            targets_processed = engine.stats.targets_processed,
-            values_emitted = engine.stats.values_emitted,
-            duplicates_suppressed = engine.stats.duplicates_suppressed,
-            "run summary"
-        );
-    }
-    result
+    let engine = EngineResult {
+        outcome,
+        all_ok,
+        stats,
+    };
+    debug!(
+        targets_processed = engine.stats.targets_processed,
+        values_emitted = engine.stats.values_emitted,
+        duplicates_suppressed = engine.stats.duplicates_suppressed,
+        "run summary"
+    );
+    Ok(engine)
 }
 
 fn run_inner<W: Write>(
@@ -298,7 +286,7 @@ fn trim_eol(line: &[u8]) -> &[u8] {
 mod tests {
     use super::*;
     use common_cli::test_readers::EndsOnInterrupt;
-    use common_cli::test_writers::ClosedPipe;
+    use common_cli::test_writers::{ClosedByInterrupt, ClosedPipe};
     use regex::bytes::Regex;
     use rstest::rstest;
     use std::path::PathBuf;
@@ -523,6 +511,16 @@ mod tests {
     fn an_interrupt_wins_over_a_closed_output_pipe() {
         let cfg = config("x", RunMode::All, vec![PathBuf::from("not-read.txt")]);
         let result = run(&cfg, &AtomicBool::new(true), &mut ClosedPipe).unwrap();
+        assert_eq!(result.outcome, RunOutcome::Interrupted);
+    }
+
+    #[test]
+    fn ctrl_c_that_closes_the_output_pipe_during_the_scan_yields_interrupted() {
+        let dir = tempdir().unwrap();
+        let file = write_file(&dir, "in.txt", b"x=1\n");
+        let cfg = config(r"x=(\d)", RunMode::All, vec![file]);
+        let flag = AtomicBool::new(false);
+        let result = run(&cfg, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
         assert_eq!(result.outcome, RunOutcome::Interrupted);
     }
 

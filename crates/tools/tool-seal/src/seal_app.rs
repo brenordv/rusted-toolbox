@@ -2,7 +2,7 @@ use crate::models::{DecryptJob, EncryptJob, KeygenJob, OutputSpec, SealCommand};
 use crate::watch_app::run_watch;
 use anyhow::{Context, Result, bail};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
-use common_cli::stream_run::RunOutcome;
+use common_cli::stream_run::{RunOutcome, end_at_closed_pipe};
 use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::format_bytes_to_string;
 use seal_crypto::{Direction, engine, keys, output_name_for};
@@ -15,23 +15,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const MSG_BINARY_TO_TERMINAL: &str =
     "refusing to write binary ciphertext to a terminal; use --armor or redirect";
 
-/// Runs the resolved job. A failure with the shutdown flag set reports as
-/// [`RunOutcome::Interrupted`] rather than an error: the input wrapper aborts
-/// the stream when the flag flips, so the underlying error is the interrupt.
+/// Runs the resolved job.
 pub fn run(command: SealCommand, shutdown: &Arc<AtomicBool>) -> Result<RunOutcome> {
     let result = match command {
-        SealCommand::Keygen(job) => run_keygen(&job),
-        SealCommand::Encrypt(job) => run_encrypt(&job, shutdown),
-        SealCommand::Decrypt(job) => run_decrypt(&job, shutdown),
-        // Watch owns its whole lifecycle (it only ends on Ctrl+C or a fatal
-        // watcher failure), so it reports its own outcome.
-        SealCommand::Watch(job) => return run_watch(&job, shutdown),
+        SealCommand::Keygen(job) => outcome_of(run_keygen(&job), shutdown),
+        SealCommand::Encrypt(job) => outcome_of(run_encrypt(&job, shutdown), shutdown),
+        SealCommand::Decrypt(job) => outcome_of(run_decrypt(&job, shutdown), shutdown),
+        // Watch owns its whole lifecycle (it only ends on Ctrl+C, a fatal
+        // watcher failure, or a closed output pipe), so it reports its own outcome.
+        SealCommand::Watch(job) => run_watch(&job, shutdown),
     };
 
+    end_at_closed_pipe(result, shutdown)
+}
+
+/// A failure with the shutdown flag set reports as [`RunOutcome::Interrupted`] rather than an
+/// error: the input wrapper aborts the stream when the flag flips, and Ctrl+C also stops the
+/// program that reads the output pipe, so the underlying error is the interrupt.
+fn outcome_of(result: Result<()>, shutdown: &AtomicBool) -> Result<RunOutcome> {
     match result {
-        Err(error) if shutdown.load(Ordering::Relaxed) && !error.is::<BrokenPipe>() => {
-            Ok(RunOutcome::Interrupted)
-        }
+        Err(_) if shutdown.load(Ordering::Relaxed) => Ok(RunOutcome::Interrupted),
         Err(error) => Err(error),
         Ok(()) => Ok(RunOutcome::Completed),
     }
@@ -242,7 +245,7 @@ fn report_result(verb: &str, input: Option<&Path>, output: &OutputTarget) -> Res
 }
 
 /// Re-marks an error whose cause chain holds a closed-pipe I/O failure as the
-/// shared [`BrokenPipe`] marker, so the entrypoint exits 0 the way every
+/// shared [`BrokenPipe`] marker, so that [`run`] ends quietly the way every
 /// streaming tool here does.
 fn mark_broken_pipe(error: anyhow::Error) -> anyhow::Error {
     let closed_pipe = error.chain().any(|cause| {
@@ -413,6 +416,17 @@ mod tests {
 
         let error = reader.read(&mut [0u8; 4]).unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn an_interrupt_wins_over_a_closed_output_pipe() {
+        let closed = || Err(anyhow::Error::new(BrokenPipe));
+
+        let outcome = outcome_of(closed(), &AtomicBool::new(true)).unwrap();
+        assert_eq!(outcome, RunOutcome::Interrupted);
+
+        let error = outcome_of(closed(), &AtomicBool::new(false)).unwrap_err();
+        assert!(error.is::<BrokenPipe>());
     }
 
     #[test]

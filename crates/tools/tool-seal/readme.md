@@ -85,7 +85,7 @@ for example with `set -o pipefail` in bash, before you delete the source.
 When decrypt streams to stdout, bytes already written cannot be recalled if corruption
 is detected mid-stream. **Piped output is only trustworthy when the exit code is 0.**
 A consumer that stops reading early (`seal ... | head`) ends the run quietly with
-exit 0.
+exit 0. After Ctrl+C, the exit code is 130.
 
 | Code | Meaning |
 |------|---------|

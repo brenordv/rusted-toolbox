@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_fixtures::{EH_WORDS, ZZ_WORDS};
-use common_cli::test_writers::{ClosedPipe, FailingDisk};
+use common_cli::test_writers::{ClosedByInterrupt, ClosedPipe, FailingDisk};
 
 const CAP: usize = 1 << 20;
 
@@ -89,6 +89,23 @@ fn a_closed_reader_ends_the_run_quietly() {
     .unwrap();
 
     assert_eq!(printed, Printed::ReaderClosed(0));
+}
+
+#[test]
+fn a_reader_that_ctrl_c_stopped_makes_the_run_interrupted() {
+    let flag = AtomicBool::new(false);
+
+    let printed = print_renders(
+        &template("x"),
+        5,
+        CAP,
+        &EH_WORDS,
+        ClosedByInterrupt(&flag),
+        &flag,
+    )
+    .unwrap();
+
+    assert_eq!(printed, Printed::Interrupted(0));
 }
 
 #[test]

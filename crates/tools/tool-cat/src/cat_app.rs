@@ -87,7 +87,9 @@ impl CatState {
 /// input, ending in a failure result. A closed output pipe ends the run at once
 /// with success. `true` means exit 0, `false` means exit 1.
 pub fn run<W: Write>(options: &CatConfig, out: &mut W) -> bool {
-    match finish_run(cat_inputs(options, out), out) {
+    // cat installs no Ctrl+C handler: the interrupt ends the process, so this flag stays unset.
+    let shutdown = AtomicBool::new(false);
+    match finish_run(cat_inputs(options, &shutdown, out), &shutdown, out) {
         Ok(result) => result.all_ok,
         Err(error) => {
             error!("cat: {:#}", error);
@@ -97,11 +99,9 @@ pub fn run<W: Write>(options: &CatConfig, out: &mut W) -> bool {
 }
 
 /// Streams every input, then writes a carriage return that the last one left open.
-fn cat_inputs<W: Write>(options: &CatConfig, out: &mut W) -> Result<bool> {
+fn cat_inputs<W: Write>(options: &CatConfig, shutdown: &AtomicBool, out: &mut W) -> Result<bool> {
     let mut state = CatState::new();
-    // cat installs no Ctrl+C handler: the interrupt ends the process, so this flag stays unset.
-    let shutdown = AtomicBool::new(false);
-    let all_ok = run_each(&resolve_inputs(&options.files), "cat", &shutdown, |input| {
+    let all_ok = run_each(&resolve_inputs(&options.files), "cat", shutdown, |input| {
         cat_file(input, options, &mut state, out)
     })?;
 

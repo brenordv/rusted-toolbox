@@ -17,6 +17,7 @@
 - `person.birthday` and `commerce.product-description` in a template give correct values, as in
   mock.
 - Ctrl+C stops `eh send --dry-run` also with `--log-to-console`.
+- Ctrl+C gives `eh send --dry-run` the exit code 130 also when the output pipe is already closed.
 - Internal: `eh` takes its exit codes from `common-cli`, and one test starts `eh` through a shared
   helper.
 

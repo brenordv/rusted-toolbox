@@ -4,6 +4,7 @@
 - Ctrl+C on a pipe into `seal encrypt -o FILE` exits with 130 and removes the file with part of the
   data. Before, `seal` kept that file and exited with 0. In rare cases the pipe ends before `seal` sees
   the Ctrl+C, and the file stays. The readme says how to check.
+- After Ctrl+C, the exit code is 130 also when the output pipe is already closed. Before, it was 0.
 - Internal: `seal` takes its run outcome and its exit codes from `common-cli`, and its tests start it
   through a shared helper.
 - An X25519 key from seal 1.1.0 or earlier gets an error that says why it is refused. The error for a

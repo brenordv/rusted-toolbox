@@ -29,11 +29,12 @@ pub fn run<W: Write>(config: &TailConfig, shutdown: &AtomicBool, out: &mut W) ->
             "--max-unchanged-stats is accepted but has no effect in this port"
         );
     }
-    if config.follow.is_some() {
-        finish_run(run_follow_inner(config, shutdown, out, &mut buf), out)
+    let inner = if config.follow.is_some() {
+        run_follow_inner(config, shutdown, out, &mut buf)
     } else {
-        finish_run(run_static_inner(config, shutdown, out, &mut buf), out)
-    }
+        run_static_inner(config, shutdown, out, &mut buf)
+    };
+    finish_run(inner, shutdown, out)
 }
 
 fn run_static_inner<W: Write>(
@@ -703,7 +704,7 @@ fn sleep_with_shutdown(total: Duration, shutdown: &AtomicBool) {
 mod tests {
     use super::*;
     use common_cli::test_readers::EndsOnInterrupt;
-    use common_cli::test_writers::ClosedPipe;
+    use common_cli::test_writers::{ClosedByInterrupt, ClosedPipe};
     use head_tail_core::models::{HeaderPolicy, RunOutcome};
     use rstest::rstest;
     use std::fs::OpenOptions;
@@ -923,6 +924,22 @@ mod tests {
         let flag = AtomicBool::new(false);
         let result = run(&cfg, &flag, &mut ClosedPipe).unwrap();
         assert!(result.all_ok);
+    }
+
+    #[rstest]
+    #[case::one_pass(None)]
+    #[case::follow(Some(FollowMode::Descriptor))]
+    fn ctrl_c_that_closes_the_output_pipe_yields_interrupted(#[case] follow: Option<FollowMode>) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("in.txt");
+        std::fs::write(&path, b"data\n").unwrap();
+
+        let mut cfg = config(CountUnit::Lines, 10);
+        cfg.follow = follow;
+        cfg.files = vec![path.to_string_lossy().to_string()];
+        let flag = AtomicBool::new(false);
+        let result = run(&cfg, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
+        assert_eq!(result.outcome, RunOutcome::Interrupted);
     }
 
     // --- follow_cycle tests: no timing, no threads ---

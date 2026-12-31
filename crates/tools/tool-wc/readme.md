@@ -111,7 +111,7 @@ These flags are common to every tool in this workspace and have no short form:
 1. The input is always read as UTF-8. The locale and `POSIXLY_CORRECT` have no effect.
 2. A usage error exits with 2, as in every tool here. GNU exits with 1.
 3. A closed output pipe ends the run with exit 0, also after an earlier file failed. Ctrl+C exits
-   with 130.
+   with 130, also when the pipe is closed.
 4. `wc < file` with two or more counts pads to 7 columns, as for a pipe.
 5. A name list from a pipe is read to its end before the first file is counted, and its columns are
    aligned. GNU handles the names one by one and prints single spaces.
