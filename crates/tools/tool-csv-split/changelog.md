@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.2
+- Internal: `csv-split` takes its run outcome and its exit codes from `common-cli`. Its behavior does
+  not change.
+
 ## 3.1.1
 - The progress line counts the parts actually written. When the rows divided evenly into
   parts, it counted one part too many and showed the next part's line count as 0 (30 rows at

@@ -4,8 +4,8 @@ mod rxget_app;
 mod targets;
 
 use crate::cli_utils::initialize;
-use crate::models::RunOutcome;
 use crate::rxget_app::run;
+use common_cli::stream_run::RunOutcome;
 use common_cli::tool_exit_helpers::{exit_error, exit_success, exit_with_code};
 use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
 use common_utils::constants::{EXIT_CODE_INTERRUPTED_BY_USER, SIZE_128KB};

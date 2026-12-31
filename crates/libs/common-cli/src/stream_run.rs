@@ -9,7 +9,7 @@ use common_utils::constants::EXIT_CODE_INTERRUPTED_BY_USER;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tracing::error;
+use tracing::{debug, error};
 
 /// One input operand, resolved from the positional arguments.
 pub enum Input<'a> {
@@ -144,10 +144,10 @@ pub fn finish_run<W: Write>(result: Result<bool>, out: &mut W) -> Result<RunResu
     match result {
         Ok(all_ok) => match flush_out(out) {
             Ok(()) => Ok(RunResult::completed(all_ok)),
-            Err(error) if error.is::<BrokenPipe>() => Ok(RunResult::completed(true)),
+            Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe()),
             Err(error) => Err(error),
         },
-        Err(error) if error.is::<BrokenPipe>() => Ok(RunResult::completed(true)),
+        Err(error) if error.is::<BrokenPipe>() => Ok(closed_pipe()),
         Err(error) if error.is::<Interrupted>() => {
             let _ = out.flush();
             Ok(RunResult::interrupted())
@@ -156,20 +156,31 @@ pub fn finish_run<W: Write>(result: Result<bool>, out: &mut W) -> Result<RunResu
     }
 }
 
+/// The result of a run whose output pipe was closed: a success, whatever failed before.
+fn closed_pipe() -> RunResult {
+    debug!("stopping early: output pipe closed by the consumer");
+    RunResult::completed(true)
+}
+
 /// Maps an engine result to the shared exit contract: 130 on interrupt
 /// (which wins over per-file failures), 0 when every input processed,
 /// 1 otherwise.
 pub fn exit_from_result(result: Result<RunResult>) -> ! {
     match result {
-        Ok(run) if run.outcome == RunOutcome::Interrupted => {
-            exit_with_code(EXIT_CODE_INTERRUPTED_BY_USER)
-        }
-        Ok(run) if run.all_ok => exit_success(),
-        Ok(_) => exit_error(),
+        Ok(run) if run.outcome == RunOutcome::Completed && !run.all_ok => exit_error(),
+        Ok(run) => exit_from_outcome(run.outcome),
         Err(error) => {
             error!("{:#}", error);
             exit_error();
         }
+    }
+}
+
+/// Exits with the code of a run that did not fail: 0 when it completed, 130 after Ctrl+C.
+pub fn exit_from_outcome(outcome: RunOutcome) -> ! {
+    match outcome {
+        RunOutcome::Completed => exit_success(),
+        RunOutcome::Interrupted => exit_with_code(EXIT_CODE_INTERRUPTED_BY_USER),
     }
 }
 
@@ -269,6 +280,7 @@ where
 mod tests {
     use super::*;
     use crate::test_readers::EndsOnInterrupt;
+    use crate::test_writers::ClosedPipe;
     use anyhow::anyhow;
 
     #[test]
@@ -394,6 +406,13 @@ mod tests {
             .unwrap();
             assert_eq!(items, [b"a\0".to_vec(), b"b".to_vec()], "buffer of {size}");
         }
+    }
+
+    #[test]
+    fn a_pipe_closed_at_the_last_flush_is_a_success() {
+        let result = finish_run(Ok(false), &mut ClosedPipe).unwrap();
+
+        assert_eq!(result, RunResult::completed(true));
     }
 
     #[test]

@@ -5,6 +5,7 @@
   nothing from that pipe. Before, they printed the end of the part that had arrived, and the exit
   code was 0.
 - Ctrl+C also works with `--log-to-console --log-level debug`. Before, it had no effect.
+- With `--log-level debug`, `tail` logs a line when the reader of its output closes the pipe.
 - Internal: the run loop that tail shares with head moved to `common-cli`. The error lines of a run
   without `-f` now use the `common_cli::stream_run` log target. A `RUST_LOG` filter on
   `head_tail_core` no longer matches them.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+- Internal: `outcome::RunOutcome` is now a re-export of `common_cli::stream_run::RunOutcome`. The path
+  and the variants do not change.
+
 ## 1.0.0
 - Initial release. The lib holds the command-line code that capture tools share. The code came
   from `tool-eh`.

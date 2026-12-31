@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "cat"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "common-capture-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "csv-split"
-version = "3.1.1"
+version = "3.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "get-lines"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -5885,7 +5885,7 @@ checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
 
 [[package]]
 name = "remove-zw"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "anyhow",
  "clap",

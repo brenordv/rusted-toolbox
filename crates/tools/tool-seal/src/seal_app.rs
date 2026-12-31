@@ -2,6 +2,7 @@ use crate::models::{DecryptJob, EncryptJob, KeygenJob, OutputSpec, SealCommand};
 use crate::watch_app::run_watch;
 use anyhow::{Context, Result, bail};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::stream_run::RunOutcome;
 use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::format_bytes_to_string;
 use seal_crypto::{Direction, engine, keys, output_name_for};
@@ -13,13 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const MSG_BINARY_TO_TERMINAL: &str =
     "refusing to write binary ciphertext to a terminal; use --armor or redirect";
-
-/// How a run ended when it did not fail: normally, or cut short by Ctrl+C.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunOutcome {
-    Completed,
-    Interrupted,
-}
 
 /// Runs the resolved job. A failure with the shutdown flag set reports as
 /// [`RunOutcome::Interrupted`] rather than an error: the input wrapper aborts

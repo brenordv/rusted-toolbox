@@ -2,6 +2,7 @@ use crate::models::GetLinesConfig;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use anyhow::{Context, Result, bail};
 use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::stream_run::RunOutcome;
 use common_utils::constants::SIZE_128KB;
 use common_utils::string_utils::sanitize_string_for_filename;
 use std::collections::HashSet;
@@ -18,16 +19,6 @@ const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 /// In console mode, the buffered writer is flushed after this many matched lines so
 /// interactive output appears while the run progresses.
 const CONSOLE_FLUSH_INTERVAL: usize = 256;
-
-/// How the run ended.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RunOutcome {
-    /// The whole input was scanned, or the console consumer closed the pipe and
-    /// the run stopped cleanly.
-    Completed,
-    /// A Ctrl+C shutdown was observed mid-scan; output is partial.
-    Interrupted,
-}
 
 /// Matches search terms against a line.
 ///

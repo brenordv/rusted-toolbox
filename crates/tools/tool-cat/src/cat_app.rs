@@ -1,12 +1,13 @@
 use crate::models::CatConfig;
 
 use anyhow::{Context, Result};
-use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::broken_pipe::{flush_out, write_out};
+use common_cli::stream_run::{Input, finish_run, open_input, read_chunk, resolve_inputs, run_each};
 use common_utils::constants::SIZE_128KB;
-use tracing::{debug, error};
+use tracing::error;
 
-use std::fs::File;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, Read, Write};
+use std::sync::atomic::AtomicBool;
 
 /// Width of the decimal line-number buffer; a `u64` never exceeds twenty digits.
 const LINE_NUMBER_DIGITS: usize = 20;
@@ -86,61 +87,42 @@ impl CatState {
 /// input, ending in a failure result. A closed output pipe ends the run at once
 /// with success. `true` means exit 0, `false` means exit 1.
 pub fn run<W: Write>(options: &CatConfig, out: &mut W) -> bool {
-    let mut state = CatState::new();
-    let mut all_ok = true;
-
-    let inputs: Vec<Option<&str>> = if options.files.is_empty() {
-        vec![None]
-    } else {
-        options.files.iter().map(|f| Some(f.as_str())).collect()
-    };
-
-    for input in inputs {
-        match cat_file(input, options, &mut state, out) {
-            Ok(()) => {}
-            Err(e) if e.is::<BrokenPipe>() => return broken_pipe_exit(),
-            Err(e) => {
-                error!("cat: {:#}", e);
-                all_ok = false;
-            }
+    match finish_run(cat_inputs(options, out), out) {
+        Ok(result) => result.all_ok,
+        Err(error) => {
+            error!("cat: {:#}", error);
+            false
         }
     }
+}
+
+/// Streams every input, then writes a carriage return that the last one left open.
+fn cat_inputs<W: Write>(options: &CatConfig, out: &mut W) -> Result<bool> {
+    let mut state = CatState::new();
+    // cat installs no Ctrl+C handler: the interrupt ends the process, so this flag stays unset.
+    let shutdown = AtomicBool::new(false);
+    let all_ok = run_each(&resolve_inputs(&options.files), "cat", &shutdown, |input| {
+        cat_file(input, options, &mut state, out)
+    })?;
 
     let mut trailing = Vec::new();
     finish_trailing_cr(options, &mut state, &mut trailing);
-
-    if let Err(e) = write_out(out, &trailing).and_then(|()| flush_out(out)) {
-        if e.is::<BrokenPipe>() {
-            return broken_pipe_exit();
-        }
-        error!("cat: {:#}", e);
-        all_ok = false;
-    }
-
-    all_ok
-}
-
-fn broken_pipe_exit() -> bool {
-    debug!("stopping early: output pipe closed by the consumer");
-    true
+    write_out(out, &trailing)?;
+    Ok(all_ok)
 }
 
 /// Opens one input and streams it through the cooked or raw path.
 fn cat_file<W: Write>(
-    path: Option<&str>,
+    input: &Input<'_>,
     options: &CatConfig,
     state: &mut CatState,
     out: &mut W,
 ) -> Result<()> {
-    match path {
-        None | Some("-") => {
-            let stdin = io::stdin();
-            let mut reader = stdin.lock();
-            process_reader(&mut reader, options, state, out, true, "standard input")
-        }
-        Some(name) => {
-            let mut file = File::open(name).with_context(|| format!("failed to open '{name}'"))?;
-            process_reader(&mut file, options, state, out, false, name)
+    let source = input.display_name();
+    match input {
+        Input::Stdin => process_reader(&mut io::stdin().lock(), options, state, out, true, source),
+        Input::File(name) => {
+            process_reader(&mut open_input(name)?, options, state, out, false, source)
         }
     }
 }
@@ -171,19 +153,15 @@ fn raw_copy<R: Read, W: Write>(
 ) -> Result<()> {
     let mut buf = vec![0u8; chunk_size];
     loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                write_out(out, &buf[..n])?;
-                if is_blocking {
-                    flush_out(out)?;
-                }
-            }
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e).with_context(|| format!("error reading {source}")),
+        let n = read_chunk(reader, &mut buf).with_context(|| format!("error reading {source}"))?;
+        if n == 0 {
+            return Ok(());
+        }
+        write_out(out, &buf[..n])?;
+        if is_blocking {
+            flush_out(out)?;
         }
     }
-    Ok(())
 }
 
 /// Scans the input in fixed chunks, applying the active formatting options.
@@ -204,21 +182,17 @@ fn cook_stream<R: Read, W: Write>(
     let mut buf = vec![0u8; chunk_size];
     let mut cooked: Vec<u8> = Vec::with_capacity(chunk_size);
     loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                process_chunk(&buf[..n], options, state, &mut cooked);
-                write_out(out, &cooked)?;
-                cooked.clear();
-                if is_blocking {
-                    flush_out(out)?;
-                }
-            }
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e).with_context(|| format!("error reading {source}")),
+        let n = read_chunk(reader, &mut buf).with_context(|| format!("error reading {source}"))?;
+        if n == 0 {
+            return Ok(());
+        }
+        process_chunk(&buf[..n], options, state, &mut cooked);
+        write_out(out, &cooked)?;
+        cooked.clear();
+        if is_blocking {
+            flush_out(out)?;
         }
     }
-    Ok(())
 }
 
 /// Renders one chunk of input into `cooked`, applying the active formatting options.
@@ -432,7 +406,7 @@ mod tests {
     use super::*;
     use crate::cli_utils::CliArgs;
     use clap::Parser;
-    use common_cli::test_writers::FailAfter;
+    use common_cli::test_writers::{FailAfter, FailingFlush};
     use rstest::*;
     use tempfile::tempdir;
 
@@ -795,6 +769,36 @@ mod tests {
         let ok = run(&o, &mut out);
 
         assert!(ok);
+    }
+
+    #[test]
+    fn output_lost_at_the_last_flush_ends_run_with_failure() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("data.txt");
+        std::fs::write(&path, b"data\n").unwrap();
+        let mut o = opts();
+        o.files = vec![path.to_str().unwrap().to_string()];
+
+        assert!(!run(&o, &mut FailingFlush));
+    }
+
+    #[test]
+    fn a_blocking_source_is_flushed_after_each_chunk() {
+        let raw = raw_copy(&mut &b"a\n"[..], &mut FailingFlush, 4, true, "test");
+        assert!(raw.is_err());
+
+        let mut o = opts();
+        o.number = true;
+        let cooked = cook_stream(
+            &mut &b"a\n"[..],
+            &o,
+            &mut CatState::new(),
+            &mut FailingFlush,
+            4,
+            true,
+            "test",
+        );
+        assert!(cooked.is_err());
     }
 
     #[test]

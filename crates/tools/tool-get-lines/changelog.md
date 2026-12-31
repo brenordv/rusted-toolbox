@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1
+- Internal: `get-lines` takes its run outcome and its exit codes from `common-cli`. Its behavior does
+  not change.
+
 ## 2.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/get-lines/logs` (they went to
   `~/.get-lines/logs`). The old folder is not moved, since another program may use that

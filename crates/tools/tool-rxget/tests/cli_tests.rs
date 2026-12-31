@@ -1,6 +1,6 @@
-use std::io::Write;
+use common_cli::test_process::run_with_stdin;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 const EXE: &str = env!("CARGO_BIN_EXE_rxget");
 
@@ -17,21 +17,8 @@ fn run_tool(args: &[&str]) -> Output {
         .expect("failed to spawn rxget")
 }
 
-fn run_tool_with_stdin(args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(EXE)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to spawn rxget");
-    child
-        .stdin
-        .take()
-        .expect("stdin handle")
-        .write_all(stdin)
-        .expect("failed to write stdin");
-    child.wait_with_output().expect("failed to wait for rxget")
+fn run_tool_with_stdin(args: &[&str], input: &[u8]) -> Output {
+    run_with_stdin(Command::new(EXE).args(args), input).expect("failed to run rxget")
 }
 
 #[test]

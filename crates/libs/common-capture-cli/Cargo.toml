@@ -1,6 +1,6 @@
 [package]
 name = "common-capture-cli"
-version = "1.0.0"
+version = "1.0.1"
 description = "The command-line parts capture tools share: flag groups, the config home, the terminal renderer, the export command, the profile list, body loading, the template dry run, and the waits around a stop."
 edition.workspace = true
 authors.workspace = true

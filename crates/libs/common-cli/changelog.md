@@ -17,6 +17,8 @@
   comes from `head-tail-core`. `Input::from_name`, `Input::read_error_context`, `open_input`,
   `run_each`, and `next_chunk` are new functions. `next_chunk` also checks for Ctrl+C when the input
   ends.
+- `stream_run` also has `exit_from_outcome`, for a tool whose run has no failures for single inputs.
+  `finish_run` logs a debug line when the output pipe is closed.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

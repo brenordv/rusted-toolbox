@@ -4,6 +4,8 @@
 - Ctrl+C also works with `--log-to-console`. Before, it had no effect.
 - After Ctrl+C stops the scan, the exit code is 130 also when the output is already closed. Before,
   it was 0. When the reader of the output stops while `rxget` still writes, the exit code is 0.
+- Internal: `rxget` takes its run outcome from `common-cli`, and its tests start it through a shared
+  helper.
 
 # 1.2.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/rxget/logs` (they went to
