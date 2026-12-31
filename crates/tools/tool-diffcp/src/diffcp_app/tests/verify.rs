@@ -236,6 +236,7 @@ async fn a_server_that_refuses_the_channel_for_the_check_gets_no_file() {
         "{:?}",
         seen.errors
     );
+    assert!(!seen.errors[0].contains("--workers"), "{:?}", seen.errors);
     assert_eq!(changes(&server), []);
 }
 

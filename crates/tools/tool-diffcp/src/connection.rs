@@ -325,6 +325,8 @@ impl Connection {
     ///
     /// # Errors
     /// [`Failure::Step`] when the server refuses the channel or SFTP, or does not answer in time.
+    /// [`Failure::Connection`] when the connection is gone, and also when only this SFTP session ends
+    /// before it is ready.
     pub async fn start_sftp(&self) -> Result<SftpSession, Failure> {
         self.in_time("start SFTP", self.request_sftp()).await
     }
@@ -348,7 +350,7 @@ impl Connection {
     /// Opens a channel. The error says that it is for `purpose`.
     ///
     /// # Errors
-    /// [`Failure::Step`] when the server refuses.
+    /// [`Failure::Step`] when the server refuses, and [`Failure::Connection`].
     pub async fn open_channel(&self, purpose: &str) -> Result<Channel<client::Msg>, Failure> {
         let opened = self.handle.channel_open_session().await;
         opened.map_err(|error| match error {

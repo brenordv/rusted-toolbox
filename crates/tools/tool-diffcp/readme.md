@@ -109,6 +109,9 @@ With more than one source, the destination is always a folder.
 - A read-only file arrives as a read-only file. A later run cannot overwrite it, except for the user `root`.
 - On a server that ignores letter case, two files with names such as `a.txt` and `A.txt` become one file. With
   `--ignore-existing`, the server refuses the second one, and it counts as failed.
+- Two paths can also lead to one file through a link on the server, or through two Unicode forms of one name.
+  Use `--workers 1` for such files. If two workers write to one file at the same time, the server gets a mix of
+  both files. Only `--test` reports that.
 
 ### Files that the server has already
 
@@ -218,7 +221,8 @@ upload, the line has the name of the current step.
 - The line appears after the login, and it goes away at the end of the run.
 - The tool shows the line only in a terminal. When stderr goes to a file or to another program, there is no line.
 - A file that fails also fills its part of the bar.
-- With a log level such as `debug`, log messages can appear in the same line as the bar.
+- Log messages can appear in the same line as the bar. With the default log level, this can happen when the
+  connection ends. With a level such as `debug`, it happens often.
 
 ## Examples
 

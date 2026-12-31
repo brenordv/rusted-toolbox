@@ -91,14 +91,16 @@ impl Write for SameTerminal {
     }
 }
 
-/// Copies [`three_files`] and draws the bar on the screen that it returns. Fails when a line is printed
-/// next to the bar, or when the run leaves the bar there.
-async fn run_on_a_screen(setup: Setup, verify: bool, ctrl_c: bool) -> (RunResult, Screen) {
+/// Copies [`three_files`] with the settings that `change` leaves, and draws the bar on the screen that it
+/// returns. Fails when a line is printed next to the bar, or when the run leaves the bar there.
+async fn run_on_a_screen(
+    setup: Setup,
+    change: fn(&mut CopyConfig),
+    ctrl_c: bool,
+) -> (RunResult, Screen) {
     let (server, machine) = start(setup).await;
-    let config = CopyConfig {
-        verify,
-        ..three_files(&server, &machine)
-    };
+    let mut config = three_files(&server, &machine);
+    change(&mut config);
     let screen = Screen::default();
     let mut report = Report::new(SameTerminal(screen.clone()), true, false);
     report.progress().draw_on(&screen);
@@ -129,7 +131,7 @@ async fn the_bar_is_away_for_each_line_and_after_the_end(
     #[case] ctrl_c: bool,
     #[case] last_text: &str,
 ) {
-    let (_, screen) = run_on_a_screen(setup, false, ctrl_c).await;
+    let (_, screen) = run_on_a_screen(setup, |_| {}, ctrl_c).await;
 
     assert!(screen.has_shown(last_text), "{screen:?}");
 }
@@ -139,10 +141,20 @@ async fn the_bar_is_away_for_a_warning_about_the_check() {
     let fault = Fault::Refuse("Permission denied");
     let setup = Setup::default().and_fault_at(Operation::HashFile, C, fault);
 
-    let (result, screen) = run_on_a_screen(setup, true, false).await;
+    let (result, screen) = run_on_a_screen(setup, |config| config.verify = true, false).await;
 
     assert!(!result.all_ok);
     assert!(screen.has_shown("Checking the copies"), "{screen:?}");
     // For the lines of the three copies, the warning, the error, and at the end.
     assert_eq!(screen.times_cleared(), 6);
+}
+
+#[tokio::test]
+async fn the_option_moves_the_bar_to_stderr() {
+    let show = |config: &mut CopyConfig| config.progress = true;
+
+    let (result, screen) = run_on_a_screen(Setup::default(), show, false).await;
+
+    assert!(result.all_ok);
+    assert!(!screen.has_shown(""), "{screen:?}");
 }

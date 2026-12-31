@@ -24,7 +24,7 @@ pub(super) async fn interrupt(
     }
 }
 
-fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
+pub(super) fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
     move |requests| {
         requests
             .iter()

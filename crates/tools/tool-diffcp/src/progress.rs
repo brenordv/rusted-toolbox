@@ -70,7 +70,12 @@ impl Progress {
     /// Takes the line away, calls `print`, which writes other lines to the terminal, and draws the line
     /// again. `print` must not use this progress, because that would wait forever.
     pub fn print(&self, print: impl FnOnce()) {
-        self.bar.suspend(print);
+        // A paused terminal makes `print` wait, and `suspend` makes each change of the line wait with it.
+        if self.bar.is_hidden() {
+            print();
+        } else {
+            self.bar.suspend(print);
+        }
     }
 
     /// Removes the line. It does not come back.
@@ -111,6 +116,8 @@ mod tests {
     use crate::test_support::Screen;
     use rstest::rstest;
     use std::io::IsTerminal;
+    use std::sync::mpsc::channel;
+    use std::thread;
 
     impl Progress {
         /// Draws the line on `screen`.
@@ -186,6 +193,25 @@ mod tests {
         Progress::hidden().print(|| is_printed = true);
 
         assert!(is_printed);
+    }
+
+    #[test]
+    fn an_upload_continues_while_a_line_is_printed_next_to_a_hidden_line() {
+        let progress = Progress::hidden();
+        let mut file = progress.file(5);
+        let (sender, counted) = channel();
+
+        progress.print(|| {
+            thread::spawn(move || {
+                file.sent(5);
+                sender.send(())
+            });
+            counted
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the upload waits for the end of the print");
+        });
+
+        assert_eq!(progress.bytes(), (5, None));
     }
 
     #[rstest]

@@ -136,11 +136,17 @@ impl<'a, W: Write> TreeCopy<'a, W> {
                 for_check,
             })
         };
-        open.await.map_err(|failure| match failure {
-            Failure::Step(error) if workers > 1 => {
-                Failure::Step(anyhow!("{error:#}. Use a lower --workers"))
+        let with_advice = |error: Error| {
+            if workers > 1 {
+                anyhow!("{error:#}. Use a lower --workers")
+            } else {
+                error
             }
-            failure => failure,
+        };
+        open.await.map_err(|failure| match failure {
+            Failure::Step(error) => Failure::Step(with_advice(error)),
+            // The run shows this text only when the SSH session goes on. Only the new channel is gone then.
+            Failure::Connection(error) => Failure::Connection(with_advice(error)),
         })
     }
 

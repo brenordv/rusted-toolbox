@@ -4,11 +4,13 @@ use crate::connection::Failure;
 use crate::local_hash::Hash;
 use crate::models::{CopyConfig, FileCopy};
 use crate::progress::Progress;
+use crate::remote_listing::any_case;
 use crate::report::Report;
 use crate::upload::{set_time, upload};
 use anyhow::{Context, Error};
 use russh_sftp::client::SftpSession;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -76,7 +78,7 @@ impl Workers {
     ) -> Result<Vec<SentFile>, Failure> {
         let files = copies.len() as u64;
         let work = Arc::new(Work {
-            copies: copies.into_iter().map(Arc::new).collect(),
+            groups: group_by_place(copies),
             next: AtomicUsize::new(0),
             verify: config.verify,
             preserve_timestamp: config.preserve_timestamp,
@@ -142,10 +144,28 @@ fn tell<W: Write>(report: &mut Report<W>, event: Event) {
     }
 }
 
+/// Puts the `copies` whose places differ only in letter case into one group. Some servers have only one
+/// file for such places, and two workers would write to it at the same time. A group has the position of
+/// its first file.
+fn group_by_place(copies: Vec<FileCopy>) -> Vec<Vec<Arc<FileCopy>>> {
+    let mut groups = Vec::new();
+    let mut positions = HashMap::new();
+    for copy in copies {
+        let place = any_case(&copy.local.place);
+        let position = *positions.entry(place).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[position].push(Arc::new(copy));
+    }
+    groups
+}
+
 /// What the workers share.
 struct Work {
-    copies: Vec<Arc<FileCopy>>,
-    /// The index of the first file that no worker has.
+    /// The files to upload. Only one worker uploads the files of a group, one after the other.
+    groups: Vec<Vec<Arc<FileCopy>>>,
+    /// The index of the first group that no worker has.
     next: AtomicUsize,
     verify: bool,
     preserve_timestamp: bool,
@@ -163,15 +183,17 @@ impl Worker {
     /// Uploads files until no file is left.
     async fn run(self) -> Result<Vec<SentFile>, Failure> {
         let mut sent = Vec::new();
-        while let Some(copy) = self.next_file() {
-            sent.extend(self.copy_file(copy).await?);
+        while let Some(group) = self.next_group() {
+            for copy in group {
+                sent.extend(self.copy_file(copy).await?);
+            }
         }
         Ok(sent)
     }
 
-    fn next_file(&self) -> Option<&Arc<FileCopy>> {
+    fn next_group(&self) -> Option<&[Arc<FileCopy>]> {
         let index = self.work.next.fetch_add(1, Ordering::Relaxed);
-        self.work.copies.get(index)
+        self.work.groups.get(index).map(Vec::as_slice)
     }
 
     /// Copies one file. Returns it when it arrived and the run checks the copies.
@@ -226,6 +248,34 @@ mod tests {
     use super::*;
     use crate::models::CopyReason;
     use crate::test_support::{file_copy, step_error};
+
+    #[test]
+    fn places_that_differ_only_in_letter_case_are_one_group() {
+        let places = [
+            "b.txt",
+            "Docs/a.txt",
+            "a.txt",
+            "docs/A.txt",
+            "B.TXT",
+            "docs/b.txt",
+        ];
+        let copies = places.map(|place| file_copy(place, CopyReason::New));
+
+        let groups: Vec<Vec<String>> = group_by_place(copies.into())
+            .iter()
+            .map(|group| group.iter().map(|copy| copy.local.place.clone()).collect())
+            .collect();
+
+        assert_eq!(
+            groups,
+            [
+                vec!["b.txt", "B.TXT"],
+                vec!["Docs/a.txt", "docs/A.txt"],
+                vec!["a.txt"],
+                vec!["docs/b.txt"],
+            ]
+        );
+    }
 
     #[tokio::test]
     async fn a_worker_that_panics_ends_the_run_with_an_error() {

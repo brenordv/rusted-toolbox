@@ -1,7 +1,7 @@
 //! Runs that upload several files at the same time.
 
 use super::dry_run::changes;
-use super::interruptions::{incomplete, interrupt};
+use super::interruptions::{incomplete, interrupt, opens};
 use super::sync::{docs_config, opened_files};
 use super::*;
 
@@ -129,6 +129,86 @@ async fn a_lost_connection_with_four_workers_counts_every_file_once() {
     );
 }
 
+/// Three files that are one file on a server that ignores letter case.
+const ONE_NAME: [&str; 3] = ["one/DATA.bin", "two/data.bin", "three/Data.bin"];
+
+/// The settings of a run that copies the files [`ONE_NAME`] and then the `others` to the home folder with
+/// four workers. The content of each file is its local name.
+fn one_name_and(server: &TestServer, machine: &Machine, others: &[&str]) -> CopyConfig {
+    let sources = [&ONE_NAME[..], others].concat();
+    for name in &sources {
+        machine.write_file(name, name);
+    }
+    CopyConfig {
+        workers: 4,
+        ..config_for(server, machine, &sources, "")
+    }
+}
+
+#[tokio::test]
+async fn files_with_one_name_are_copied_one_after_the_other() {
+    let (server, machine) = start(Setup::default()).await;
+
+    let seen = run_and_watch(&one_name_and(&server, &machine, &[]), &machine).await;
+
+    assert!(seen.all_ok, "{:?}", seen.errors);
+    assert_eq!(
+        seen.summary(),
+        "Copied 3 files (38 bytes), skipped 0, failed 0."
+    );
+    assert_eq!(opened_files(&server), 3);
+    assert_eq!(most_open_files(&server), 1);
+    let last = fs::read_to_string(server.local_path("Data.bin")).unwrap();
+    assert_eq!(last, ONE_NAME[2]);
+}
+
+/// No file is complete until Ctrl+C, so each worker keeps the first file that it takes.
+#[tokio::test]
+async fn no_other_worker_takes_a_file_with_the_name_of_an_open_file() {
+    let (server, machine) = start(Setup::with_fault(Operation::Write, Fault::Silence)).await;
+    let config = one_name_and(&server, &machine, &["1.txt", "2.txt", "3.txt"]);
+
+    let seen = interrupt(&server, &machine, &config, |_| opened_files(&server) == 4).await;
+
+    assert_eq!(seen.outcome, RunOutcome::Interrupted);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 0 files (0 bytes), skipped 0, failed 4, not reached 2."
+    );
+    assert_eq!(seen.errors.len(), 4, "{:?}", seen.errors);
+    for name in ["DATA.bin", "1.txt", "2.txt", "3.txt"] {
+        assert_eq!(incomplete(&seen, name), 1, "{name} in {:?}", seen.errors);
+    }
+}
+
+/// The first of three files with one name is complete, and the run ends while the second one is written.
+#[rstest]
+#[case::ctrl_c(Fault::Silence, RunOutcome::Interrupted, 1)]
+#[case::lost_connection(Fault::HangUp("server is going down"), RunOutcome::Completed, 2)]
+#[tokio::test]
+async fn an_end_between_files_with_one_name_counts_every_file_once(
+    #[case] fault: Fault,
+    #[case] outcome: RunOutcome,
+    #[case] errors: usize,
+) {
+    let second = "/home/tester/data.bin";
+    let setup = Setup::default().and_fault_at(Operation::Write, second, fault);
+    let (server, machine) = start(setup).await;
+    let config = one_name_and(&server, &machine, &[]);
+
+    let has_ctrl_c = outcome == RunOutcome::Interrupted;
+    let is_time = |requests: &[Request]| has_ctrl_c && opens(second)(requests);
+    let seen = interrupt(&server, &machine, &config, is_time).await;
+
+    assert_eq!(seen.outcome, outcome);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 1 file (12 bytes), skipped 0, failed 1, not reached 1."
+    );
+    assert_eq!(seen.errors.len(), errors, "{:?}", seen.errors);
+    assert_eq!(incomplete(&seen, second), 1, "{:?}", seen.errors);
+}
+
 /// The server refuses to open one file, and refuses the time of another one.
 #[tokio::test]
 async fn four_workers_set_the_times_and_check_the_copies() {
@@ -223,6 +303,35 @@ async fn a_server_with_too_few_channels_gets_no_folder_and_no_file(
         assert!(error.ends_with(". Use a lower --workers"), "{error}");
         assert_eq!(changes(&server), []);
     }
+}
+
+/// The server agrees to a second SFTP session, and then the session or the whole connection ends.
+#[rstest]
+#[case::session(
+    Setup { closes_channel_at: Some(Operation::StartMoreSftp), ..Setup::default() },
+    ". Use a lower --workers"
+)]
+#[case::connection(
+    Setup::with_fault(Operation::StartMoreSftp, Fault::HangUp("server is going down")),
+    "the connection was lost: the server said: server is going down"
+)]
+#[tokio::test]
+async fn a_second_session_that_ends_at_once_stops_the_run_before_the_first_file(
+    #[case] setup: Setup,
+    #[case] end_of_error: &str,
+) {
+    let (server, machine) = start(setup).await;
+
+    let seen = run_and_watch(&six_files(&server, &machine), &machine).await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 0 files (0 bytes), skipped 0, failed 0, not reached 6."
+    );
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(seen.errors[0].ends_with(end_of_error), "{:?}", seen.errors);
+    assert_eq!(changes(&server), []);
 }
 
 /// SFTP has the only channel, so a lower number of workers does not help.
