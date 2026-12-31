@@ -64,8 +64,9 @@ jobs:
             echo "::error::Found no mutants in the crate '$PACKAGE'. Check its name and the branch."
             exit 1
           fi
-          # A mutant can make a loop endless and fill the memory. Without a limit, the machine then
-          # stops with all results of the shard. With 12 of its 16 GiB, only the test fails.
+          # A mutant can make a loop endless and fill the 16 GiB of the machine. GitHub then loses
+          # the machine and all results of the shard. With this limit, a program that asks for more
+          # than 12 GiB fails instead.
           ulimit -v $((12 * 1024 * 1024))
           # The runner stops only this process, so cargo-mutants has to take the place of the shell.
           exec cargo mutants "${selection[@]}" --shard "$SHARD" --all-features --cargo-arg=--locked --in-place
