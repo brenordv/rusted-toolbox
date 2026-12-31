@@ -6,8 +6,6 @@ run-name: "Mutation tests: ${{ inputs.package }} ${{ inputs.ref }}"
 # hand, because a run takes much longer than the checks of a PR. Starting it takes write access
 # to the repository.
 on:
-  push:
-    branches: [ wip/mutation-tests ]
   workflow_dispatch:
     inputs:
       package:
@@ -37,11 +35,11 @@ jobs:
       fail-fast: false
       matrix:
         # cargo-mutants counts shards from 0.
-        shard: [ 0, limited, unlimited ]
+        shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || 'wip/v15-p6-diffcp-pages' }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # Rune (eh-gui, mqtt-gui, seal-gui, dep-check-gui, speak, alert) needs these to build on
       # Linux, per its README; rodio (common-audio) needs the ALSA development files.
@@ -58,19 +56,17 @@ jobs:
       - name: Test the mutants of this shard
         timeout-minutes: 345
         env:
-          PACKAGE: ${{ inputs.package || 'diffcp' }}
-          SHARD: ${{ matrix.shard == 0 && '0/8' || '0/1' }}
-          TRIAL: ${{ matrix.shard }}
+          PACKAGE: ${{ inputs.package }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           selection=(--package "$PACKAGE" --exclude 'test_*')
-          [[ $TRIAL == 0 ]] || selection+=(--re 'replace folder_of')
           if [[ -z "$(cargo mutants --list "${selection[@]}")" ]]; then
             echo "::error::Found no mutants in the crate '$PACKAGE'. Check its name and the branch."
             exit 1
           fi
           # A mutant can make a loop endless and fill the memory. Without a limit, the machine then
           # stops with all results of the shard. With 12 of its 16 GiB, only the test fails.
-          [[ $TRIAL == unlimited ]] || ulimit -v $((12 * 1024 * 1024))
+          ulimit -v $((12 * 1024 * 1024))
           # The runner stops only this process, so cargo-mutants has to take the place of the shell.
           exec cargo mutants "${selection[@]}" --shard "$SHARD" --all-features --cargo-arg=--locked --in-place
       - name: List the missed mutants in the summary of the run
