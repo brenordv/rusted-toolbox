@@ -67,26 +67,37 @@ pub async fn create_folder(sftp: &SftpSession, path: &str) -> Result<(), Failure
     }
 }
 
-/// The places of `tree` that a Windows server cannot have, each with the reason. Windows reads a `\` in
-/// a name as the end of a folder name, so the file would go to another folder. It stores `a.txt:b` as a
-/// stream of the file `a.txt`, which no listing shows.
+/// The places of `tree` with a name that a Windows server cannot have, each with the reason. What is in
+/// such a folder is not here.
 pub fn impossible_on_windows(tree: &LocalTree) -> Existing {
     let files = tree.files.iter().map(|file| &file.place);
     let folders = tree.folders.iter().map(|folder| &folder.place);
     files
         .chain(folders)
         .filter_map(|place| {
-            let part = if place.contains('\\') {
-                r"`\`, which separates folders"
-            } else if place.contains(':') {
-                "`:`, which starts the name of a hidden part of a file"
-            } else {
-                return None;
-            };
-            let reason = anyhow!("the name contains {part} on a Windows server");
+            let name = place.rsplit_once('/').map_or(&**place, |(_, name)| name);
+            let problem = windows_problem(name)?;
+            let reason = anyhow!("the name {problem} on a Windows server");
             Some((place.clone(), Err(reason)))
         })
         .collect()
+}
+
+/// Why a file with this `name` would get lost on a Windows server, which reports a success all the same.
+/// `None` for the other names, also for those that the server refuses itself.
+fn windows_problem(name: &str) -> Option<&'static str> {
+    let device = name.split_once('.').map_or(name, |(start, _)| start);
+    if name.contains('\\') {
+        Some(r"contains `\`, which separates folders")
+    } else if name.contains(':') {
+        Some("contains `:`, which starts the name of a hidden part of a file")
+    } else if name.ends_with(['.', ' ']) {
+        Some("ends with a dot or a space, which gets lost")
+    } else if device.trim_end_matches(' ').eq_ignore_ascii_case("NUL") {
+        Some("stands for a device that stores nothing")
+    } else {
+        None
+    }
 }
 
 /// Looks for the files and folders of `tree` in the folder `destination`, which must exist. Lists only
@@ -137,6 +148,7 @@ pub async fn find_existing(
             for (place, entry) in entries {
                 match entry {
                     Some(entry) => found.push((place, Ok(entry))),
+                    None if existing.contains_key(&place) => {}
                     None => to_look_up.push(place),
                 }
             }

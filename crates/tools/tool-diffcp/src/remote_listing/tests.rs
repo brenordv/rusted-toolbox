@@ -172,9 +172,18 @@ async fn the_tool_asks_for_an_entry_that_comes_without_a_type(
     assert_eq!(places(&existing), expected);
 }
 
+#[rstest]
+#[case::type_in_the_listing(|_: &mut Vec<_>| {})]
+#[case::no_type_in_the_listing(|names: &mut Vec<_>| set_modes(names, None))]
 #[tokio::test]
-async fn the_server_hears_nothing_about_what_is_known() {
-    let session = Session::start(Setup::default()).await;
+async fn the_server_hears_nothing_about_what_is_known(
+    #[case] change_listing: fn(&mut Vec<SftpFile>),
+) {
+    let setup = Setup {
+        change_listing,
+        ..Setup::default()
+    };
+    let session = Session::start(setup).await;
     session.machine.write_file("a.txt", "");
     session.machine.write_file("docs/deep/b.txt", "");
     fs::write(session.server.local_path("a.txt"), "").unwrap();
@@ -189,13 +198,19 @@ async fn the_server_hears_nothing_about_what_is_known() {
     }
     assert_eq!(places(&existing), (vec![], vec!["", "docs"]));
     assert_eq!(listed(&session), [FOLDER]);
-    let look = Request::Stat(format!("{HOME}/a.txt"));
-    assert!(!session.server.requests().contains(&look));
+    for place in ["a.txt", "docs/deep"] {
+        let look = Request::Stat(format!("{HOME}/{place}"));
+        assert!(!session.server.requests().contains(&look), "{place}");
+    }
 }
 
 #[rstest]
 #[case::backslash(r"docs/..\..\b.txt", r"one\two", r"the name contains `\`")]
 #[case::colon("docs/10:30.log", "one:two", "the name contains `:`")]
+#[case::dot_at_the_end("docs/a.txt.", "one.", "the name ends with a dot or a space")]
+#[case::space_at_the_end("docs/a.txt ", "one ", "the name ends with a dot or a space")]
+#[case::null_device("docs/NUL", "nul", "the name stands for a device")]
+#[case::null_device_and_an_ending("docs/nul.tar.gz", "nul .d", "the name stands for a device")]
 fn a_name_with_a_meaning_on_windows_is_impossible_there(
     #[case] bad_file: &str,
     #[case] bad_folder: &str,
@@ -212,8 +227,9 @@ fn a_name_with_a_meaning_on_windows_is_impossible_there(
         path: None,
         place: place.to_owned(),
     };
+    let good_files = ["docs/a.txt", "docs/.nul", "docs/null.txt", "docs/a. b"].map(file);
     let tree = LocalTree {
-        files: vec![file("docs/a.txt"), file(bad_file)],
+        files: good_files.into_iter().chain([file(bad_file)]).collect(),
         folders: vec![folder(""), folder("docs"), folder(bad_folder)],
         ..LocalTree::default()
     };
