@@ -4,6 +4,10 @@ A port of the GNU coreutils `wc` command to Rust, useful on Windows where it doe
 as a native command. Prints the newline, word, and byte counts of each FILE, and a line with the
 totals when there is more than one FILE.
 
+## Demo
+
+![wc counting one file, two files with the total, accented text, and the lines of a pipe](.demo/wc.gif)
+
 ## Examples
 ### Count one file
 ```bash

@@ -42,6 +42,7 @@ If you are into AI or automation, many of these tools fit straight into your age
 | [tail](crates/tools/tool-tail/readme.md) | [\[Demo\]](crates/tools/tool-tail/readme.md#demo) Print the end of a file, or follow it while it grows | CLI | Yes | Yes | Yes |
 | [touch](crates/tools/tool-touch/readme.md) | [\[Demo\]](crates/tools/tool-touch/readme.md#demo) Create files, and set their timestamps | CLI | No | Yes | Yes |
 | [ts](crates/tools/tool-timestamp/readme.md) | [\[Demo\]](crates/tools/tool-timestamp/readme.md#demo) Convert Unix timestamps to dates, and dates to timestamps | CLI | No | Yes | Yes |
+| [wc](crates/tools/tool-wc/readme.md) | [\[Demo\]](crates/tools/tool-wc/readme.md#demo) Count the lines, words, characters, and bytes of files | CLI | Yes | Yes | Yes |
 | [whisper](crates/tools/tool-whisper/readme.md) | [\[Demo\]](crates/tools/tool-whisper/readme.md#demo) Chat with one person, encrypted end to end, with no server between you | CLI | No | No | No |
 | [whurl](crates/tools/tool-whurl/readme.md) | [\[Demo\]](crates/tools/tool-whurl/readme.md#demo) Run Hurl files that include other Hurl files | CLI | No | Yes | Yes |
 
