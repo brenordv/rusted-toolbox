@@ -209,6 +209,8 @@ type SshHandle = client::Handle<ServerWatch>;
 /// A connection to a server with a trusted key, after the login.
 pub struct Connection {
     handle: SshHandle,
+    /// Whether `handle` gave its result. Another wait for it would panic.
+    session_ended: bool,
     facts: Arc<SessionFacts>,
     request_seconds: u64,
 }
@@ -258,10 +260,9 @@ impl Connection {
         debug!(step = "connect", host, port, "step started");
 
         let limits = &environment.limits;
-        let stream = timeout(limits.tcp, TcpStream::connect((&*target.host, port)))
-            .await
-            .map_err(|_| anyhow!("no answer from {host} port {port} in {:?}", limits.tcp))?
-            .with_context(|| format!("cannot connect to {host} port {port}"))?;
+        let server = format!("{host} port {port}");
+        let connecting = TcpStream::connect((&*target.host, port));
+        let stream = wait_for_tcp(connecting, limits.tcp, &server).await?;
         // Without this, the system holds back small messages, such as the end of a file.
         stream
             .set_nodelay(true)
@@ -282,7 +283,7 @@ impl Connection {
             .map_err(|error| {
                 // Some errors of russh repeat what the server sent.
                 let reason = escape_for_terminal_display(&format!("{error:#}"));
-                anyhow!("no SSH connection to {host} port {port}: {reason}")
+                anyhow!("no SSH connection to {server}: {reason}")
             })?;
 
         debug!(
@@ -293,6 +294,7 @@ impl Connection {
         );
         Ok(Self {
             handle,
+            session_ended: false,
             facts,
             request_seconds: limits.request_seconds,
         })
@@ -333,7 +335,7 @@ impl Connection {
     }
 
     /// The error of a run that ends because the connection is gone. It has the reason of the SSH session,
-    /// or `error` when there is none. Call it only once.
+    /// or `error` when there is none.
     pub async fn lost(&mut self, error: Error) -> Error {
         let reason = match self.wait_for_end().await {
             Some(reason) => reason.to_owned(),
@@ -342,13 +344,28 @@ impl Connection {
         anyhow!("the connection was lost: {reason}")
     }
 
-    /// Waits a moment for the session to end, and returns the reason that it gives. Call it only once,
-    /// after a sign that the session ended.
+    /// Waits a moment for the session to end, and returns the reason that it gives. Call it after a sign
+    /// that the session ended.
     async fn wait_for_end(&mut self) -> Option<&str> {
-        // The result is the error that `end` already has as text.
-        let _ = timeout(REASON_WAIT, &mut self.handle).await;
+        if !self.session_ended {
+            // The result is the error that `end` already has as text.
+            self.session_ended = timeout(REASON_WAIT, &mut self.handle).await.is_ok();
+        }
         self.facts.end.get().map(String::as_str)
     }
+}
+
+/// Waits for `connecting`, the TCP connection to `server`, and gives up after `limit`. The name `server`
+/// must be safe to print.
+async fn wait_for_tcp(
+    connecting: impl Future<Output = io::Result<TcpStream>>,
+    limit: Duration,
+    server: &str,
+) -> Result<TcpStream> {
+    timeout(limit, connecting)
+        .await
+        .map_err(|_| anyhow!("no answer from {server} in {limit:?}"))?
+        .with_context(|| format!("cannot connect to {server}"))
 }
 
 /// What `error` says, safe to print. For a refusal, that is the text of the server.

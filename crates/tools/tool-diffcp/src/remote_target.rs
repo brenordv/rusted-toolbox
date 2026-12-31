@@ -57,8 +57,12 @@ impl RemoteTarget {
 }
 
 /// `host` in the one form that `known_hosts` uses: an IP address in its standard form, and a name in
-/// lower case.
+/// lower case. The zone of an IPv6 address, after its `%`, stays as it is: it names a network interface,
+/// and those can have upper case letters.
 pub fn standard_host(host: &str) -> String {
+    if let Some((address, zone)) = host.split_once('%') {
+        return format!("{}%{zone}", standard_host(address));
+    }
     match host.parse::<IpAddr>() {
         Ok(address) => address.to_string(),
         Err(_) => host.to_lowercase(),
@@ -130,6 +134,7 @@ mod tests {
     #[case::ipv6_without_a_user("[fe80::1]:/x", "local-name", "fe80::1", "/x")]
     #[case::ipv6_in_a_long_form("ana@[0:0:0:0:0:0:0:1]:/x", "ana", "::1", "/x")]
     #[case::ipv6_in_upper_case("ana@[FE80::A]:/x", "ana", "fe80::a", "/x")]
+    #[case::ipv6_with_a_zone("ana@[FE80::1%enP2p1s0]:/x", "ana", "fe80::1%enP2p1s0", "/x")]
     #[case::ipv4("ana@10.0.0.7:/x", "ana", "10.0.0.7", "/x")]
     #[case::host_in_upper_case("Ana@Example.COM:/X", "Ana", "example.com", "/X")]
     fn parse_splits_the_text(

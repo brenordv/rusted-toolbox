@@ -4,7 +4,7 @@ use crate::connection::login::KeyFile;
 use crate::connection::{Connection, Environment};
 use crate::destination::{full_path, join, must_be_a_folder};
 use crate::local_scan::read_source;
-use crate::models::{CopyConfig, CopyReason, LocalFile, RemoteEntry};
+use crate::models::{CopyConfig, CopyReason, LocalFile, RemoteEntry, RemoteFile};
 use crate::remote_listing::{home_folder, look_up};
 use crate::report::Report;
 use crate::upload::{CopyFailure, upload};
@@ -66,7 +66,7 @@ async fn copy<W: Write>(
     Ok(())
 }
 
-/// Why [`copy_file`] copied nothing.
+/// Why [`copy_file`] failed.
 enum Failure {
     /// Nothing can be copied to this destination.
     Destination(Error),
@@ -79,14 +79,13 @@ impl From<CopyFailure> for Failure {
     }
 }
 
-/// Copies `source` to `destination`, the path as it is on the command line, and returns the number of
-/// bytes.
-async fn copy_file<W: Write>(
+/// The path on the server that `source` gets with `destination`, the path as it is on the command line.
+/// Also returns the file that the server has there.
+async fn find_target(
     sftp: &SftpSession,
     source: &LocalFile,
     destination: &str,
-    report: &mut Report<W>,
-) -> Result<u64, Failure> {
+) -> Result<(String, Option<RemoteFile>), Failure> {
     let home = home_folder(sftp).await.map_err(|failure| match failure {
         // Without the home folder, the path of no file is known.
         CopyFailure::Untouched(error) => Failure::Destination(error),
@@ -115,24 +114,33 @@ async fn copy_file<W: Write>(
         RemoteEntry::Missing | RemoteEntry::File(_) => {}
     }
 
-    let shown = escape_for_terminal_display(&path);
-    let existing = match entry {
-        RemoteEntry::Missing => None,
-        RemoteEntry::File(file) => Some(file),
-        RemoteEntry::Folder => {
-            return Err(Failure::Copy(CopyFailure::Untouched(anyhow!(
-                "cannot copy {} to {shown} on the server: there is a folder with that name",
-                source.shown_path()
-            ))));
-        }
-    };
+    match entry {
+        RemoteEntry::Missing => Ok((path, None)),
+        RemoteEntry::File(file) => Ok((path, Some(file))),
+        RemoteEntry::Folder => Err(Failure::Copy(CopyFailure::Untouched(anyhow!(
+            "cannot copy {} to {} on the server: there is a folder with that name",
+            source.shown_path(),
+            escape_for_terminal_display(&path)
+        )))),
+    }
+}
+
+/// Copies `source` to `destination`, the path as it is on the command line, and returns the number of
+/// bytes.
+async fn copy_file<W: Write>(
+    sftp: &SftpSession,
+    source: &LocalFile,
+    destination: &str,
+    report: &mut Report<W>,
+) -> Result<u64, Failure> {
+    let (path, existing) = find_target(sftp, source, destination).await?;
     let reason = match existing {
         None => CopyReason::New,
         Some(_) => CopyReason::Overwrites,
     };
     debug!(
         file = %source.shown_path(),
-        path = shown,
+        path = escape_for_terminal_display(&path),
         decision = "copy",
         %reason,
         local_size = source.size,

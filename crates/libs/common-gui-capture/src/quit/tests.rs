@@ -1,6 +1,6 @@
 use super::*;
-use crate::test_log::LogCapture;
 use chrono::TimeZone;
+use common_cli::test_log::LogCapture;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Job {

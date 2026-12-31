@@ -1221,7 +1221,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -2033,6 +2032,7 @@ dependencies = [
  "aws-lc-rs",
  "clap",
  "common-cli",
+ "common-file-utils",
  "common-utils",
  "futures-util",
  "rpassword",
@@ -2042,7 +2042,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4464,6 +4463,7 @@ dependencies = [
  "chrono",
  "common-capture",
  "common-capture-store",
+ "common-cli",
  "common-mock-data",
  "common-utils",
  "common-utils-ext",

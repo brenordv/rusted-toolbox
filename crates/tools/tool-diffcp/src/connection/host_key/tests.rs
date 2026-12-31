@@ -1,7 +1,8 @@
 use super::*;
 use crate::test_support::{
-    LogCapture, Machine, ecdsa_key, ed25519_key, error_text, known_line, new_key, rsa_key,
+    Machine, ecdsa_key, ed25519_key, error_text, known_line, new_key, rsa_key,
 };
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 
 const HOST: &str = "example.com";
@@ -232,17 +233,31 @@ async fn an_unknown_host_is_refused_without_a_terminal() {
     assert!(!machine.environment.ssh_folder.exists(), "nothing written");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_folder_for_the_file_belongs_to_the_user_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let machine = Machine::with_terminal(&["yes"]);
+    let known = read(&machine, HOST, 22).unwrap();
+    let key = ed25519_key().public_key();
+
+    known.check(key, &machine.environment.prompt).await.unwrap();
+
+    let folder = std::fs::metadata(&machine.environment.ssh_folder).unwrap();
+    assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+}
+
 #[tokio::test]
 async fn a_line_that_cannot_be_written_gives_a_warning() {
     let machine = Machine::with_terminal(&["yes"]);
     let known = read(&machine, HOST, 22).unwrap();
     std::fs::create_dir_all(&known.path).unwrap();
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
     let key = ed25519_key().public_key();
 
     known.check(key, &machine.environment.prompt).await.unwrap();
 
-    let warnings = log.at("WARN");
+    let warnings = log.at("WARN", "");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
         warnings[0].contains("the next connection asks again"),
@@ -274,6 +289,21 @@ fn a_key_of_the_host_that_cannot_be_read_is_an_error(#[case] name: &str) {
         error.contains("a key of example.com in it cannot be read"),
         "{error}"
     );
+    assert!(error.contains("known_hosts"), "{error}");
+}
+
+/// Such a host is not unknown: an unknown one leads to a question.
+#[rstest]
+#[case::default_port("example.com", 22)]
+#[case::other_letter_case("Example.COM", 22)]
+#[case::other_port("[example.com]:2222", 2222)]
+fn a_host_that_the_file_names_without_a_key_is_an_error(#[case] name: &str, #[case] port: u16) {
+    let machine = Machine::with_terminal(&["yes"]);
+    machine.write_ssh_file("known_hosts", &format!("{name} ssh-ed25519\n"));
+
+    let error = error_text(read(&machine, HOST, port));
+
+    assert!(error.contains("no key of it can be read"), "{error}");
     assert!(error.contains("known_hosts"), "{error}");
 }
 

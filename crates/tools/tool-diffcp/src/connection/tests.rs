@@ -1,9 +1,13 @@
 use super::*;
 use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
 use crate::test_support::{
-    LogCapture, Machine, PASSWORD, ecdsa_key, ed25519_key, error_text, rsa_key,
+    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key,
 };
+use common_cli::test_log::LogCapture;
+use common_cli::test_process::free_port;
 use rstest::rstest;
+use russh::client::Handler;
+use russh::keys::ssh_key::certificate::CertType;
 use tokio::net::TcpListener;
 
 /// Short for a test, and long enough for a login on a busy machine.
@@ -87,10 +91,37 @@ async fn known_hosts_is_read_before_the_connection() {
 }
 
 #[tokio::test]
+async fn a_certificate_from_the_server_is_refused_even_with_its_known_key() {
+    let server = TestServer::start(Setup::default()).await;
+    let machine = Machine::with_terminal(&["yes"]).trusting(&server, &[ed25519_key()]);
+    let path = machine.environment.ssh_folder.join("known_hosts");
+    let mut watch = ServerWatch {
+        known_hosts: KnownHosts::read(&path, "127.0.0.1", server.port()).unwrap(),
+        prompt: Arc::clone(&machine.environment.prompt),
+        facts: Arc::default(),
+    };
+    let known_key = PublicKeyOrCertificate::from(ed25519_key().public_key().clone());
+    let certificate = PublicKeyOrCertificate::from(certificate(ed25519_key(), CertType::Host));
+
+    assert!(watch.check_server_key(&known_key).await.unwrap());
+    let error = error_text(watch.check_server_key(&certificate).await);
+
+    assert!(error.contains("sent a certificate"), "{error}");
+    assert!(machine.prompt.texts().is_empty(), "nothing was asked");
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_answer_in_time_is_an_error() {
+    let limit = Duration::from_millis(10);
+
+    let error = error_text(wait_for_tcp(std::future::pending(), limit, "host port 22").await);
+
+    assert_eq!(error, "no answer from host port 22 in 10ms");
+}
+
+#[tokio::test]
 async fn a_port_that_nothing_listens_on_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = free_port().unwrap();
     let machine = Machine::without_terminal();
     let target = RemoteTarget::parse("ana@127.0.0.1:", None).unwrap();
 
@@ -152,6 +183,30 @@ async fn a_server_that_refuses_sftp_is_an_error(
     assert_eq!(error, expected);
 }
 
+#[tokio::test]
+async fn a_hang_up_without_a_text_is_an_error_with_its_reason() {
+    let error = sftp_error(Operation::StartSftp, Fault::HangUp(""), |_| {}).await;
+
+    assert_eq!(
+        error,
+        "the connection was lost: the server gave the reason ByApplication"
+    );
+}
+
+#[tokio::test]
+async fn a_lost_connection_gives_its_reason_every_time() {
+    let fault = Fault::HangUp("no more");
+    let server = TestServer::start(Setup::with_fault(Operation::StartSftp, fault)).await;
+    let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
+    let mut connection = machine.connect(&server).await.unwrap();
+    let first = error_text(connection.open_sftp().await);
+
+    let second = connection.lost(anyhow!("another sign of the end")).await;
+
+    assert_eq!(first, "the connection was lost: the server said: no more");
+    assert_eq!(second.to_string(), first);
+}
+
 #[rstest]
 #[case::sftp(Operation::StartSftp)]
 #[case::channel(Operation::OpenChannel)]
@@ -193,22 +248,18 @@ async fn sftp_that_does_not_start_in_time_is_an_error() {
 async fn the_log_has_the_steps_and_the_software_of_the_server() {
     let server = TestServer::start(Setup::default()).await;
     let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
 
     let mut connection = machine.connect(&server).await.unwrap();
     connection.open_sftp().await.unwrap();
 
-    let steps = log.at("DEBUG");
     for part in [
         "step started step=\"connect\"",
         "step ended step=\"connect\" server_software=\"SSH-2.0-",
         "step started step=\"login\"",
         "step ended step=\"login\"",
     ] {
-        assert!(
-            steps.iter().any(|line| line.contains(part)),
-            "{part} in {steps:?}"
-        );
+        assert!(!log.at("DEBUG", part).is_empty(), "{part}");
     }
     assert_eq!(server.requests(), [Request::Password, Request::StartSftp]);
 }

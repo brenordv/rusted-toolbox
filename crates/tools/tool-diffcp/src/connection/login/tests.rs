@@ -1,13 +1,16 @@
 use super::*;
 use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
 use crate::test_support::{
-    LogCapture, Machine, PASSWORD, ecdsa_key, ed25519_key, error_text, new_key, rsa_key,
+    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, new_key, rsa_key,
 };
+use common_cli::test_log::LogCapture;
 use futures_util::{Stream, StreamExt, stream};
 use rstest::rstest;
 use russh::keys::agent::server::{Agent, MessageType, serve};
+use russh::keys::ssh_key::certificate::CertType;
 use russh::keys::ssh_key::{Cipher, Kdf, LineEnding};
-use russh::keys::{Algorithm, encode_pkcs8_pem_encrypted};
+use russh::keys::{Algorithm, Certificate, encode_pkcs8_pem_encrypted};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PASSPHRASE: &str = "open sesame";
 
@@ -72,6 +75,30 @@ async fn an_rsa_key_never_signs_with_the_old_hash() {
         hash: Some(HashAlg::Sha512),
     };
     assert_eq!(server.requests(), [Request::OfferKey(sha512)]);
+}
+
+#[rstest]
+#[case::no_rsa(vec![Algorithm::Ed25519], HashAlg::Sha512)]
+#[case::sha_256_only(
+    vec![Algorithm::Ed25519, Algorithm::Rsa { hash: Some(HashAlg::Sha256) }],
+    HashAlg::Sha256
+)]
+#[tokio::test]
+async fn an_rsa_key_signs_with_a_hash_that_the_server_names_or_with_sha_512(
+    #[case] algorithms: Vec<Algorithm>,
+    #[case] hash: HashAlg,
+) {
+    let setup = Setup {
+        signature_algorithms: Some(algorithms),
+        ..Setup::with_user_key(rsa_key())
+    };
+    let (server, machine) = start(setup, Machine::without_terminal()).await;
+    machine.write_key("id_rsa", rsa_key());
+
+    machine.connect(&server).await.unwrap();
+
+    let offer = Algorithm::Rsa { hash: Some(hash) };
+    assert_eq!(server.requests(), [Request::OfferKey(offer)]);
 }
 
 #[tokio::test]
@@ -246,6 +273,77 @@ async fn a_key_can_need_the_password_too() {
     assert_eq!(passwords(&server), 1);
 }
 
+/// The server accepts no key any more after the first right one. Both keys are right, because an agent
+/// lists its keys in any order.
+#[rstest]
+#[case::files(false)]
+#[case::agent(true)]
+#[tokio::test]
+async fn no_other_key_is_tried_when_a_right_key_needs_the_password(#[case] in_agent: bool) {
+    let setup = Setup {
+        user_keys: [ed25519_key(), ecdsa_key()]
+            .map(|key| key.public_key().clone())
+            .to_vec(),
+        key_needs_password: true,
+        ..Setup::default()
+    };
+    let (server, mut machine) = start(setup, Machine::with_terminal(&[PASSWORD])).await;
+    if in_agent {
+        let agent = TestAgent { signs: true };
+        start_agent(&mut machine, &[ed25519_key(), ecdsa_key()], agent).await;
+    } else {
+        machine.write_key("id_ed25519", ed25519_key());
+        machine.write_key("id_ecdsa", ecdsa_key());
+    }
+
+    machine.connect(&server).await.unwrap();
+
+    let requests = server.requests();
+    assert!(
+        matches!(&requests[..], [Request::OfferKey(_), Request::Password]),
+        "{requests:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_accepts_only_keys_asks_no_question() {
+    let setup = Setup {
+        methods: vec![MethodKind::PublicKey],
+        ..Setup::default()
+    };
+    let (server, machine) = start(setup, Machine::with_terminal(&[PASSWORD])).await;
+    machine.write_key("id_ed25519", ed25519_key());
+
+    let error = error_text(machine.connect(&server).await);
+
+    assert_eq!(
+        server.requests(),
+        [Request::OfferKey(Algorithm::Ed25519)],
+        "only the key was tried"
+    );
+    assert!(machine.prompt.texts().is_empty(), "nothing was asked");
+    assert!(
+        error.ends_with("refused. The server accepts publickey"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_right_password_that_needs_answers_too_does_not_count_as_wrong() {
+    let setup = Setup {
+        password_needs_answers: true,
+        ..Setup::default()
+    };
+    let answers = ["wrong", "wrong", PASSWORD, PASSWORD];
+    let (server, machine) = start(setup, Machine::with_terminal(&answers)).await;
+
+    machine.connect(&server).await.unwrap();
+
+    assert_eq!(passwords(&server), 3);
+    let last = Request::Answers(vec![PASSWORD.to_owned()]);
+    assert_eq!(server.requests().last(), Some(&last));
+}
+
 #[tokio::test]
 async fn nothing_is_asked_without_a_terminal() {
     let (server, machine) = start(Setup::default(), Machine::without_terminal()).await;
@@ -327,6 +425,37 @@ async fn a_hang_up_during_the_named_key_does_not_suggest_the_identity_flag() {
     assert!(!error.contains("--identity"), "{error}");
 }
 
+/// The keys that nobody named come first, and are not the reason.
+#[rstest]
+#[case::password(MethodKind::Password, Operation::Password, "password")]
+#[case::answers(
+    MethodKind::KeyboardInteractive,
+    Operation::Answers,
+    "questions of the server"
+)]
+#[tokio::test]
+async fn a_hang_up_after_the_keys_does_not_suggest_the_identity_flag(
+    #[case] method: MethodKind,
+    #[case] operation: Operation,
+    #[case] what: &str,
+) {
+    let setup = Setup {
+        methods: vec![MethodKind::PublicKey, method],
+        ..Setup::with_fault(operation, Fault::HangUp(""))
+    };
+    let (server, machine) = start(setup, Machine::with_terminal(&[PASSWORD])).await;
+    machine.write_key("id_ed25519", ed25519_key());
+
+    let error = error_text(machine.connect(&server).await);
+
+    assert_eq!(server.requests().len(), 2, "the key was tried first");
+    assert!(
+        error.ends_with(&format!("; {what}: the server ended the login")),
+        "{error}"
+    );
+}
+
+/// russh writes its lines through the `log` crate, from the client and from the test server.
 #[tokio::test]
 async fn no_secret_is_in_the_log() {
     let (server, machine) = start(
@@ -340,28 +469,33 @@ async fn no_secret_is_in_the_log() {
     )
     .await;
     machine.write_ssh_file("id_ed25519", &locked_key(ed25519_key()));
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
 
     machine.connect(&server).await.unwrap();
 
-    let text = log.text();
+    let fingerprint = ed25519_key().fingerprint(HashAlg::Sha256).to_string();
     for part in [
         "wrong passphrase",
         "file missing",
         "agent not set up",
         "accepted",
+        &fingerprint,
+        " russh::client",
+        " russh::keys",
     ] {
-        assert!(text.contains(part), "{part} in {text}");
+        assert!(!log.with(part).is_empty(), "{part} in {:?}", log.lines());
     }
-    let fingerprint = ed25519_key().fingerprint(HashAlg::Sha256).to_string();
-    assert!(text.contains(&fingerprint), "{text}");
     for secret in [
         "not the passphrase",
         PASSPHRASE,
         "not the password",
         PASSWORD,
     ] {
-        assert!(!text.contains(secret), "{secret} in {text}");
+        // russh can also write a packet as the list of its bytes.
+        let bytes = format!("{:?}", secret.as_bytes());
+        for form in [secret, bytes.trim_matches(['[', ']'])] {
+            assert!(log.with(form).is_empty(), "{:?}", log.with(form));
+        }
     }
 }
 
@@ -480,9 +614,56 @@ async fn an_agent_that_does_not_run_is_only_logged() {
     .await;
     machine.write_key("id_ed25519", ed25519_key());
     machine.environment.agent = Some(agent_address(&machine));
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
 
     machine.connect(&server).await.unwrap();
 
-    assert!(log.text().contains("agent not reachable"), "{}", log.text());
+    let unreachable = log.with("agent not reachable");
+    assert!(!unreachable.is_empty(), "{:?}", log.lines());
+}
+
+/// Answers one request for the keys of an agent with `certificate`.
+async fn answer_with_certificate(
+    mut connection: impl AsyncReadExt + AsyncWriteExt + Unpin,
+    certificate: Certificate,
+) {
+    const IDENTITIES_ANSWER: u8 = 12;
+    let certificate = certificate.to_bytes().unwrap();
+    let length = |size: usize| (size as u32).to_be_bytes();
+    let mut answer = vec![IDENTITIES_ANSWER];
+    answer.extend(length(1));
+    answer.extend(length(certificate.len()));
+    answer.extend(certificate);
+    answer.extend(b"\0\0\0\x04work");
+
+    // The length of the request, and the request.
+    connection.read_exact(&mut [0; 5]).await.unwrap();
+    connection.write_all(&length(answer.len())).await.unwrap();
+    connection.write_all(&answer).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_certificate_of_the_agent_is_listed_as_not_supported() {
+    let (server, mut machine) = start(
+        Setup::with_user_key(ed25519_key()),
+        Machine::without_terminal(),
+    )
+    .await;
+    let address = agent_address(&machine);
+    let mut connections = Box::pin(agent_connections(&address));
+    machine.environment.agent = Some(address);
+    tokio::spawn(async move {
+        let connection = connections.next().await.unwrap().unwrap();
+        answer_with_certificate(connection, certificate(ed25519_key(), CertType::User)).await;
+        // Keeps the agent alive until the client is done with it.
+        std::future::pending::<()>().await;
+    });
+
+    let error = error_text(machine.connect(&server).await);
+
+    assert!(server.requests().is_empty(), "nothing was offered");
+    assert!(
+        error.contains("agent certificate: skipped, because it is not supported"),
+        "{error}"
+    );
 }

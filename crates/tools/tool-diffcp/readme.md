@@ -95,8 +95,10 @@ Limits of this check:
 
 - The tool does not read patterns such as `*.example.com`, and it does not read `@cert-authority` lines. A
   server that only such a line names is not known, so the tool asks you about its key.
-- The tool does not read the `known_hosts` file of the whole system.
+- The tool does not read the file `known_hosts2` in your `.ssh` folder, and it does not read the
+  `known_hosts` file of the whole system.
 - The fields of a host line must have one space between them. The tool stops at a line with a tab.
+- The tool also stops when the file names the server and has no key for it.
 
 ## The login
 
@@ -112,20 +114,29 @@ of a key when it needs it. Press Enter to skip that key.
 Many servers end the connection after a few wrong keys. When your agent has many keys, use `--identity`.
 
 A login without a question works only with a key. In a script, use a key without a passphrase or an SSH
-agent. The tool does not read the `config` file of `ssh`.
+agent. The tool does not read the `config` file of `ssh`, and it does not log in with a certificate.
 
 ## When a copy fails
 
 The tool writes the file in place. If the copy stops in the middle, the server has only a part of the
-file. The error then says that the file is incomplete on the server. Run the same command again.
+file. The error then says that the file is incomplete on the server. Run the same command again. A local
+file that gets shorter during the copy gives the same error.
+
+Do not copy a file onto itself, for example over SSH to the same machine. The tool empties the destination
+first, so the content of the file is lost.
 
 Without a terminal, the tool waits 60 seconds at most for the connection and the login. With a terminal,
-it waits 30 seconds at most for the connection, and the login has no limit. After the login, the tool ends
-when the server does not answer for about two minutes.
+it waits 30 seconds at most for the connection, and the login has no limit. The limit of 30 seconds covers
+all addresses of the server name together.
 
-For a bug report, set `RUST_LOG` to `warn,diffcp=debug` and add the log. `--log-level debug` also shows
-one line for each network packet. The log has the names of your files and of the server, and never a
-password.
+After the login, the tool ends about two minutes after the connection stops working. When the connection
+works and SFTP does not answer a request, the tool ends after 300 seconds.
+
+For a bug report, set `RUST_LOG` to `warn,diffcp=debug` and add the log. That log has the names of your
+files and of the server, and never a password.
+
+Do not publish the log of `--log-level debug` or `--log-level trace`. It also shows each line of your
+`known_hosts` file, with the names and the public keys of all your servers.
 
 ## Exit codes
 

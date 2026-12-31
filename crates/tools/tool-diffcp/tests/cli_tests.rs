@@ -1,6 +1,5 @@
-use common_cli::test_process::run_with_stdin;
+use common_cli::test_process::{free_port, run_with_stdin};
 use std::fs;
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::tempdir;
@@ -28,12 +27,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A port of this machine that nothing listens on.
-fn free_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port().to_string()
-}
-
 #[test]
 fn no_arguments_print_the_help_and_exit_with_2() {
     let home = tempdir().unwrap();
@@ -52,7 +45,7 @@ fn a_port_that_nothing_listens_on_exits_with_1() {
     let home = tempdir().unwrap();
     let source = home.path().join("a.txt");
     fs::write(&source, "hello").unwrap();
-    let port = free_port();
+    let port = free_port().unwrap().to_string();
 
     let output = diffcp(
         home.path(),
@@ -83,7 +76,7 @@ fn a_local_destination_exits_with_2() {
 #[test]
 fn a_destination_without_a_user_uses_the_name_of_the_system() {
     let home = tempdir().unwrap();
-    let port = free_port();
+    let port = free_port().unwrap().to_string();
     let args = ["--app-header", "-P", &port, "missing.txt", "127.0.0.1:/x"];
     let mut command = diffcp_command(home.path(), &args);
     command.env("USER", "ana").env("USERNAME", "ana");

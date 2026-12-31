@@ -9,6 +9,7 @@ use crate::connection::{Answer, Prompt, ask};
 use crate::models::shown_path;
 use crate::remote_target::standard_host;
 use anyhow::{Context, Result, bail};
+use common_file_utils::permissions::create_dir_all_owner_only;
 use common_utils::string_utils::escape_for_terminal_display;
 use russh::keys::known_hosts::known_host_keys_path;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey};
@@ -63,7 +64,7 @@ impl KnownHosts {
     ///
     /// # Errors
     /// When the file exists and cannot be read, a line has its fields separated by anything other than
-    /// one space, or a key of the server cannot be read.
+    /// one space, or a key of the server cannot be read or is missing.
     pub fn read(path: &Path, host: &str, port: u16) -> Result<Self> {
         let mut known = Self {
             path: path.to_owned(),
@@ -82,7 +83,7 @@ impl KnownHosts {
         };
         known.ends_inside_a_line = !text.is_empty() && !text.ends_with('\n');
 
-        let mut spellings = BTreeSet::from([host.to_owned()]);
+        let mut spellings = BTreeSet::new();
         for (index, line) in text.lines().enumerate() {
             let fields: Vec<&str> = line.split_whitespace().take(4).collect();
             match fields.as_slice() {
@@ -104,6 +105,9 @@ impl KnownHosts {
             }
         }
 
+        let is_named = !spellings.is_empty();
+        // `ssh` hashes the name in this spelling.
+        spellings.insert(host.to_owned());
         for spelling in spellings {
             let keys = known_host_keys_path(&spelling, port, path).with_context(|| {
                 format!(
@@ -113,6 +117,14 @@ impl KnownHosts {
                 )
             })?;
             known.keys.extend(keys.into_iter().map(|(_, key)| key));
+        }
+        // russh opens the file again, and finds no key when that fails.
+        if is_named && known.keys.is_empty() {
+            bail!(
+                "{} cannot be used: it names {}, and no key of it can be read",
+                shown_path(path),
+                known.label()
+            );
         }
         debug!(
             path = %shown_path(path),
@@ -216,7 +228,7 @@ impl KnownHosts {
     /// Adds the server with the key text `key` as the last line of the file.
     fn add(&self, key: &str) -> Result<()> {
         if let Some(folder) = self.path.parent() {
-            std::fs::create_dir_all(folder)?;
+            create_dir_all_owner_only(folder)?;
         }
         let line_break = if self.ends_inside_a_line { "\n" } else { "" };
         OpenOptions::new()

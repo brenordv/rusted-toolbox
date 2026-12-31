@@ -96,7 +96,16 @@ pub async fn upload(
         .await
         .map_err(|error| write_failure("close", &paths, error))?;
 
-    if sent != local.size {
+    // This also finds a destination that is the source itself: the request to open it emptied both.
+    if sent < local.size {
+        let reason = format!(
+            "it got shorter during the copy, from {} to {sent} bytes",
+            local.size
+        );
+        let error = left_incomplete("read the whole local file", &paths, reason);
+        return Err(CopyFailure::Incomplete(error));
+    }
+    if sent > local.size {
         warn!(
             "the size of {} changed from {} to {sent} bytes during the copy",
             local.shown_path(),

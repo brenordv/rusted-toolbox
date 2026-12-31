@@ -1,4 +1,4 @@
-//! The machine that a test copies from: its folders, keys, terminal, and log.
+//! The machine that a test copies from: its folders, keys, and terminal.
 
 use crate::connection::login::KeyFile;
 use crate::connection::{Answer, Connection, Environment, Limits, Prompt};
@@ -6,16 +6,16 @@ use crate::test_server::TestServer;
 use anyhow::Result;
 use common_utils::string_utils::SecretString;
 use russh::keys::ssh_key::LineEnding;
+use russh::keys::ssh_key::certificate::{Builder, CertType};
 use russh::keys::ssh_key::private::RsaKeypair;
-use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, PublicKey};
+use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::time::Duration;
-use tempfile::{NamedTempFile, TempDir};
-use tracing::subscriber::{DefaultGuard, NoSubscriber};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
 
 pub const USER: &str = "tester";
 
@@ -49,6 +49,21 @@ pub fn rsa_key() -> &'static PrivateKey {
 
 pub fn new_key(algorithm: Algorithm) -> PrivateKey {
     PrivateKey::random(&mut russh::keys::key::safe_rng(), algorithm).unwrap()
+}
+
+/// A certificate for `key` that is valid now, signed by `key` itself.
+pub fn certificate(key: &PrivateKey, kind: CertType) -> Certificate {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut builder = Builder::new_with_random_nonce(
+        &mut russh::keys::key::safe_rng(),
+        key.public_key(),
+        now.as_secs() - 3600,
+        now.as_secs() + 3600,
+    )
+    .unwrap();
+    builder.cert_type(kind).unwrap();
+    builder.valid_principal(USER).unwrap();
+    builder.sign(key).unwrap()
 }
 
 /// `key` as a line of `known_hosts` for `name`.
@@ -211,45 +226,5 @@ pub fn error_text<T>(result: Result<T>) -> String {
     match result {
         Ok(_) => panic!("the call worked"),
         Err(error) => format!("{error:#}"),
-    }
-}
-
-/// The log lines of this thread, at every level, while it lives.
-pub struct LogCapture {
-    file: NamedTempFile,
-    _guard: DefaultGuard,
-}
-
-impl LogCapture {
-    pub fn start() -> Self {
-        // While only one dispatcher exists, a thread without a capture can turn a log line off for
-        // every thread. A second one that lives forever prevents that.
-        static KEEPER: OnceLock<tracing::Dispatch> = OnceLock::new();
-        KEEPER.get_or_init(|| tracing::Dispatch::new(NoSubscriber::new()));
-
-        let file = NamedTempFile::new().unwrap();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(Arc::new(file.reopen().unwrap()))
-            .with_ansi(false)
-            .without_time()
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        Self {
-            file,
-            _guard: tracing::subscriber::set_default(subscriber),
-        }
-    }
-
-    pub fn text(&self) -> String {
-        fs::read_to_string(self.file.path()).unwrap()
-    }
-
-    /// The lines at `level` (`ERROR`, `WARN`, ...).
-    pub fn at(&self, level: &str) -> Vec<String> {
-        self.text()
-            .lines()
-            .filter(|line| line.trim_start().starts_with(level))
-            .map(str::to_owned)
-            .collect()
     }
 }

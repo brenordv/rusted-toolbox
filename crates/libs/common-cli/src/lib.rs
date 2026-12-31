@@ -9,6 +9,7 @@ pub mod gui_boot;
 pub mod header_format;
 pub mod status_output;
 pub mod stream_run;
+pub mod test_log;
 pub mod test_process;
 pub mod test_readers;
 pub mod test_writers;

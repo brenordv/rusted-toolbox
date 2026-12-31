@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_log::LogCapture;
+use common_cli::test_log::LogCapture;
 
 fn live() -> LiveStats {
     LiveStats::new(Duration::from_secs(1))

@@ -181,7 +181,7 @@ mod tests {
     use super::*;
     use crate::link::BrokerLink;
     use crate::link::scripted::{ScriptedLink, Step};
-    use crate::test_log::LogCapture;
+    use common_cli::test_log::LogCapture;
     use rstest::rstest;
 
     const CONNACK: LinkEvent = LinkEvent::ConnAck {

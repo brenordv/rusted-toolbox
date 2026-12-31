@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 # Internal
 common-cli = { workspace = true }
+common-file-utils = { workspace = true }
 common-utils = { workspace = true }
 
 # External
@@ -30,4 +31,3 @@ aws-lc-rs = { workspace = true, features = ["prebuilt-nasm"] }
 futures-util = { workspace = true }
 rstest = { workspace = true }
 tempfile = { workspace = true }
-tracing-subscriber = { workspace = true }

@@ -269,12 +269,13 @@ impl<'a> Login<'a> {
         };
         debug!(keys = identities.len(), "SSH agent answered");
         for identity in identities {
-            let AgentIdentity::PublicKey { key, .. } = identity else {
-                continue;
-            };
             if !self.accepts(MethodKind::PublicKey) {
                 break;
             }
+            let AgentIdentity::PublicKey { key, .. } = identity else {
+                self.note("agent certificate", "skipped, because it is not supported");
+                continue;
+            };
             let what = format!("agent key {}", shown_key(&key));
             let hash = self.signature_hash(&key).await;
             let answer = self

@@ -31,6 +31,9 @@ pub const HOME: &str = "/home/tester";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     OfferKey,
+    Password,
+    /// The answers to the questions of the server.
+    Answers,
     OpenChannel,
     StartSftp,
     /// The first message of SFTP.
@@ -78,8 +81,12 @@ pub struct Setup {
     pub methods: Vec<MethodKind>,
     /// The keys that log in.
     pub user_keys: Vec<PublicKey>,
+    /// The signature algorithms that the server names, or `None` for all of them.
+    pub signature_algorithms: Option<Vec<Algorithm>>,
     /// Whether a right key also needs the password.
     pub key_needs_password: bool,
+    /// Whether a right password also needs the answers to the questions.
+    pub password_needs_answers: bool,
     /// The text of each question, and whether the answer can be seen. The right answer to each is
     /// [`PASSWORD`].
     pub questions: Vec<(&'static str, bool)>,
@@ -92,7 +99,9 @@ impl Default for Setup {
             host_keys: vec![ed25519_key().clone()],
             methods: vec![MethodKind::PublicKey, MethodKind::Password],
             user_keys: Vec::new(),
+            signature_algorithms: None,
             key_needs_password: false,
+            password_needs_answers: false,
             questions: vec![("Password: ", false)],
             faults: HashMap::new(),
         }
@@ -167,6 +176,9 @@ impl TestServer {
         config.keys = shared.setup.host_keys.clone();
         config.auth_rejection_time = Duration::ZERO;
         config.auth_rejection_time_initial = Some(Duration::ZERO);
+        if let Some(algorithms) = &shared.setup.signature_algorithms {
+            config.preferred.key = Cow::Owned(algorithms.clone());
+        }
         let config = Arc::new(config);
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -243,6 +255,24 @@ impl SshSession {
         let user_keys = &self.shared.setup.user_keys;
         user_keys.iter().any(|own| own.key_data() == key.key_data())
     }
+
+    /// Does what the setup wants instead of `operation`. A result is the answer to the client.
+    async fn fail_on_purpose(&self, operation: Operation) -> Result<Option<Auth>, russh::Error> {
+        match self.shared.fault(operation) {
+            None => Ok(None),
+            Some(Fault::Refuse(_)) => Ok(Some(self.reject())),
+            Some(Fault::Silence) => std::future::pending().await,
+            Some(Fault::HangUp(_)) => Err(russh::Error::Disconnect),
+        }
+    }
+}
+
+/// The answer to a right key or password that needs `method` too.
+fn wants_more(method: MethodKind) -> Auth {
+    Auth::Reject {
+        proceed_with_methods: Some(MethodSet::from(&[method][..])),
+        partial_success: true,
+    }
 }
 
 impl server::Handler for SshSession {
@@ -254,10 +284,15 @@ impl server::Handler for SshSession {
 
     async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
         self.shared.record(Request::Password);
-        if password == PASSWORD {
-            Ok(Auth::Accept)
-        } else {
+        if let Some(answer) = self.fail_on_purpose(Operation::Password).await? {
+            return Ok(answer);
+        }
+        if password != PASSWORD {
             Ok(self.reject())
+        } else if self.shared.setup.password_needs_answers {
+            Ok(wants_more(MethodKind::KeyboardInteractive))
+        } else {
+            Ok(Auth::Accept)
         }
     }
 
@@ -268,11 +303,8 @@ impl server::Handler for SshSession {
     ) -> Result<Auth, Self::Error> {
         self.shared
             .record(Request::OfferKey(offer.algorithm.clone()));
-        match self.shared.fault(Operation::OfferKey) {
-            Some(Fault::Refuse(_)) => return Ok(self.reject()),
-            Some(Fault::Silence) => std::future::pending().await,
-            Some(Fault::HangUp(_)) => return Err(russh::Error::Disconnect),
-            None => {}
+        if let Some(answer) = self.fail_on_purpose(Operation::OfferKey).await? {
+            return Ok(answer);
         }
         // Current servers refuse the old signature of an RSA key.
         let old_signature = *offer.algorithm == Algorithm::Rsa { hash: None };
@@ -289,12 +321,10 @@ impl server::Handler for SshSession {
         _key: VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
         if self.shared.setup.key_needs_password {
-            return Ok(Auth::Reject {
-                proceed_with_methods: Some(MethodSet::from(&[MethodKind::Password][..])),
-                partial_success: true,
-            });
+            Ok(wants_more(MethodKind::Password))
+        } else {
+            Ok(Auth::Accept)
         }
-        Ok(Auth::Accept)
     }
 
     async fn auth_keyboard_interactive<'a>(
@@ -319,6 +349,9 @@ impl server::Handler for SshSession {
             .collect();
         let right = answers.len() == questions.len() && answers.iter().all(|one| one == PASSWORD);
         self.shared.record(Request::Answers(answers));
+        if let Some(answer) = self.fail_on_purpose(Operation::Answers).await? {
+            return Ok(answer);
+        }
         if right {
             Ok(Auth::Accept)
         } else {

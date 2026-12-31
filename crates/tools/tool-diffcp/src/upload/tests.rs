@@ -2,7 +2,8 @@ use super::*;
 use crate::connection::Connection;
 use crate::local_scan::read_source;
 use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
-use crate::test_support::{LogCapture, Machine, PASSWORD, ed25519_key};
+use crate::test_support::{Machine, PASSWORD, ed25519_key};
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::fs;
 use std::path::PathBuf;
@@ -276,12 +277,26 @@ async fn a_file_that_changed_its_size_gives_a_warning() {
     let path = session.machine.write_file("a.txt", "first");
     let local = read_source(&path).unwrap();
     session.machine.write_file("a.txt", "second text");
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
 
     let sent = upload(&session.sftp, &local, REMOTE, None).await.unwrap();
 
     assert_eq!(sent, 11);
-    let warnings = log.at("WARN");
+    let warnings = log.at("WARN", "");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("from 5 to 11 bytes"), "{warnings:?}");
+}
+
+#[tokio::test]
+async fn a_file_that_got_shorter_is_incomplete() {
+    let session = start(Setup::default()).await;
+    let path = session.machine.write_file("a.txt", "a long text");
+    let local = read_source(&path).unwrap();
+    session.machine.write_file("a.txt", "short");
+
+    let error = incomplete(upload(&session.sftp, &local, REMOTE, None).await);
+
+    assert!(error.contains("from 11 to 5 bytes"), "{error}");
+    assert!(error.contains(REMOTE), "{error}");
+    assert!(error.contains("incomplete on the server"), "{error}");
 }

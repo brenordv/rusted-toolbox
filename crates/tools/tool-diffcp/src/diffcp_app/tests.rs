@@ -1,7 +1,8 @@
 use super::*;
 use crate::models::shown_path;
 use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
-use crate::test_support::{LogCapture, Machine, PASSWORD, ed25519_key};
+use crate::test_support::{Machine, PASSWORD, ed25519_key};
+use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
 use rstest::rstest;
 use std::fs;
@@ -33,13 +34,13 @@ fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
 }
 
 async fn run_and_watch(config: &CopyConfig, machine: &Machine) -> Seen {
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
     let mut stdout = Vec::new();
     let result = run(config, &machine.environment, &mut stdout).await;
     Seen {
         all_ok: result.all_ok,
         stdout: String::from_utf8(stdout).unwrap(),
-        errors: log.at("ERROR"),
+        errors: log.at("ERROR", ""),
     }
 }
 
@@ -265,6 +266,30 @@ async fn a_late_refusal_counts_as_failed_and_names_the_incomplete_file() {
     );
 }
 
+/// The request to open the file on the server empties it, and with it the source.
+#[tokio::test]
+async fn a_file_that_is_copied_onto_itself_counts_as_failed() {
+    let (server, machine) = start(Setup::default()).await;
+    let source = server.local_path("a.txt");
+    fs::write(&source, "the only copy").unwrap();
+
+    let seen = run_and_watch(&config(&server, &source, "a.txt"), &machine).await;
+
+    assert!(!seen.all_ok);
+    assert!(
+        seen.stdout
+            .ends_with("Copied 0 files (0 bytes), skipped 0, failed 1.\n"),
+        "{}",
+        seen.stdout
+    );
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("from 13 to 0 bytes"),
+        "{:?}",
+        seen.errors
+    );
+}
+
 #[tokio::test]
 async fn a_connection_that_drops_during_a_write_stops_the_run() {
     let fault = Fault::HangUp("server is going down");
@@ -329,7 +354,7 @@ async fn the_log_tells_the_decision_with_both_sides() {
     let (server, machine) = start(Setup::default()).await;
     fs::write(server.local_path("a.txt"), "old").unwrap();
     let source = machine.write_file("a.txt", "hello");
-    let log = LogCapture::start();
+    let log = LogCapture::start_with_log_records();
 
     let result = run(
         &config(&server, &source, "~"),
@@ -339,7 +364,7 @@ async fn the_log_tells_the_decision_with_both_sides() {
     .await;
 
     assert!(result.all_ok);
-    let lines = log.at("DEBUG");
+    let lines = log.at("DEBUG", "");
     let find = |part: &str| {
         lines
             .iter()
