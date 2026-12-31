@@ -52,7 +52,7 @@ jobs:
       - run: cargo clippy -p seal-gui --features demo --all-targets --locked -- -D warnings
       - run: cargo clippy -p dep-check-gui --features demo --all-targets --locked -- -D warnings
       # The SSH server of diffcp's tests is also the server of its demo. The tests that run the
-      # built program against it need the `demo` feature, and they exist on Unix only.
+      # built program against it need the `demo` feature.
       - run: cargo clippy -p diffcp --features demo --all-targets --locked -- -D warnings
       - run: cargo test -p diffcp --features demo --locked
       # dep-check-core's fake server is behind `test-support`, and so are its log test binaries.

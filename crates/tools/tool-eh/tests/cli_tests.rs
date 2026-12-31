@@ -1323,6 +1323,7 @@ async fn a_working_folder_moved_into_the_workspace_is_a_profile() {
 #[cfg(unix)]
 mod interrupt {
     use super::*;
+    use common_cli::test_process::send_ctrl_c;
     use std::process::Stdio;
 
     const PARTITIONS: i64 = 200;
@@ -1413,13 +1414,9 @@ mod interrupt {
             .unwrap();
         wait_for_a_file(&exports);
 
-        let signalled = Command::new("kill")
-            .args(["-INT", &child.id().to_string()])
-            .status()
-            .unwrap();
+        send_ctrl_c(child.id()).unwrap();
         let output = child.wait_with_output().unwrap();
 
-        assert!(signalled.success());
         let stdout = stdout_of(&output);
         assert_eq!(output.status.code(), Some(130), "{stdout}");
         assert!(

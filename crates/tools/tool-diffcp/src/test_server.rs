@@ -343,6 +343,12 @@ impl TestServer {
         self.address.port()
     }
 
+    /// `key` as a line of `known_hosts` for this server.
+    pub fn known_line(&self, key: &PublicKey) -> String {
+        let name = format!("[{}]:{}", self.address.ip(), self.address.port());
+        known_line(&name, key)
+    }
+
     /// `path` on this server, for [`USER`].
     pub fn target(&self, path: &str) -> RemoteTarget {
         RemoteTarget::parse(&format!("{USER}@{}:{path}", self.address.ip()), None).unwrap()

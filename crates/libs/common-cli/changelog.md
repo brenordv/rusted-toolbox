@@ -6,6 +6,7 @@
   dependencies write through the `log` crate.
 - `test_process` has `free_port`, a port of 127.0.0.1 for a program that listens, and `CLOSED_PORT`, a port
   that refuses each connection.
+- `test_process` also has `send_ctrl_c`, on Unix only. It sends Ctrl+C to a running program.
 
 ## 1.10.0
 - Log lines on stdout or stderr have color only when that stream is a terminal and `NO_COLOR` is

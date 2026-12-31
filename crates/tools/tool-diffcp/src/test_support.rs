@@ -5,9 +5,7 @@ use crate::connection::{Answer, Connection, Environment, Failure, Limits, Prompt
 use crate::local_scan::scan;
 use crate::models::{CopyConfig, CopyReason, FileCopy, LocalFile};
 use crate::report::Report;
-use crate::test_server::{
-    HOME, PASSWORD, Setup, TestServer, USER, ed25519_key, known_line, new_key,
-};
+use crate::test_server::{HOME, PASSWORD, Setup, TestServer, USER, ed25519_key, new_key};
 use crate::tree_copy::TreeCopy;
 use crate::workers::Workers;
 use anyhow::Result;
@@ -155,10 +153,9 @@ impl Machine {
 
     /// Knows the keys of `server` already.
     pub fn trusting(self, server: &TestServer, keys: &[&PrivateKey]) -> Self {
-        let name = format!("[127.0.0.1]:{}", server.port());
         let lines: String = keys
             .iter()
-            .map(|key| known_line(&name, key.public_key()))
+            .map(|key| server.known_line(key.public_key()))
             .collect();
         self.write_ssh_file("known_hosts", &lines);
         self

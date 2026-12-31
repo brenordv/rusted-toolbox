@@ -11,8 +11,9 @@
   `dep-check-core`. `dep-check`, `dep-check-gui`, and `diffcp` use it, and no output changes.
 - `common-file-utils` has the text for a file or folder that cannot be read. It comes from `lookup`, and
   `diffcp` uses it too. The output of `lookup` does not change.
-- `common-cli` has the test helpers `LogCapture`, `free_port`, and `CLOSED_PORT` in place of the copies in
-  other crates. The tests of `common-gui-capture`, `mqtt-core`, `eh-gui`, `https`, and `mqtt` use them.
+- `common-cli` has the test helpers `LogCapture`, `free_port`, `CLOSED_PORT`, and `send_ctrl_c` in place of
+  the copies in other crates. The tests of `common-gui-capture`, `mqtt-core`, `eh`, `eh-gui`, `https`, and
+  `mqtt` use them.
 
 ## v14
 - New tool `wc` 1.0.0, a port of GNU wc: it counts the lines, words, characters, and bytes of files.

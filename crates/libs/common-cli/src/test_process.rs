@@ -1,5 +1,7 @@
-//! Starts a program for tests, collects its output, and finds a port for it.
+//! Starts a program for tests, collects its output, stops it, and finds a port for it.
 
+#[cfg(unix)]
+use std::io::Error;
 use std::io::{Result, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output, Stdio};
@@ -20,6 +22,22 @@ pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<Output> {
         stdin.write_all(input)?;
     }
     child.wait_with_output()
+}
+
+/// Sends Ctrl+C to the running program with the process id `id`, as SIGINT. Unix only: on Windows, a
+/// child process gets Ctrl+C only through a system call that needs `unsafe`.
+///
+/// # Errors
+/// Fails when the program `kill` does not start, or when it cannot send the signal.
+#[cfg(unix)]
+pub fn send_ctrl_c(id: u32) -> Result<()> {
+    let status = Command::new("kill")
+        .args(["-INT", &id.to_string()])
+        .status()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(Error::other(format!("kill sent no signal: {status}")))
 }
 
 /// A port of 127.0.0.1 that refuses each connection. Nothing listens on it, and the system never gives
@@ -46,5 +64,16 @@ mod tests {
 
         assert_ne!(port, 0);
         TcpListener::bind(("127.0.0.1", port)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_to_a_program_that_does_not_exist_is_an_error() {
+        // No system gives an id this high to a program.
+        let id = i32::MAX.unsigned_abs();
+
+        let error = send_ctrl_c(id).unwrap_err();
+
+        assert!(error.to_string().contains("kill sent no signal"), "{error}");
     }
 }

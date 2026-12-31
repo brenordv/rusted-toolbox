@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::tempdir;
 
-#[cfg(all(unix, feature = "demo"))]
+#[cfg(feature = "demo")]
 #[path = "cli_tests/with_a_server.rs"]
 mod with_a_server;
 
