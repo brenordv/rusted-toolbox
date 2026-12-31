@@ -1,56 +1,15 @@
-use crate::models::{HeaderPolicy, RunOutcome, RunResult};
+use crate::models::HeaderPolicy;
 use anyhow::{Context, Result};
-use common_cli::tool_exit_helpers::{exit_error, exit_success, exit_with_code};
-use common_utils::constants::EXIT_CODE_INTERRUPTED_BY_USER;
+use common_cli::stream_run::{open_input, run_each};
 use std::fs::File;
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use tracing::error;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::sync::atomic::AtomicBool;
 
 pub use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
-
-/// One input operand, resolved from the positional arguments.
-pub enum Input<'a> {
-    Stdin,
-    File(&'a str),
-}
-
-impl Input<'_> {
-    pub fn display_name(&self) -> &str {
-        match self {
-            Input::Stdin => "standard input",
-            Input::File(name) => name,
-        }
-    }
-}
-
-/// Maps the positional operands to inputs: none means stdin, `-` means stdin.
-pub fn resolve_inputs(files: &[String]) -> Vec<Input<'_>> {
-    if files.is_empty() {
-        return vec![Input::Stdin];
-    }
-    files
-        .iter()
-        .map(|name| {
-            if name == "-" {
-                Input::Stdin
-            } else {
-                Input::File(name)
-            }
-        })
-        .collect()
-}
-
-/// Probes whether an open file is a seekable regular file, returning its
-/// length. The probe reads no bytes; stdin and pipes take the streaming path.
-pub fn probe_seekable(file: &mut File) -> Option<u64> {
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() {
-        return None;
-    }
-    file.stream_position().ok()?;
-    Some(metadata.len())
-}
+pub use common_cli::stream_run::{
+    Input, Interrupted, check_shutdown, exit_from_result, finish_run, probe_seekable, read_chunk,
+    resolve_inputs, split_items,
+};
 
 /// Drives one static engine pass over the resolved inputs: header policy,
 /// per-input shutdown checks, and the continue-on-error accounting. The
@@ -76,139 +35,10 @@ where
     let inputs = resolve_inputs(files);
     let show_headers = headers.show(inputs.len());
     let mut header_state = HeaderState::new();
-    let mut all_ok = true;
 
-    for input in &inputs {
-        check_shutdown(shutdown)?;
-        if let Err(error) = process_input(input, show_headers, &mut header_state, out, buf) {
-            if error.is::<BrokenPipe>() || error.is::<Interrupted>() {
-                return Err(error);
-            }
-            error!("{tool}: {:#}", error);
-            all_ok = false;
-        }
-    }
-
-    Ok(all_ok)
-}
-
-/// Shared tail-end of an engine run: flushes, and maps the marker errors
-/// (closed pipe, Ctrl+C) to their quiet outcomes.
-///
-/// # Errors
-/// Returns only non-marker failures (an unwritable destination, say); the
-/// markers become [`RunResult`] outcomes instead.
-pub fn finish_run<W: Write>(result: Result<bool>, out: &mut W) -> Result<RunResult> {
-    match result {
-        Ok(all_ok) => match flush_out(out) {
-            Ok(()) => Ok(RunResult::completed(all_ok)),
-            Err(error) if error.is::<BrokenPipe>() => Ok(RunResult::completed(true)),
-            Err(error) => Err(error),
-        },
-        Err(error) if error.is::<BrokenPipe>() => Ok(RunResult::completed(true)),
-        Err(error) if error.is::<Interrupted>() => {
-            let _ = out.flush();
-            Ok(RunResult::interrupted())
-        }
-        Err(error) => Err(error),
-    }
-}
-
-/// Maps an engine result to the shared exit contract: 130 on interrupt
-/// (which wins over per-file failures), 0 when every input processed,
-/// 1 otherwise.
-pub fn exit_from_result(result: Result<RunResult>) -> ! {
-    match result {
-        Ok(run) if run.outcome == RunOutcome::Interrupted => {
-            exit_with_code(EXIT_CODE_INTERRUPTED_BY_USER)
-        }
-        Ok(run) if run.all_ok => exit_success(),
-        Ok(_) => exit_error(),
-        Err(error) => {
-            error!("{:#}", error);
-            exit_error();
-        }
-    }
-}
-
-/// Marks a run stopped by the Ctrl+C shutdown flag.
-///
-/// The engines map it to `RunOutcome::Interrupted`, which the exit mapping
-/// turns into exit code 130.
-#[derive(Debug)]
-pub struct Interrupted;
-
-impl std::fmt::Display for Interrupted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "interrupted by the user")
-    }
-}
-
-impl std::error::Error for Interrupted {}
-
-/// Fails with the [`Interrupted`] marker when the shutdown flag is set.
-///
-/// # Errors
-/// Fails exactly when the flag is set.
-pub fn check_shutdown(shutdown: &AtomicBool) -> Result<()> {
-    if shutdown.load(Ordering::Relaxed) {
-        Err(anyhow::Error::new(Interrupted))
-    } else {
-        Ok(())
-    }
-}
-
-/// Reads one chunk, retrying reads the OS interrupted with a signal.
-///
-/// # Errors
-/// Propagates any read error other than `ErrorKind::Interrupted`.
-pub fn read_chunk<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
-    loop {
-        match reader.read(buf) {
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            other => return other,
-        }
-    }
-}
-
-/// Runs `on_item` for every delimiter-terminated item read from `reader`; a
-/// trailing fragment without the delimiter counts as a final item. Callers
-/// supply the retention policy (write-through overflow for head's elide,
-/// capped keep-last for tail).
-///
-/// # Errors
-/// Propagates read failures, `on_item` failures, and the [`Interrupted`]
-/// marker when the shutdown flag is set mid-read.
-pub fn split_items<R: Read, F>(
-    reader: &mut R,
-    delimiter: u8,
-    shutdown: &AtomicBool,
-    buf: &mut [u8],
-    mut on_item: F,
-) -> Result<()>
-where
-    F: FnMut(Vec<u8>) -> Result<()>,
-{
-    let mut partial: Vec<u8> = Vec::new();
-    loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
-        if n == 0 {
-            break;
-        }
-        let mut rest = &buf[..n];
-        while let Some(pos) = rest.iter().position(|&b| b == delimiter) {
-            partial.extend_from_slice(&rest[..=pos]);
-            on_item(std::mem::take(&mut partial))?;
-            rest = &rest[pos + 1..];
-        }
-        partial.extend_from_slice(rest);
-    }
-
-    if !partial.is_empty() {
-        on_item(partial)?;
-    }
-    Ok(())
+    run_each(&inputs, tool, shutdown, |input| {
+        process_input(input, show_headers, &mut header_state, out, buf)
+    })
 }
 
 /// Opens and routes one input operand: stdin goes to `stream`, a file operand
@@ -240,11 +70,10 @@ where
             }
             let stdin = std::io::stdin();
             let mut lock = stdin.lock();
-            stream(&mut lock, out, buf).context("error reading standard input")
+            stream(&mut lock, out, buf).with_context(|| input.read_error_context())
         }
         Input::File(name) => {
-            let mut file =
-                File::open(name).with_context(|| format!("cannot open '{name}' for reading"))?;
+            let mut file = open_input(name)?;
             if show_headers {
                 header_state.write(out, name)?;
             }
@@ -256,7 +85,7 @@ where
                 Some(len) if len > 0 => seekable(&mut file, len, out, buf),
                 _ => stream(&mut file, out, buf),
             };
-            result.with_context(|| format!("error reading '{name}'"))
+            result.with_context(|| input.read_error_context())
         }
     }
 }
@@ -605,18 +434,5 @@ mod tests {
         state.write(&mut out, "a.txt").unwrap();
         state.write(&mut out, "b.txt").unwrap();
         assert_eq!(out, b"==> a.txt <==\n\n==> b.txt <==\n");
-    }
-
-    #[test]
-    fn finish_run_maps_markers_to_quiet_outcomes() {
-        let mut out = Vec::new();
-        let ok = finish_run(Ok(true), &mut out).unwrap();
-        assert_eq!(ok, RunResult::completed(true));
-
-        let pipe = finish_run(Err(anyhow::Error::new(BrokenPipe)), &mut out).unwrap();
-        assert_eq!(pipe, RunResult::completed(true));
-
-        let interrupted = finish_run(Err(anyhow::Error::new(Interrupted)), &mut out).unwrap();
-        assert_eq!(interrupted, RunResult::interrupted());
     }
 }

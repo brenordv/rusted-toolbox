@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "common-cli"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2837,7 +2837,7 @@ dependencies = [
 
 [[package]]
 name = "head"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -2851,14 +2851,12 @@ dependencies = [
 
 [[package]]
 name = "head-tail-core"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "common-cli",
- "common-utils",
  "rstest",
  "tempfile",
- "tracing",
 ]
 
 [[package]]
@@ -7799,7 +7797,7 @@ dependencies = [
 
 [[package]]
 name = "tail"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "anyhow",
  "clap",

@@ -25,7 +25,7 @@ The repository is a Cargo workspace. Crates are grouped by role under `crates/`:
    - The name says the kind: a `common-*` lib is general and any tool may use it; a lib named after a tool (`eh-core`, `seal-crypto`) holds that tool's own logic and only that tool uses it. [`crates/libs/README.md`](crates/libs/README.md) has the rules.
    - `crates/libs/common-utils`: general-purpose helpers (datetime, strings, file system, shared constants), kept as dependency-free as possible.
    - `crates/libs/common-utils-ext`: helpers that pull in heavier dependencies and that only some tools need (clipboard, GUID generation, regex sanitizing).
-   - `crates/libs/common-cli`: the common CLI arg parser, header formatting, exit helpers, and basic logging used by all tools.
+   - `crates/libs/common-cli`: the common CLI arg parser, header formatting, exit helpers, and basic logging used by all tools, and the run loop of the tools that read files and stdin.
    - `crates/libs/common-file-utils`: file-system operations more specialized than the ones in `common-utils`.
    - `crates/libs/common-gui-rune`: the Rune design system shared by the Rune tools (kits, tokens, motion roles, parts, toasts and error details, icons, the system appearance, a window watch, and headless test helpers behind its `test-harness` feature). Its [`DESIGN.md`](crates/libs/common-gui-rune/DESIGN.md) holds the rules every windowed tool follows; a new GUI starts there.
    - `crates/libs/common-serialization-utils`: loads serialized data (JSON) from files into typed objects and saves them back.

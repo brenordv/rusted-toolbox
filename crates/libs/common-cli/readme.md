@@ -17,6 +17,9 @@ Shared command-line machinery for the toolbox:
 - `broken_pipe`: a `BrokenPipe` marker plus `write_out`/`flush_out` wrappers so a
   streaming tool can treat a consumer-closed pipe as a clean end of output
   (exit 0) instead of a write error.
+- `stream_run`: the run loop of the tools that read files and stdin. It has the
+  input operands, chunk reads that watch for Ctrl+C, a loop that continues after
+  a failed input, and the mapping to the exit codes 0, 1, and 130.
 
 The flag definitions live in the clap derives (see any tool's `--help`); the
 per-item contracts live in this crate's rustdoc.
