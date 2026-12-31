@@ -7,6 +7,8 @@
   configured level is `warn`. `RUST_LOG` and every other configured level still win.
 - The help of `--rotate-log-file-by-day` says what the flag does: it adds the start date to the
   log file name, for one file per day.
+- New module `test_readers`: shared `Read` doubles for the test suites of the tools.
+  `EndsOnInterrupt` is an input that ends while Ctrl+C is handled.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

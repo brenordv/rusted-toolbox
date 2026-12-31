@@ -16,6 +16,7 @@
   stop" for a run that you stopped.
 - `person.birthday` and `commerce.product-description` in a template give correct values, as in
   mock.
+- Ctrl+C stops `eh send --dry-run` also with `--log-to-console`.
 
 ## 2.0.0
 - The profile workspace is `~/.rusted-toolbox/eh/profiles` (it was `~/.eh/profiles`), shared

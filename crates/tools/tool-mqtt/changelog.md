@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Ctrl+C stops `mqtt publish --dry-run` also with `--log-to-console`.
+
 ## 3.0.0
 This release replaces the command line. Each item in the first list breaks a 2.x command line.
 

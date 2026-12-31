@@ -14,9 +14,12 @@ enum Notice {
     Debug,
 }
 
-/// Logs the interrupt at `notice`'s level, then exits the process with code 0 when
-/// `immediate_exit` is set, or sets `shutdown` otherwise.
+/// Sets `shutdown` and logs the interrupt at `notice`'s level, then exits the process with
+/// code 0 when `immediate_exit` is set.
 fn on_interrupt(shutdown: &AtomicBool, immediate_exit: bool, notice: Notice) {
+    // Set before the log line: with --log-to-console the line waits for stdout, which a tool
+    // can hold locked for its whole run.
+    shutdown.store(true, Ordering::Relaxed);
     match notice {
         Notice::Warn => warn!("Shutdown signal received, stopping"),
         Notice::Debug => debug!("Shutdown signal received, stopping"),
@@ -24,8 +27,6 @@ fn on_interrupt(shutdown: &AtomicBool, immediate_exit: bool, notice: Notice) {
     if immediate_exit {
         warn!("Application terminated by the user");
         exit_success();
-    } else {
-        shutdown.store(true, Ordering::Relaxed);
     }
 }
 
@@ -135,6 +136,27 @@ mod tests {
         });
 
         (captured.lines(), shutdown.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn the_flag_is_set_before_the_interrupt_is_logged() {
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let flag_at_log = Arc::new(Mutex::new(Vec::new()));
+        let writer = {
+            let (shutdown, flag_at_log) = (Arc::clone(&shutdown), Arc::clone(&flag_at_log));
+            move || {
+                let flag = shutdown.load(Ordering::Relaxed);
+                flag_at_log.lock().unwrap().push(flag);
+                io::sink()
+            }
+        };
+        let subscriber = tracing_subscriber::fmt().with_writer(writer).finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            on_interrupt(&shutdown, false, Notice::Warn);
+        });
+
+        assert_eq!(*flag_at_log.lock().unwrap(), [true]);
     }
 
     // This is the only test that installs the handler, since the ctrlc handler is

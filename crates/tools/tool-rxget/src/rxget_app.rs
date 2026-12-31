@@ -27,8 +27,9 @@ pub fn run<W: Write>(
                 all_ok,
                 stats,
             }),
+            // Ctrl+C also stops the program that reads this output, and the flush then fails.
             Err(error) if error.is::<BrokenPipe>() => Ok(EngineResult {
-                outcome: RunOutcome::Completed,
+                outcome,
                 all_ok: true,
                 stats,
             }),
@@ -147,8 +148,7 @@ fn scan_file<R: BufRead, W: Write>(
     let mut line_number: u64 = 0;
 
     loop {
-        if shutdown.load(Ordering::Relaxed) {
-            warn!(path = %label, "interrupted; output is partial");
+        if interrupted(shutdown, label) {
             return Ok(ScanEnd::Interrupted);
         }
         line_number += 1;
@@ -156,6 +156,8 @@ fn scan_file<R: BufRead, W: Write>(
         let read = read_line_capped(reader, &mut line)
             .with_context(|| format!("error reading '{label}'"))?;
         match read {
+            // Ctrl+C also stops the program that feeds a pipe, and the pipe then just ends.
+            ReadLine::Eof if interrupted(shutdown, label) => return Ok(ScanEnd::Interrupted),
             ReadLine::Eof => return Ok(ScanEnd::Eof),
             ReadLine::OverCap => {
                 error!(
@@ -180,6 +182,15 @@ fn scan_file<R: BufRead, W: Write>(
             }
         }
     }
+}
+
+/// Whether Ctrl+C was pressed; the first `true` of a run ends it, so this also logs the notice.
+fn interrupted(shutdown: &AtomicBool, label: &str) -> bool {
+    let interrupted = shutdown.load(Ordering::Relaxed);
+    if interrupted {
+        warn!(path = %label, "interrupted; output is partial");
+    }
+    interrupted
 }
 
 /// Emits every non-overlapping match on one line, honoring the run mode.
@@ -285,6 +296,7 @@ fn trim_eol(line: &[u8]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::EndsOnInterrupt;
     use common_cli::test_writers::ClosedPipe;
     use regex::bytes::Regex;
     use rstest::rstest;
@@ -298,6 +310,23 @@ mod tests {
             with_filename: false,
             targets: targets.into_iter().map(Target::File).collect(),
         }
+    }
+
+    #[test]
+    fn an_interrupt_that_ends_the_pipe_is_not_a_normal_end() {
+        let flag = AtomicBool::new(false);
+        let end = scan_file(
+            &mut BufReader::new(EndsOnInterrupt(&flag)),
+            "standard input",
+            &config("x", RunMode::All, Vec::new()),
+            false,
+            &mut HashSet::new(),
+            &flag,
+            &mut Vec::new(),
+            &mut RunStats::default(),
+        )
+        .unwrap();
+        assert!(matches!(end, ScanEnd::Interrupted));
     }
 
     #[test]
@@ -486,6 +515,13 @@ mod tests {
         let flag = AtomicBool::new(true);
         let mut out = Vec::new();
         let result = run(&cfg, &flag, &mut out).unwrap();
+        assert_eq!(result.outcome, RunOutcome::Interrupted);
+    }
+
+    #[test]
+    fn an_interrupt_wins_over_a_closed_output_pipe() {
+        let cfg = config("x", RunMode::All, vec![PathBuf::from("not-read.txt")]);
+        let result = run(&cfg, &AtomicBool::new(true), &mut ClosedPipe).unwrap();
         assert_eq!(result.outcome, RunOutcome::Interrupted);
     }
 

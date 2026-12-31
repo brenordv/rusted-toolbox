@@ -264,7 +264,8 @@ fn mark_broken_pipe(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
-/// Wraps the input stream so a flipped shutdown flag fails the next read.
+/// Wraps the input stream so a flipped shutdown flag fails the next read, and fails the end of
+/// the input too: Ctrl+C also stops the program that feeds a pipe, and the pipe then just ends.
 /// The error deliberately avoids `ErrorKind::Interrupted`: `io::copy` retries
 /// that kind, which would spin instead of aborting.
 struct InterruptibleReader<R> {
@@ -272,18 +273,30 @@ struct InterruptibleReader<R> {
     shutdown: Arc<AtomicBool>,
 }
 
-impl<R: Read> Read for InterruptibleReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl<R> InterruptibleReader<R> {
+    fn check(&self) -> io::Result<()> {
         if self.shutdown.load(Ordering::Relaxed) {
             return Err(io::Error::other("interrupted by the user"));
         }
-        self.inner.read(buf)
+        Ok(())
+    }
+}
+
+impl<R: Read> Read for InterruptibleReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        let n = self.inner.read(buf)?;
+        if n == 0 {
+            self.check()?;
+        }
+        Ok(n)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::EndsOnInterrupt;
     use rstest::rstest;
 
     fn target_path(target: OutputTarget) -> PathBuf {
@@ -393,6 +406,18 @@ mod tests {
 
         shutdown.store(true, Ordering::Relaxed);
         let error = reader.read(&mut buf).unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn an_interrupt_that_ends_the_pipe_fails_the_read() {
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let mut reader = InterruptibleReader {
+            inner: EndsOnInterrupt(&shutdown),
+            shutdown: Arc::clone(&shutdown),
+        };
+
+        let error = reader.read(&mut [0u8; 4]).unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Interrupted);
     }
 
