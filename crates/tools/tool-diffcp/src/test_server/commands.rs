@@ -1,8 +1,8 @@
 //! The commands of the test server: `xargs` with a program that hashes files.
 
-use super::{Fault, Operation, Request, Shared};
+use super::{Operation, Request, Shared};
 use russh::server::{self, Msg};
-use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
+use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::fs;
@@ -43,8 +43,9 @@ impl RunningCommand {
             self.output.extended_data_bytes(STDERR, text).await?;
             self.exit_code = 127;
         }
-        self.output.exit_status(self.exit_code).await?;
+        // SSH allows both orders. In this one, a client that stops at the end of the output misses the code.
         self.output.eof().await?;
+        self.output.exit_status(self.exit_code).await?;
         self.output.close().await
     }
 
@@ -101,20 +102,11 @@ impl RunningCommand {
 
     /// The content of the file `path`, or the text of the program about it.
     async fn read(&self, path: &str) -> Result<Vec<u8>, String> {
-        self.shared.record(Request::HashFile(path.to_owned()));
-        let fault = self.shared.fault(Operation::HashFile);
-        match fault.or_else(|| self.shared.fault_at(Operation::HashFile, path)) {
-            None => {}
-            Some(Fault::Refuse(text)) => return Err(text.to_owned()),
-            Some(Fault::Silence) => std::future::pending().await,
-            Some(Fault::HangUp(text)) => {
-                self.ssh
-                    .disconnect(Disconnect::ByApplication, text.to_owned(), "en".to_owned())
-                    .await
-                    .unwrap();
-                std::future::pending().await
-            }
-        }
+        let request = Request::HashFile(path.to_owned());
+        let begun = self
+            .shared
+            .begin(&self.ssh, Operation::HashFile, path, request);
+        begun.await.map_err(str::to_owned)?;
         fs::read(self.shared.local_path(path)).map_err(|_| "No such file or directory".to_owned())
     }
 }

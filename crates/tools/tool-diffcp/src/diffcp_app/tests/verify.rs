@@ -6,7 +6,6 @@ use super::sync::docs_config;
 use super::*;
 use crate::test_support::Session;
 
-const B: &str = "/home/tester/b.txt";
 const D: &str = "/home/tester/d.txt";
 
 /// Copies [`three_files`] with a check to a server with `setup`.

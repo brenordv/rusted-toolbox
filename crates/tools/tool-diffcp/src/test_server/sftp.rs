@@ -1,7 +1,6 @@
 //! The SFTP side of the test server: the files and the folders.
 
-use super::{Fault, Operation, Request, Shared, full_path};
-use russh::Disconnect;
+use super::{Operation, Request, Shared, fail_on_purpose, full_path};
 use russh::server;
 use russh_sftp::protocol::{
     Attrs, File as SftpFile, FileAttributes, Handle, Name, OpenFlags, SftpHandle, SftpString,
@@ -48,26 +47,14 @@ impl SftpSession {
         path: &str,
         request: Request,
     ) -> Result<(), StatusReply> {
-        self.shared.record(request);
-        let fault = self.shared.fault(operation);
-        let fault = fault.or_else(|| self.shared.fault_at(operation, &full_path(path)));
-        self.fail_on_purpose(fault).await
+        let path = full_path(path);
+        let begun = self.shared.begin(&self.ssh, operation, &path, request);
+        begun.await.map_err(failure)
     }
+}
 
-    async fn fail_on_purpose(&self, fault: Option<Fault>) -> Result<(), StatusReply> {
-        match fault {
-            None => Ok(()),
-            Some(Fault::Refuse(text)) => Err(StatusCode::Failure.with_message(text)),
-            Some(Fault::Silence) => std::future::pending().await,
-            Some(Fault::HangUp(text)) => {
-                self.ssh
-                    .disconnect(Disconnect::ByApplication, text.to_owned(), "en".to_owned())
-                    .await
-                    .unwrap();
-                std::future::pending().await
-            }
-        }
-    }
+fn failure(text: &str) -> StatusReply {
+    StatusCode::Failure.with_message(text)
 }
 
 /// How to open a file with `flags`. A new file gets `mode`.
@@ -104,7 +91,7 @@ fn refusal(error: io::Error) -> StatusReply {
         ErrorKind::PermissionDenied => {
             StatusCode::PermissionDenied.with_message("Permission denied")
         }
-        _ => StatusCode::Failure.with_message("Failure"),
+        _ => failure("Failure"),
     }
 }
 
@@ -121,7 +108,7 @@ impl russh_sftp::server::Handler for SftpSession {
         _extensions: HashMap<String, String>,
     ) -> Result<Version, StatusReply> {
         let fault = self.shared.fault(Operation::AgreeOnVersion);
-        self.fail_on_purpose(fault).await?;
+        fail_on_purpose(&self.ssh, fault).await.map_err(failure)?;
         Ok(Version::new())
     }
 

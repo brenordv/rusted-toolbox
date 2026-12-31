@@ -139,7 +139,8 @@ The tool counts the other files as skipped. `--ignore-existing` wins over `--syn
 server. A program on the server calculates the second hash, so the tool does not download the file.
 
 - `--checksum` runs before the copy. When a file has the same size on both sides, this machine and the server
-  each read the full file. A file with another size needs no hash, because the tool copies it.
+  each read the full file. A file with another size needs no hash, because the tool copies it. The tool skips
+  an empty file when the file on the server is also empty.
 - `--test` runs after the last copy. The tool compares what it sent with what the server has now. The last line
   of the output then has the number of good copies. The tool does not check the files that it skipped.
 
@@ -312,7 +313,8 @@ that the option protected.
 
 A file that fails the check of `--test` stays on the server. The error says that the hash is different, or that
 the server gave no hash. To compare it again and copy it when it differs, run the command with
-`--sync --checksum`.
+`--sync --checksum`. If you used `--ignore-existing`, delete that file on the server, and run the same command
+again. Do not use `--sync --checksum` instead: the run then overwrites the files that the option protected.
 
 Press Ctrl+C to stop a run. After the login, the tool then names the file that is incomplete on the server,
 and it prints how many files it did not reach. With `--test`, it also prints how many copied files it did not

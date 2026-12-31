@@ -1,7 +1,7 @@
 //! Hashes files on this machine.
 
 use anyhow::{Context, Result};
-use common_cli::stream_run::{Interrupted, check_shutdown, read_chunk};
+use common_cli::stream_run::{Interrupted, next_chunk};
 use common_utils::constants::SIZE_128KB;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use sha2::{Digest, Sha256};
@@ -45,8 +45,8 @@ fn hash_file(path: &Path, ctrl_c: &AtomicBool) -> Result<Hash> {
     let mut hasher = Sha256::new();
     let mut piece = vec![0; SIZE_128KB];
     loop {
-        check_shutdown(ctrl_c)?;
-        let count = read_chunk(&mut file, &mut piece).context("failed to read the local file")?;
+        let count = next_chunk(&mut file, ctrl_c, &mut piece);
+        let count = count.context("failed to read the local file")?;
         if count == 0 {
             return Ok(hasher.finalize().into());
         }

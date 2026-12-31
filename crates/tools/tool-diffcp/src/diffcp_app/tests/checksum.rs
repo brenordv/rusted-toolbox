@@ -303,7 +303,7 @@ async fn ctrl_c_during_the_comparison_ends_the_run(#[case] dry_run: bool, #[case
     assert_eq!(changes(&server), []);
 }
 
-/// The hashing of the local file looks at the flag more often than the run does.
+/// The run and the hashing of the local file both look at the flag, and each of them can see it first.
 #[tokio::test]
 async fn ctrl_c_during_the_hashing_of_a_large_local_file_is_no_error() {
     const LARGE: u64 = 256 * 1024 * 1024;

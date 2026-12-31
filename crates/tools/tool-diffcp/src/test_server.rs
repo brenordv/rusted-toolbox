@@ -7,7 +7,7 @@ mod ssh;
 use crate::remote_target::RemoteTarget;
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server;
-use russh::{MethodKind, SshId};
+use russh::{Disconnect, MethodKind, SshId};
 use russh_sftp::protocol::File as SftpFile;
 use ssh::SshSession;
 use std::borrow::Cow;
@@ -218,11 +218,46 @@ impl Shared {
         here.next().map(|(_, fault)| *fault)
     }
 
+    /// Records `request`, and does what the setup wants instead of `operation` with the full path `path`.
+    /// `ssh` is the connection of the request.
+    ///
+    /// # Errors
+    /// The text of [`Fault::Refuse`].
+    async fn begin(
+        &self,
+        ssh: &server::Handle,
+        operation: Operation,
+        path: &str,
+        request: Request,
+    ) -> Result<(), &'static str> {
+        self.record(request);
+        let fault = self.fault(operation);
+        fail_on_purpose(ssh, fault.or_else(|| self.fault_at(operation, path))).await
+    }
+
     /// The local place of `path` on the server.
     fn local_path(&self, path: &str) -> PathBuf {
         self.root
             .path()
             .join(full_path(path).trim_start_matches('/'))
+    }
+}
+
+/// Does what `fault` says to a request of a channel on the connection `ssh`.
+///
+/// # Errors
+/// The text of [`Fault::Refuse`].
+async fn fail_on_purpose(ssh: &server::Handle, fault: Option<Fault>) -> Result<(), &'static str> {
+    match fault {
+        None => Ok(()),
+        Some(Fault::Refuse(text)) => Err(text),
+        Some(Fault::Silence) => std::future::pending().await,
+        Some(Fault::HangUp(text)) => {
+            ssh.disconnect(Disconnect::ByApplication, text.to_owned(), "en".to_owned())
+                .await
+                .unwrap();
+            std::future::pending().await
+        }
     }
 }
 

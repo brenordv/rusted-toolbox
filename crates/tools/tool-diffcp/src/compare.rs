@@ -32,6 +32,9 @@ pub fn compare(mode: CompareMode, local: &LocalFile, existing: Option<&RemoteFil
         }
         CompareMode::Times if !same_time => Decision::Copy(CopyReason::TimeDiffers),
         CompareMode::Times => Decision::Skip,
+        // Two empty files are equal. The entry on the server can also be a pipe, and a program that hashes
+        // it waits forever.
+        CompareMode::Hashes if local.size == 0 => Decision::Skip,
         CompareMode::Hashes => Decision::CompareHashes,
     }
 }
@@ -120,5 +123,17 @@ mod tests {
         let decision = compare(Hashes, &local(Some(1000)), Some(&existing));
 
         assert_eq!(decision, Copy(SizeDiffers));
+    }
+
+    #[test]
+    fn two_empty_files_need_no_hash() {
+        let empty = LocalFile {
+            size: 0,
+            ..local(Some(1000))
+        };
+
+        let decision = compare(Hashes, &empty, Some(&on_server(Some(0), Some(1001))));
+
+        assert_eq!(decision, Skip);
     }
 }
