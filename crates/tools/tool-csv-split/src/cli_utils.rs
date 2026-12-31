@@ -1,13 +1,13 @@
 use crate::models::SplitArgs;
 use anyhow::{Context, Result};
 use clap::Parser;
-use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::broken_pipe::write_line;
 use common_cli::common_tool_args::CommonToolArgs;
 use common_cli::header_format::format_config_item;
+use common_cli::status_output::log_lost_text;
 use common_utils::file_system::get_current_dir;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use tracing::{debug, warn};
 
 /// Split files by the number of lines.
 ///
@@ -153,11 +153,10 @@ fn validate_and_prepare(args: &SplitArgs) -> Result<()> {
 }
 
 /// Writes the tool's runtime-config lines (shown under `--app-header`) to
-/// `output`, mapping a closed pipe to the shared [`BrokenPipe`] marker.
+/// `output`.
 ///
 /// # Errors
-/// Fails with the [`BrokenPipe`] marker when the consumer closed the pipe,
-/// or with the underlying I/O error for any other write or flush failure.
+/// Fails like [`write_line`].
 fn write_header(output: &mut impl Write, args: &SplitArgs) -> Result<()> {
     let lines = [
         format_config_item("Input file", &args.input_file),
@@ -167,24 +166,15 @@ fn write_header(output: &mut impl Write, args: &SplitArgs) -> Result<()> {
         format_config_item("CSV mode", args.csv_mode),
         format_config_item("Feedback interval", args.feedback_interval),
     ];
-    for line in lines {
-        write_out(output, line.as_bytes())?;
-        write_out(output, b"\n")?;
-    }
-    flush_out(output)
+    write_line(output, &lines.join("\n"))
 }
 
 /// Prints the tool's runtime configuration, shown under `--app-header`,
 /// without ever failing the run: a closed consumer is a debug note, any
 /// other stdout failure a warning.
 fn print_header(args: &SplitArgs) {
-    let mut stdout = std::io::stdout();
-    if let Err(e) = write_header(&mut stdout, args) {
-        if e.is::<BrokenPipe>() {
-            debug!("Header output skipped: stdout closed by the consumer");
-        } else {
-            warn!("Cannot write the header to stdout: {}", e);
-        }
+    if let Err(e) = write_header(&mut std::io::stdout(), args) {
+        log_lost_text("header", &e);
     }
 }
 
@@ -192,6 +182,7 @@ fn print_header(args: &SplitArgs) {
 mod tests {
     use super::*;
     use clap::CommandFactory;
+    use common_cli::broken_pipe::BrokenPipe;
     use common_cli::test_writers::{ClosedPipe, FailingFlush};
     use std::fs;
     use tempfile::tempdir;

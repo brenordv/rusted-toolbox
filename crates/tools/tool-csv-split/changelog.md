@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.2
+- Internal: `csv-split` takes its run outcome, its exit codes, and its progress output from
+  `common-cli`. Its exit codes and its files do not change. The log line about a stdout that fails has
+  a new text.
+
 ## 3.1.1
 - The progress line counts the parts actually written. When the rows divided evenly into
   parts, it counted one part too many and showed the next part's line count as 0 (30 rows at

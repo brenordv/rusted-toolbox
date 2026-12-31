@@ -1,6 +1,8 @@
 use crate::models::CsvNConfig;
 use anyhow::{Context, Result};
 use chrono::{DateTime, TimeDelta, Utc};
+use common_cli::status_output::StatusOutput;
+use common_cli::stream_run::RunOutcome;
 use common_utils::constants::SIZE_128KB;
 use common_utils::datetime_utc_utils::DateTimeUtcUtils;
 use common_utils::string_utils::format_duration_to_string;
@@ -11,7 +13,6 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tracing::warn;
@@ -95,11 +96,21 @@ pub fn get_output_normalized_file(input_file: &Path) -> Result<Writer<File>> {
 /// Fills empty fields with defaults, repairs rows whose column count differs from the
 /// header (padding short rows, truncating long ones), and reports repaired and skipped counts.
 ///
-/// Returns `true` when the run was interrupted by a shutdown signal.
-///
 /// # Errors
 /// Returns an error if file operations fail.
-pub fn process_file(config: &CsvNConfig, shutdown_signal: Arc<AtomicBool>) -> Result<bool> {
+pub fn process_file(config: &CsvNConfig, shutdown_signal: &AtomicBool) -> Result<RunOutcome> {
+    process_file_with(config, shutdown_signal, std::io::stdout())
+}
+
+/// The engine behind [`process_file`], generic over where the status text goes. The text never
+/// fails the run, whose product is the normalized file.
+fn process_file_with(
+    config: &CsvNConfig,
+    shutdown_signal: &AtomicBool,
+    status: impl Write,
+) -> Result<RunOutcome> {
+    let mut status = StatusOutput::new(status);
+
     let mut reader = ReaderBuilder::new()
         .flexible(true)
         .has_headers(config.headers.is_none())
@@ -121,14 +132,15 @@ pub fn process_file(config: &CsvNConfig, shutdown_signal: Arc<AtomicBool>) -> Re
         &headers,
         &column_defaults,
         config,
-        &shutdown_signal,
+        shutdown_signal,
+        &mut status,
     )?;
 
     output_file.flush().context("Failed to flush output file")?;
 
-    report_summary(&stats);
+    status.show(&summary(&stats));
 
-    Ok(stats.interrupted)
+    Ok(stats.outcome)
 }
 
 /// Row counters accumulated by the normalization loop.
@@ -137,15 +149,15 @@ struct NormalizationStats {
     line_count: usize,
     repaired_rows: usize,
     skipped_rows: usize,
-    interrupted: bool,
+    outcome: RunOutcome,
 }
 
 /// Runs the normalization loop over an already-open reader.
 ///
 /// Parse-class errors (for example invalid UTF-8) skip the offending row and the run
 /// carries on; an I/O-class read error aborts the run, since the reader cannot advance
-/// past it and retrying would loop forever. `interrupted` is set when the shutdown
-/// signal was observed mid-run; the rows written so far stay in the output either way.
+/// past it and retrying would loop forever. The outcome is `Interrupted` when the
+/// shutdown signal was observed mid-run; the rows written so far stay in the output either way.
 ///
 /// # Errors
 /// Returns an error when reading fails with an I/O-class error or a normalized row
@@ -157,13 +169,14 @@ fn run_normalization<R: Read, W: Write>(
     column_defaults: &[Option<String>],
     config: &CsvNConfig,
     shutdown_signal: &AtomicBool,
+    status: &mut StatusOutput<impl Write>,
 ) -> Result<NormalizationStats> {
     let start_time = Utc::now();
     let mut stats = NormalizationStats {
         line_count: 0,
         repaired_rows: 0,
         skipped_rows: 0,
-        interrupted: false,
+        outcome: RunOutcome::Completed,
     };
     let mut warned_columns = vec![false; headers.len()];
 
@@ -173,9 +186,12 @@ fn run_normalization<R: Read, W: Write>(
 
     loop {
         if shutdown_signal.load(Ordering::Relaxed) {
-            stats.interrupted = true;
-            println!("\n- Saving progress and exiting gracefully...");
-            println!("- Processed [{}] lines before shutdown", stats.line_count);
+            stats.outcome = RunOutcome::Interrupted;
+            status.show("\n- Saving progress and exiting gracefully...\n");
+            status.show(&format!(
+                "- Processed [{}] lines before shutdown\n",
+                stats.line_count
+            ));
             break;
         }
 
@@ -185,7 +201,7 @@ fn run_normalization<R: Read, W: Write>(
             Err(e) if e.is_io_error() => {
                 // Terminate the in-place progress line so the error is not
                 // appended to it on the console.
-                println!();
+                status.show("\n");
                 return Err(e).with_context(|| {
                     format!(
                         "Failed to read the input CSV {} after {} rows",
@@ -222,41 +238,40 @@ fn run_normalization<R: Read, W: Write>(
         if stats.line_count.is_multiple_of(config.feedback_interval)
             && last_feedback.elapsed() >= FEEDBACK_MIN_INTERVAL
         {
-            update_process_feedback(start_time, stats.line_count)?;
+            status.show(&progress_line(start_time, stats.line_count));
             last_feedback = Instant::now();
         }
     }
 
-    update_process_feedback(start_time, stats.line_count)?;
-    println!();
+    status.show(&progress_line(start_time, stats.line_count));
+    status.show("\n");
 
     Ok(stats)
 }
 
-/// Writes the completion summary, including any repaired or skipped row counts.
-fn report_summary(stats: &NormalizationStats) {
-    if stats.interrupted {
-        println!(
-            "[OK] Progress saved successfully. {} lines processed.",
-            stats.line_count
-        );
-    } else {
-        println!(
-            "[OK] File processing completed successfully. {} lines processed.",
-            stats.line_count
-        );
-    }
+/// The completion summary, including any repaired or skipped row counts.
+fn summary(stats: &NormalizationStats) -> String {
+    let result = match stats.outcome {
+        RunOutcome::Completed => "File processing completed successfully",
+        RunOutcome::Interrupted => "Progress saved successfully",
+    };
+    let mut text = format!("[OK] {result}. {} lines processed.\n", stats.line_count);
 
     if stats.repaired_rows > 0 {
-        println!(
-            "- Repaired {} row(s) whose column count did not match the header.",
+        text.push_str(&format!(
+            "- Repaired {} row(s) whose column count did not match the header.\n",
             stats.repaired_rows
-        );
+        ));
     }
 
     if stats.skipped_rows > 0 {
-        println!("- Skipped {} unparseable row(s).", stats.skipped_rows);
+        text.push_str(&format!(
+            "- Skipped {} unparseable row(s).\n",
+            stats.skipped_rows
+        ));
     }
+
+    text
 }
 
 /// Normalizes a record into `output`, filling empty fields with column defaults.
@@ -299,27 +314,18 @@ fn normalize_into(
     }
 }
 
-/// Displays processing progress feedback.
-///
-/// Shows lines processed, elapsed time, and processing speed.
-///
-/// # Errors
-/// Returns an error if stdout cannot be flushed.
-fn update_process_feedback(start_time: DateTime<Utc>, line_count: usize) -> Result<()> {
+/// The progress line: lines processed, elapsed time, and processing speed. It ends with `\r`,
+/// so the next line overwrites it on the console.
+fn progress_line(start_time: DateTime<Utc>, line_count: usize) -> String {
     let elapsed = start_time.get_elapsed_time();
 
     // Feedback line has some padding to the right to make it look nicer.
-    print!(
+    format!(
         "[Lines processed: {}][Elapsed Time: {}][Speed: {:.2} lines/s]                                 \r",
         line_count,
         format_duration_to_string(elapsed),
         lines_per_second(line_count, elapsed)
-    );
-    std::io::stdout()
-        .flush()
-        .context("Failed to flush stdout.")?;
-
-    Ok(())
+    )
 }
 
 /// Lines-per-second rate, or `0.0` when no measurable time has elapsed.
@@ -335,14 +341,16 @@ fn lines_per_second(line_count: usize, elapsed: TimeDelta) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::FailingReader;
+    use common_cli::test_writers::{ClosedPipe, FailingDisk};
+    use rstest::rstest;
     use std::collections::HashMap;
     use std::fs;
     use std::path::PathBuf;
     use tempfile::tempdir;
 
-    fn run(config: &CsvNConfig) -> bool {
-        let signal = Arc::new(AtomicBool::new(false));
-        process_file(config, signal).unwrap()
+    fn run(config: &CsvNConfig) -> RunOutcome {
+        process_file(config, &AtomicBool::new(false)).unwrap()
     }
 
     fn config_for(
@@ -431,10 +439,10 @@ mod tests {
             HashMap::from([("*".to_string(), "N/A".to_string())]),
         );
 
-        let interrupted = run(&config);
+        let outcome = run(&config);
 
         let output = fs::read_to_string(dir.path().join("data_normalized.csv")).unwrap();
-        assert!(!interrupted);
+        assert_eq!(outcome, RunOutcome::Completed);
         assert_eq!(
             output,
             "name,city,age\nJohn,N/A,N/A\nAlice,Paris,30\nN/A,Rome,40\n"
@@ -510,20 +518,72 @@ mod tests {
             HashMap::from([("*".to_string(), "N/A".to_string())]),
         );
 
-        let interrupted = run(&config);
+        let outcome = run(&config);
 
         let output = fs::read_to_string(dir.path().join("data_normalized.csv")).unwrap();
-        assert!(!interrupted);
+        assert_eq!(outcome, RunOutcome::Completed);
         assert_eq!(output, "name,city\nJohn,Paris\nAlice,Rome\n");
     }
 
-    /// A reader whose every read fails, modeling a dropped network share mid-run.
-    struct FailingReader;
+    #[rstest]
+    #[case::closed_pipe(ClosedPipe)]
+    #[case::other_failure(FailingDisk)]
+    fn a_failing_status_output_leaves_the_file_complete(#[case] status: impl Write) {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("data.csv");
+        fs::write(&input, "name,city\nJohn,\nAlice,Rome\n").unwrap();
+        let map = HashMap::from([("*".to_string(), "N/A".to_string())]);
+        let config = config_for(input, None, false, map);
 
-    impl Read for FailingReader {
-        fn read(&mut self, _buffer: &mut [u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::other("simulated read failure"))
-        }
+        let outcome = process_file_with(&config, &AtomicBool::new(false), status).unwrap();
+
+        let output = fs::read_to_string(dir.path().join("data_normalized.csv")).unwrap();
+        assert_eq!(outcome, RunOutcome::Completed);
+        assert_eq!(output, "name,city\nJohn,N/A\nAlice,Rome\n");
+    }
+
+    #[test]
+    fn ctrl_c_ends_the_run_as_interrupted_also_with_a_closed_status_pipe() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("data.csv");
+        fs::write(&input, "name,city\nJohn,Paris\n").unwrap();
+        let config = config_for(input, None, false, HashMap::new());
+        let shutdown = AtomicBool::new(true);
+        let mut status: Vec<u8> = Vec::new();
+
+        let open = process_file_with(&config, &shutdown, &mut status).unwrap();
+        let closed = process_file_with(&config, &shutdown, ClosedPipe).unwrap();
+
+        assert_eq!(open, RunOutcome::Interrupted);
+        assert_eq!(closed, RunOutcome::Interrupted);
+        let status = String::from_utf8(status).unwrap();
+        assert!(
+            status.contains("- Processed [0] lines before shutdown\n"),
+            "{status}"
+        );
+        assert!(
+            status.ends_with("[OK] Progress saved successfully. 0 lines processed.\n"),
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn summary_counts_the_repaired_and_skipped_rows() {
+        let stats = NormalizationStats {
+            line_count: 3,
+            repaired_rows: 1,
+            skipped_rows: 2,
+            outcome: RunOutcome::Completed,
+        };
+
+        assert_eq!(
+            summary(&stats),
+            concat!(
+                "[OK] File processing completed successfully. 3 lines processed.\n",
+                "- Repaired 1 row(s) whose column count did not match the header.\n",
+                "- Skipped 2 unparseable row(s).\n",
+            )
+        );
     }
 
     #[test]
@@ -545,13 +605,14 @@ mod tests {
             &defaults,
             &config,
             &signal,
+            &mut StatusOutput::new(std::io::sink()),
         )
         .unwrap_err();
 
         let chain = format!("{:#}", error);
         assert!(chain.contains("Failed to read the input CSV"));
         assert!(chain.contains("after 0 rows"));
-        assert!(chain.contains("simulated read failure"));
+        assert!(chain.contains("the disk is gone"));
     }
 
     #[test]

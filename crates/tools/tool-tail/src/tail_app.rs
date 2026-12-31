@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use common_utils::constants::SIZE_128KB;
 use head_tail_core::io_shared::{
     BrokenPipe, HeaderState, Input, Interrupted, backward_scan_start, check_shutdown, copy_limited,
-    copy_to_end, finish_run, flush_out, probe_seekable, process_input_source, read_chunk,
+    copy_to_end, finish_run, flush_out, next_chunk, probe_seekable, process_input_source,
     resolve_inputs, run_inputs, split_items, write_out,
 };
 use head_tail_core::models::{CountUnit, RunResult};
@@ -29,11 +29,12 @@ pub fn run<W: Write>(config: &TailConfig, shutdown: &AtomicBool, out: &mut W) ->
             "--max-unchanged-stats is accepted but has no effect in this port"
         );
     }
-    if config.follow.is_some() {
-        finish_run(run_follow_inner(config, shutdown, out, &mut buf), out)
+    let inner = if config.follow.is_some() {
+        run_follow_inner(config, shutdown, out, &mut buf)
     } else {
-        finish_run(run_static_inner(config, shutdown, out, &mut buf), out)
-    }
+        run_static_inner(config, shutdown, out, &mut buf)
+    };
+    finish_run(inner, shutdown, out)
 }
 
 fn run_static_inner<W: Write>(
@@ -155,12 +156,11 @@ fn from_start_stream<R: Read, W: Write>(
     let delimiter = config.delimiter();
 
     loop {
-        check_shutdown(shutdown)?;
         if to_skip == 0 {
             copy_to_end(reader, out, shutdown, buf)?;
             return Ok(());
         }
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             return Ok(());
         }
@@ -238,8 +238,7 @@ fn last_bytes_stream<R: Read, W: Write>(
     let mut delay: VecDeque<u8> = VecDeque::new();
 
     loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             break;
         }
@@ -704,7 +703,8 @@ fn sleep_with_shutdown(total: Duration, shutdown: &AtomicBool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common_cli::test_writers::ClosedPipe;
+    use common_cli::test_readers::EndsOnInterrupt;
+    use common_cli::test_writers::{ClosedByInterrupt, ClosedPipe};
     use head_tail_core::models::{HeaderPolicy, RunOutcome};
     use rstest::rstest;
     use std::fs::OpenOptions;
@@ -733,6 +733,46 @@ mod tests {
         let mut reader = input;
         tail_stream(&mut reader, cfg, &flag, &mut out, &mut buf).unwrap();
         out
+    }
+
+    #[rstest]
+    #[case::last_lines(CountUnit::Lines, 5, false)]
+    #[case::last_bytes(CountUnit::Bytes, 5, false)]
+    #[case::from_the_first_line(CountUnit::Lines, 1, true)]
+    #[case::from_a_later_line(CountUnit::Lines, 5, true)]
+    fn an_interrupt_that_ends_the_pipe_is_not_a_normal_end(
+        #[case] unit: CountUnit,
+        #[case] count: u64,
+        #[case] from_start: bool,
+    ) {
+        let flag = AtomicBool::new(false);
+        let mut reader = EndsOnInterrupt(&flag);
+        let mut cfg = config(unit, count);
+        cfg.from_start = from_start;
+        let error =
+            tail_stream(&mut reader, &cfg, &flag, &mut Vec::new(), &mut [0u8; 8]).unwrap_err();
+        assert!(error.is::<Interrupted>());
+    }
+
+    #[rstest]
+    #[case::last_lines(CountUnit::Lines)]
+    #[case::last_bytes(CountUnit::Bytes)]
+    fn an_interrupted_pipe_prints_none_of_its_last_items(#[case] unit: CountUnit) {
+        let flag = AtomicBool::new(false);
+        let mut reader = b"a\nb\n".chain(EndsOnInterrupt(&flag));
+        let mut out = Vec::new();
+
+        let error = tail_stream(
+            &mut reader,
+            &config(unit, 5),
+            &flag,
+            &mut out,
+            &mut [0u8; 8],
+        )
+        .unwrap_err();
+
+        assert!(error.is::<Interrupted>());
+        assert!(out.is_empty());
     }
 
     fn run_seekable(cfg: &TailConfig, content: &[u8], chunk: usize) -> Vec<u8> {
@@ -884,6 +924,22 @@ mod tests {
         let flag = AtomicBool::new(false);
         let result = run(&cfg, &flag, &mut ClosedPipe).unwrap();
         assert!(result.all_ok);
+    }
+
+    #[rstest]
+    #[case::one_pass(None)]
+    #[case::follow(Some(FollowMode::Descriptor))]
+    fn ctrl_c_that_closes_the_output_pipe_yields_interrupted(#[case] follow: Option<FollowMode>) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("in.txt");
+        std::fs::write(&path, b"data\n").unwrap();
+
+        let mut cfg = config(CountUnit::Lines, 10);
+        cfg.follow = follow;
+        cfg.files = vec![path.to_string_lossy().to_string()];
+        let flag = AtomicBool::new(false);
+        let result = run(&cfg, &flag, &mut ClosedByInterrupt(&flag)).unwrap();
+        assert_eq!(result.outcome, RunOutcome::Interrupted);
     }
 
     // --- follow_cycle tests: no timing, no threads ---

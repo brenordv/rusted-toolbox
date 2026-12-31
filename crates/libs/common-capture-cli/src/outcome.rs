@@ -4,12 +4,7 @@
 use common_utils::string_utils::{SecretString, escape_for_terminal_display};
 use std::env::VarError;
 
-/// How a run ended when it did not fail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunOutcome {
-    Completed,
-    Interrupted,
-}
+pub use common_cli::stream_run::RunOutcome;
 
 /// What happened to `config.json` for this run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

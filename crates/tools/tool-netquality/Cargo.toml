@@ -1,6 +1,6 @@
 [package]
 name = "netquality"
-version = "3.1.0"
+version = "3.1.1"
 description = "Cross platform CLI tool that monitors internet connectivity and speed."
 edition.workspace = true
 authors.workspace = true

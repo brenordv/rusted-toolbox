@@ -1,10 +1,10 @@
+use common_cli::test_process::run_with_stdin;
 use seal_crypto::errors::{
     MSG_CORRUPTED, MSG_NO_MATCHING_IDENTITY, MSG_NO_RECIPIENTS, MSG_PASSPHRASE_REFUSED,
 };
 use seal_crypto::keys::{generate_identity, load_identities, public_key_of, save_identity_file};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 const EXE: &str = env!("CARGO_BIN_EXE_seal");
 
@@ -27,20 +27,7 @@ fn run_tool(args: &[&str]) -> Output {
 }
 
 fn run_tool_with_stdin(args: &[&str], input: &[u8]) -> Output {
-    let mut child = Command::new(EXE)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to spawn seal");
-    child
-        .stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(input)
-        .expect("failed to feed stdin");
-    child.wait_with_output().expect("failed to wait for seal")
+    run_with_stdin(Command::new(EXE).args(args), input).expect("failed to run seal")
 }
 
 fn stderr_of(output: &Output) -> String {

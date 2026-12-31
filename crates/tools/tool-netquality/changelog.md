@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1
+- Ctrl+C ends `netquality` with exit code 130. Before, the exit code was 0. `netquality` runs until
+  Ctrl+C, so a script or a service that starts it must accept 130 as the normal end.
+
 ## 3.1.0
 - Since `cfspeedtest` was updated, we dropped the pinned old version of `reqwest` here. 
 

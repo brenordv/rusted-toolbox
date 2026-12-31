@@ -1,12 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.10.0
 - Log lines on stdout or stderr have color only when that stream is a terminal and `NO_COLOR` is
   unset or empty. Before, `--log-to-console` wrote color codes into a file or a pipe.
 - `AppLogger::show_target_at_warn(target, level)` shows one log target at its own level while the
   configured level is `warn`. `RUST_LOG` and every other configured level still win.
 - The help of `--rotate-log-file-by-day` says what the flag does: it adds the start date to the
   log file name, for one file per day.
+- New module `test_readers`: shared `Read` doubles for the test suites of the tools.
+  `EndsOnInterrupt` is an input that ends while Ctrl+C is handled, and every read of
+  `FailingReader` fails.
+- New module `test_process`: `run_with_stdin` starts a program for a test, writes to its stdin, and
+  collects the output.
+- New module `stream_run`: the run loop of the tools that read files and stdin. It has the input
+  operands, chunk reads that watch for Ctrl+C, and the exit codes 0, 1, and 130. Most of the code
+  comes from `head-tail-core`. `Input::from_name`, `Input::read_error_context`, `open_input`,
+  `run_each`, and `next_chunk` are new functions. `next_chunk` also checks for Ctrl+C when the input
+  ends.
+- `stream_run` also has `exit_from_outcome`, for a tool whose run has no failures for single inputs.
+  `finish_run` logs a debug line when the output pipe is closed.
+- `stream_run::closed_pipe_outcome` says how a run ends when its output pipe is closed: interrupted
+  after Ctrl+C, and completed in all other cases. `finish_run` and the new `end_at_closed_pipe` use it.
+- `test_writers` has `ClosedByInterrupt`, an output whose reader stops with the same Ctrl+C.
+- New module `status_output`: `StatusOutput` shows progress text for a tool whose product is a file.
+  A stdout that fails turns the text off and never ends the run. The code comes from `csv-split`.
+- `broken_pipe::write_and_flush` writes bytes and flushes them. `write_line` does the same for one
+  line.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

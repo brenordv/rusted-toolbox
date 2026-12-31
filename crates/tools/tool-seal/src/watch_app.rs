@@ -4,13 +4,13 @@
 //! and prints results.
 
 use crate::models::WatchJob;
-use crate::seal_app::RunOutcome;
 use crate::watch_pipeline::{
     DEBOUNCE, OPEN_ATTEMPTS, OpenOutcome, SkipReason, WatchDecision, confine, decide, needs_seal,
     open_with_retry, sealed_output_in,
 };
 use anyhow::{Context, Result, bail};
 use common_cli::broken_pipe::write_out;
+use common_cli::stream_run::RunOutcome;
 use common_file_utils::atomic_write::write_via_temp;
 use common_utils::string_utils::format_bytes_to_string;
 use notify::RecursiveMode;

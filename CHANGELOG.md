@@ -1,5 +1,31 @@
 # Workspace Changelog
 
+## v14
+- New tool `wc` 1.0.0, a port of GNU wc: it counts the lines, words, characters, and bytes of files.
+  The Linux and macOS scripts leave it out, as they do for `cat`, `head`, `tail`, and `touch`.
+- New direct dependency: `unicode-width` 0.2.3, for the display width that `wc -L` prints.
+- `seal` 2.0.1: Ctrl+C on a pipe into `seal encrypt -o FILE` exits with 130 and removes the file
+  with part of the data. Before, `seal` kept that file and exited with 0.
+- `rxget` 1.2.1 exits with 130 when Ctrl+C ends its input. Ctrl+C also stops `rxget` and the dry
+  runs of `eh` and `mqtt` when `--log-to-console` is set.
+- `head` 1.3.2 and `tail` 1.4.2 exit with 130 when Ctrl+C ends their input. Before, the exit code
+  was 0. Ctrl+C also stops them when `--log-to-console` and `--log-level debug` are set.
+- After Ctrl+C, `head`, `tail`, `rxget`, `get-lines` 2.1.1, `seal`, and the dry runs of `eh` and `mqtt`
+  exit with 130 also when the output pipe is already closed. Before, the exit code was 0.
+- Ctrl+C ends `pingx` 2.1.1 and `netquality` 3.1.1 with exit code 130. Before, the exit code was 0.
+  A script that starts one of them must accept 130.
+- A closed output pipe does not stop `csvn` 2.1.1: it completes the file and exits with 0. Before, the
+  file had only part of the rows. `pingx` exits with 0 on a closed output pipe and not with a panic.
+- The run loop that `head` 1.3.2 and `tail` 1.4.2 share moved from `head-tail-core` 1.1.1 to the new
+  module `stream_run` of `common-cli` 1.10.0. The error lines of that loop now use the log target
+  `common_cli::stream_run`.
+- `cat` 2.1.1 uses the same run loop. `get-lines` 2.1.1, `csv-split` 3.1.2, `seal`, `rxget`, and
+  `common-capture-cli` 1.0.1 use the run outcome of `common-cli` in place of their own copies. `eh`
+  takes its exit codes from `common-cli`. `csvn` and `csv-split` show their progress through the new
+  module `status_output` of `common-cli`. The tests of six tools, `remove-zw` 2.3.1 among them, start
+  their tool through one shared helper. The tests of `csvn`, `dep-check`, and `speak` use the shared
+  `FailingReader` in place of their own failing readers.
+
 ## v13
 - `https` 2.9.0 now supports in-browser media playback for media files.
 - `https` lists the addresses of the machine at startup when `--host` is `0.0.0.0` or `::`

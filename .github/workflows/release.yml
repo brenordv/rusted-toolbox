@@ -69,7 +69,7 @@ jobs:
           # Ports of standard Unix commands stay out of the Unix "all"
           # bundle so they never shadow the system binaries; a future
           # ported tool must be added here.
-          ported=' cat head tail touch '
+          ported=' cat head tail touch wc '
           echo "excluded from the all bundle:${ported}"
           tools="$(cargo metadata --format-version 1 --no-deps \
             | jq -r '.packages[]

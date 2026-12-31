@@ -12,7 +12,7 @@ of your machine: keep it updated, and control who can use it.
 ## Where the tools connect
 Most of the tools never open a network connection of their own. These are `alert`, `b64`, `cat`, `csv-split`, `csvn`,
 `get-lines`, `guid`, `head`, `imgx`, `jwt`, `lookup`, `mock`, `qrcode`, `remove-zw`, `rxget`, `seal`, `seal-gui`, `tail`,
-`touch`, and `ts`.
+`touch`, `ts`, and `wc`.
 
 The other tools need the network to do their work. The services in this table receive the requests that a tool makes, and
 each service has its own privacy policy.

@@ -133,6 +133,9 @@ pub(crate) async fn handle_speed_state(
 }
 
 #[cfg(test)]
+pub(crate) use tests::test_config;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{
@@ -140,7 +143,11 @@ mod tests {
     };
     use std::path::PathBuf;
 
-    fn test_config(delay_secs: u64, backoff_secs: u64, backoff_max_secs: u64) -> NetQualityConfig {
+    pub(crate) fn test_config(
+        delay_secs: u64,
+        backoff_secs: u64,
+        backoff_max_secs: u64,
+    ) -> NetQualityConfig {
         NetQualityConfig {
             connectivity: ConnectivityConfig {
                 delay: Duration::from_secs(delay_secs),

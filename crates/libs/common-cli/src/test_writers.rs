@@ -5,6 +5,7 @@
 //! and mid-stream failure branches without touching a real pipe or disk.
 
 use std::io::{Error, ErrorKind, Result, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A writer whose every write and flush fails with [`ErrorKind::BrokenPipe`],
 /// like stdout after the consumer closed the pipe.
@@ -17,6 +18,22 @@ impl Write for ClosedPipe {
 
     fn flush(&mut self) -> Result<()> {
         Err(Error::new(ErrorKind::BrokenPipe, "closed"))
+    }
+}
+
+/// A stdout whose reader is stopped by the same Ctrl+C as the tool: every write and flush sets
+/// the shutdown flag and fails like [`ClosedPipe`].
+pub struct ClosedByInterrupt<'a>(pub &'a AtomicBool);
+
+impl Write for ClosedByInterrupt<'_> {
+    fn write(&mut self, buf: &[u8]) -> Result<usize> {
+        self.0.store(true, Ordering::Relaxed);
+        ClosedPipe.write(buf)
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        self.0.store(true, Ordering::Relaxed);
+        ClosedPipe.flush()
     }
 }
 

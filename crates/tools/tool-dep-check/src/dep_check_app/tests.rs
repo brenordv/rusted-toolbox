@@ -1,5 +1,6 @@
 use super::*;
 use chrono::Utc;
+use common_cli::test_readers::FailingReader;
 use common_cli::test_writers::{ClosedPipe, FailingDisk};
 use dep_check_core::engine::Bases;
 use dep_check_core::test_support::{MockServer, Reply, closed_port, fixed_clock};
@@ -14,15 +15,6 @@ struct UnreadStdin;
 impl Read for UnreadStdin {
     fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
         panic!("stdin was read");
-    }
-}
-
-/// A stdin whose read fails.
-struct FailingStdin;
-
-impl Read for FailingStdin {
-    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-        Err(std::io::Error::other("the pipe broke"))
     }
 }
 
@@ -218,7 +210,7 @@ async fn a_stdin_that_fails_to_read_fails_the_run_and_sends_nothing() {
     let end = run(
         args(Format::Text, &[]),
         deps(
-            FailingStdin,
+            FailingReader,
             Vec::new(),
             checker(server.base(), server.base(), &dir),
         ),

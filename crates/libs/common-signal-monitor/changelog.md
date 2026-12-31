@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+- The handler sets the flag before it logs the interrupt. Before, a tool that held the stdout lock
+  with `--log-to-console` never saw the flag, and Ctrl-C had no effect.
+
 ## 1.1.0
 - New `setup_quiet_shutdown()`: the same Ctrl-C handler and flag as
   `setup_graceful_shutdown(false)`, with the interrupt logged at debug instead of warn, so the

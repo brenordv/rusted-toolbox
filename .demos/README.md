@@ -63,7 +63,7 @@ The rules:
   `head -c`, and tmux in whisper's, which runs the two sides of a chat in two panes.
 - Hidden setup (between `Hide` and `Show`) uses shell built-ins such as `export`, `cd`, and
   `printf`, plus `sleep`, `clear`, `mkdir`, `chmod`, `timeout`, `tmux`, and our own tools,
-  never `cat`, `head`, `tail`, or `touch`: the prologue puts our binaries first on PATH, so
+  never `cat`, `head`, `tail`, `touch`, or `wc`: the prologue puts our binaries first on PATH, so
   those names run our ports, not coreutils. Text typed while hidden stays on the screen, so
   hidden setup ends with `clear`, and splits any text a later `Wait` looks for across a
   `printf` argument.

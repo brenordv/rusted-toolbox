@@ -1,7 +1,8 @@
 use crate::models::GetLinesConfig;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use anyhow::{Context, Result, bail};
-use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::broken_pipe::{flush_out, write_out};
+use common_cli::stream_run::{RunOutcome, end_at_closed_pipe};
 use common_utils::constants::SIZE_128KB;
 use common_utils::string_utils::sanitize_string_for_filename;
 use std::collections::HashSet;
@@ -10,7 +11,7 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tracing::{debug, warn};
+use tracing::warn;
 
 /// A single line longer than this (with no newline) aborts the run: the input is not line-oriented.
 const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
@@ -18,16 +19,6 @@ const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 /// In console mode, the buffered writer is flushed after this many matched lines so
 /// interactive output appears while the run progresses.
 const CONSOLE_FLUSH_INTERVAL: usize = 256;
-
-/// How the run ended.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RunOutcome {
-    /// The whole input was scanned, or the console consumer closed the pipe and
-    /// the run stopped cleanly.
-    Completed,
-    /// A Ctrl+C shutdown was observed mid-scan; output is partial.
-    Interrupted,
-}
 
 /// Matches search terms against a line.
 ///
@@ -284,38 +275,25 @@ fn run_with_cap(
         &matcher,
         &mut sinks,
         config,
-        shutdown_signal,
+        &shutdown_signal,
         max_line_bytes,
     );
     let flush_result = sinks.flush_all();
 
-    resolve_outcome(scan_result, flush_result)
+    resolve_outcome(scan_result, flush_result, &shutdown_signal)
 }
 
 /// Combines the scan and flush results into the run outcome.
 ///
-/// A [`BrokenPipe`]-marked failure is a clean stop: the console consumer closed the pipe.
-/// When the scan itself hit the closed pipe the run counts as [`RunOutcome::Completed`];
-/// when only the final flush hit it, the scan's own outcome stands, so an interrupted
-/// run still reports [`RunOutcome::Interrupted`]. Any other failure is propagated, with
+/// A pipe that the console consumer closed is a clean stop. Any other failure is propagated, with
 /// a scan error taking precedence over a flush error.
 fn resolve_outcome(
     scan_result: Result<RunOutcome>,
     flush_result: Result<()>,
+    shutdown: &AtomicBool,
 ) -> Result<RunOutcome> {
-    match (scan_result, flush_result) {
-        (Ok(outcome), Ok(())) => Ok(outcome),
-        (Ok(outcome), Err(error)) if error.is::<BrokenPipe>() => {
-            debug!("stopping early: output pipe closed by the consumer");
-            Ok(outcome)
-        }
-        (Ok(_), Err(error)) => Err(error),
-        (Err(error), _) if error.is::<BrokenPipe>() => {
-            debug!("stopping early: output pipe closed by the consumer");
-            Ok(RunOutcome::Completed)
-        }
-        (Err(error), _) => Err(error),
-    }
+    let result = scan_result.and_then(|outcome| flush_result.map(|()| outcome));
+    end_at_closed_pipe(result, shutdown)
 }
 
 /// The single-threaded scan loop.
@@ -324,7 +302,7 @@ fn scan(
     matcher: &Matcher,
     sinks: &mut Sinks,
     config: &GetLinesConfig,
-    shutdown_signal: Arc<AtomicBool>,
+    shutdown_signal: &AtomicBool,
     max_line_bytes: usize,
 ) -> Result<RunOutcome> {
     let is_console = matches!(sinks, Sinks::Console(_));
@@ -398,6 +376,7 @@ fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::broken_pipe::BrokenPipe;
     use common_cli::test_writers::ClosedPipe;
     use std::fs;
     use std::path::Path;
@@ -700,27 +679,43 @@ mod tests {
 
     #[test]
     fn resolve_outcome_maps_scan_pipe_error_to_completed() {
-        let outcome = resolve_outcome(Err(pipe_error()), Ok(())).unwrap();
+        let unset = AtomicBool::new(false);
+        let outcome = resolve_outcome(Err(pipe_error()), Ok(()), &unset).unwrap();
         assert_eq!(outcome, RunOutcome::Completed);
 
         // A marker from the follow-up flush changes nothing.
-        let outcome = resolve_outcome(Err(pipe_error()), Err(pipe_error())).unwrap();
+        let outcome = resolve_outcome(Err(pipe_error()), Err(pipe_error()), &unset).unwrap();
         assert_eq!(outcome, RunOutcome::Completed);
     }
 
     #[test]
     fn resolve_outcome_keeps_interrupted_when_only_the_flush_hits_the_closed_pipe() {
-        let outcome = resolve_outcome(Ok(RunOutcome::Interrupted), Err(pipe_error())).unwrap();
+        let outcome = resolve_outcome(
+            Ok(RunOutcome::Interrupted),
+            Err(pipe_error()),
+            &AtomicBool::new(true),
+        )
+        .unwrap();
+        assert_eq!(outcome, RunOutcome::Interrupted);
+    }
+
+    #[test]
+    fn resolve_outcome_reports_ctrl_c_when_the_scan_hits_the_closed_pipe() {
+        let outcome = resolve_outcome(Err(pipe_error()), Ok(()), &AtomicBool::new(true)).unwrap();
         assert_eq!(outcome, RunOutcome::Interrupted);
     }
 
     #[test]
     fn resolve_outcome_propagates_non_pipe_errors() {
-        let scan_error = resolve_outcome(Err(anyhow::anyhow!("scan failed")), Ok(()));
+        let unset = AtomicBool::new(false);
+        let scan_error = resolve_outcome(Err(anyhow::anyhow!("scan failed")), Ok(()), &unset);
         assert_eq!(format!("{:#}", scan_error.unwrap_err()), "scan failed");
 
-        let flush_error =
-            resolve_outcome(Ok(RunOutcome::Completed), Err(anyhow::anyhow!("disk full")));
+        let flush_error = resolve_outcome(
+            Ok(RunOutcome::Completed),
+            Err(anyhow::anyhow!("disk full")),
+            &unset,
+        );
         assert_eq!(format!("{:#}", flush_error.unwrap_err()), "disk full");
     }
 }

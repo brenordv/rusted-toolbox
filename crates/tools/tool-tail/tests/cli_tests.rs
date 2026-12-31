@@ -1,6 +1,6 @@
-use std::io::Write;
+use common_cli::test_process::run_with_stdin;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 const EXE: &str = env!("CARGO_BIN_EXE_tail");
 
@@ -18,20 +18,7 @@ fn run_tool(args: &[&str]) -> Output {
 }
 
 fn run_tool_with_stdin(args: &[&str], input: &[u8]) -> Output {
-    let mut child = Command::new(EXE)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to spawn tail");
-    child
-        .stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(input)
-        .expect("failed to write stdin");
-    child.wait_with_output().expect("failed to wait")
+    run_with_stdin(Command::new(EXE).args(args), input).expect("failed to run tail")
 }
 
 #[test]

@@ -71,24 +71,9 @@ fn parse_port(answer: &str) -> Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::FailingReader;
     use rstest::rstest;
-    use std::io::{self, Cursor, Read};
-
-    struct FailingReader;
-
-    impl Read for FailingReader {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Err(io::Error::other("the terminal went away"))
-        }
-    }
-
-    impl BufRead for FailingReader {
-        fn fill_buf(&mut self) -> io::Result<&[u8]> {
-            Err(io::Error::other("the terminal went away"))
-        }
-
-        fn consume(&mut self, _: usize) {}
-    }
+    use std::io::{self, BufReader, Cursor};
 
     struct FailingWriter;
 
@@ -166,7 +151,7 @@ mod tests {
 
     #[test]
     fn an_answer_that_cannot_be_read_is_an_error() {
-        let error = ask(FailingReader, Vec::new()).unwrap_err();
+        let error = ask(BufReader::new(FailingReader), Vec::new()).unwrap_err();
 
         assert!(format!("{error:#}").contains("Failed to read the answer"));
     }

@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "cat"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "common-capture-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "common-cli"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "common-signal-monitor"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "common-cli",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "csv-split"
-version = "3.1.1"
+version = "3.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "csvn"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "get-lines"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2837,7 +2837,7 @@ dependencies = [
 
 [[package]]
 name = "head"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -2851,14 +2851,12 @@ dependencies = [
 
 [[package]]
 name = "head-tail-core"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "common-cli",
- "common-utils",
  "rstest",
  "tempfile",
- "tracing",
 ]
 
 [[package]]
@@ -4307,7 +4305,7 @@ dependencies = [
 
 [[package]]
 name = "netquality"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "cfspeedtest",
@@ -5147,11 +5145,12 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pingx"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "common-capture",
  "common-cli",
  "common-signal-monitor",
  "common-utils",
@@ -5887,7 +5886,7 @@ checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
 
 [[package]]
 name = "remove-zw"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6960,7 +6959,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rxget"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -7032,7 +7031,7 @@ dependencies = [
 
 [[package]]
 name = "seal"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -7799,7 +7798,7 @@ dependencies = [
 
 [[package]]
 name = "tail"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -8750,6 +8749,20 @@ dependencies = [
  "pin-project-lite",
  "slab",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "wc"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "common-cli",
+ "common-signal-monitor",
+ "common-utils",
+ "rstest",
+ "tempfile",
+ "unicode-width",
 ]
 
 [[package]]

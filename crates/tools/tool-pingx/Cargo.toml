@@ -1,6 +1,6 @@
 [package]
 name = "pingx"
-version = "2.1.0"
+version = "2.1.1"
 description = "Cross platform CLI tool to ping other hosts."
 edition.workspace = true
 authors.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 # Internal
+common-capture = { workspace = true }
 common-cli = { workspace = true }
 common-utils = { workspace = true }
 common-signal-monitor = { workspace = true }

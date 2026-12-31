@@ -166,44 +166,32 @@ fn build_config(args: &CliArgs) -> Result<PingxArgs> {
     })
 }
 
-pub fn print_supplemental_header(args: &PingxArgs, resolved_target_info: &ResolvedTargetInfo) {
-    println!("{}", format_config_label("Resolved Target"));
-    println!(
-        "{}",
-        format_config_item_level3("Host", &resolved_target_info.host)
-    );
-    println!(
-        "{}",
-        format_config_item_level3("IP", resolved_target_info.ip)
-    );
-    println!(
-        "{}",
-        format_config_item_level3(
-            "Reverse DNS",
-            resolved_target_info
-                .reverse_dns
-                .as_deref()
-                .unwrap_or("(disabled)")
-        )
-    );
+/// The Resolved Target block, without a newline at its end.
+pub fn supplemental_header(args: &PingxArgs, resolved_target_info: &ResolvedTargetInfo) -> String {
+    let reverse_dns = resolved_target_info
+        .reverse_dns
+        .as_deref()
+        .unwrap_or("(disabled)");
 
     let header_size = if resolved_target_info.ip.is_ipv4() {
         20 + 8
     } else {
         40 + 8
     };
-
-    println!(
-        "{}",
-        format_config_item_level3(
-            "Payload size",
-            format!(
-                "{} (with IP+ICMP headers: {})",
-                args.payload_size_bytes,
-                args.payload_size_bytes + header_size
-            )
-        )
+    let payload_size = format!(
+        "{} (with IP+ICMP headers: {})",
+        args.payload_size_bytes,
+        args.payload_size_bytes + header_size
     );
+
+    [
+        format_config_label("Resolved Target"),
+        format_config_item_level3("Host", &resolved_target_info.host),
+        format_config_item_level3("IP", resolved_target_info.ip),
+        format_config_item_level3("Reverse DNS", reverse_dns),
+        format_config_item_level3("Payload size", payload_size),
+    ]
+    .join("\n")
 }
 
 fn print_header(args: &PingxArgs) {

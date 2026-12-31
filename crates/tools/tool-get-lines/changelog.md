@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+- After Ctrl+C, the exit code is 130 also when a write to the closed output pipe stopped the search.
+  Before, it was 0.
+- Internal: `get-lines` takes its run outcome and its exit codes from `common-cli`.
+
 ## 2.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/get-lines/logs` (they went to
   `~/.get-lines/logs`). The old folder is not moved, since another program may use that

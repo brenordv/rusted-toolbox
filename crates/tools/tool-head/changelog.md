@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2
+- Ctrl+C on a pipe into `head` exits with 130. Before, `head` took the end of the pipe for a normal
+  end and exited with 0.
+- Ctrl+C also works with `--log-to-console --log-level debug`. Before, it had no effect.
+- After Ctrl+C, the exit code is 130 also when the output pipe is already closed, as in GNU head.
+  Before, it was 0.
+- With `--log-level debug`, `head` logs a line when the reader of its output closes the pipe.
+- Internal: the run loop that head shares with tail moved to `common-cli`. The error lines now use
+  the `common_cli::stream_run` log target. A `RUST_LOG` filter on `head_tail_core` no longer
+  matches them.
+
 ## 1.3.1
 - Ctrl+C stops head without printing `WARN ... Shutdown signal received, stopping`, as GNU
   head does. The exit code is still 130, and `--log-level debug` still logs the interrupt
