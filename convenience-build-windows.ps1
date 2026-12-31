@@ -16,7 +16,7 @@
 # Notes:
 # - CLONE_BASE (default: projects in your home folder) and INSTALL_DIR (default: .local\bin in
 #   your home folder) can be set as environment variables before the script runs.
-# - cat, head, tail, and touch are installed too, because Windows does not have them. The folder goes
+# - cat, head, tail, touch, and wc are installed too, because Windows does not have them. The folder goes
 #   to the end of PATH, so programs that are already on PATH keep their priority. In PowerShell, cat
 #   is an alias of Get-Content: type cat.exe to use the tool.
 # - whurl needs libxml2 (from vcpkg) and LLVM to build. When libxml2 is missing or the build fails,

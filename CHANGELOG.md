@@ -1,6 +1,9 @@
 # Workspace Changelog
 
 ## v14
+- New tool `wc` 1.0.0, a port of GNU wc: it counts the lines, words, characters, and bytes of files.
+  The Linux and macOS scripts leave it out, as they do for `cat`, `head`, `tail`, and `touch`.
+- New direct dependency: `unicode-width` 0.2.3, for the display width that `wc -L` prints.
 - `seal` 2.0.1: Ctrl+C on a pipe into `seal encrypt -o FILE` exits with 130 and removes the file
   with part of the data. Before, `seal` kept that file and exited with 0.
 - `rxget` 1.2.1 exits with 130 when Ctrl+C ends its input. Ctrl+C also stops `rxget` and the dry
