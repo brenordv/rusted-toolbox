@@ -95,8 +95,9 @@ These flags are common to every tool in this workspace and have no short form:
   it waits for typed input; end it with Ctrl+D (Ctrl+Z then Enter on Windows). This is the pipe
   idiom, not a hang.
 - Ctrl+C stops tail, `tail -f` included, with exit code 130 and no message, as in GNU tail;
-  `--log-level debug` logs the interrupt. On Linux and macOS, while tail waits on typed input,
-  the stop takes effect at the next Enter or Ctrl+D.
+  `--log-level debug` logs the interrupt to stderr. With `--log-to-console`, that line is usually
+  missing. On Linux and macOS, while tail waits on typed input, the stop takes effect at the next
+  Enter or Ctrl+D.
 - A missing or unreadable file is reported on stderr and processing continues with the remaining
   files; the exit code is 1 at the end.
 - When the reading end of a pipe closes early, the run stops quietly and exits 0. GNU dies from

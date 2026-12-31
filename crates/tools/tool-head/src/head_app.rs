@@ -2,8 +2,8 @@ use crate::models::HeadConfig;
 use anyhow::{Context, Result};
 use common_utils::constants::SIZE_128KB;
 use head_tail_core::io_shared::{
-    HeaderState, Input, backward_scan_start, check_shutdown, copy_limited, finish_run,
-    process_input_source, read_chunk, run_inputs, split_items, write_out,
+    HeaderState, Input, backward_scan_start, copy_limited, finish_run, next_chunk,
+    process_input_source, run_inputs, split_items, write_out,
 };
 use head_tail_core::models::{CountUnit, RunResult};
 use std::collections::VecDeque;
@@ -125,8 +125,7 @@ fn first_items<R: Read, W: Write>(
     }
     let mut remaining = count;
     loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             return Ok(());
         }
@@ -188,8 +187,7 @@ fn elide_last_bytes<R: Read, W: Write>(
     let mut delay: VecDeque<u8> = VecDeque::new();
 
     loop {
-        check_shutdown(shutdown)?;
-        let n = read_chunk(reader, buf).context("failed to read input")?;
+        let n = next_chunk(reader, shutdown, buf)?;
         if n == 0 {
             return Ok(());
         }
@@ -205,7 +203,9 @@ fn elide_last_bytes<R: Read, W: Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::EndsOnInterrupt;
     use common_cli::test_writers::FailAfter;
+    use head_tail_core::io_shared::Interrupted;
     use head_tail_core::models::{HeaderPolicy, RunOutcome};
     use rstest::rstest;
     use std::sync::atomic::AtomicBool;
@@ -248,6 +248,23 @@ mod tests {
         let cfg = config(CountUnit::Lines, count, false);
         assert_eq!(run_stream(&cfg, input, 4), expected);
         assert_eq!(run_stream(&cfg, input, 64 * 1024), expected);
+    }
+
+    #[rstest]
+    #[case::first_lines(CountUnit::Lines, false)]
+    #[case::first_bytes(CountUnit::Bytes, false)]
+    #[case::all_but_last_lines(CountUnit::Lines, true)]
+    #[case::all_but_last_bytes(CountUnit::Bytes, true)]
+    fn an_interrupt_that_ends_the_pipe_is_not_a_normal_end(
+        #[case] unit: CountUnit,
+        #[case] elide: bool,
+    ) {
+        let flag = AtomicBool::new(false);
+        let mut reader = EndsOnInterrupt(&flag);
+        let cfg = config(unit, 5, elide);
+        let error =
+            head_stream(&mut reader, &cfg, &flag, &mut Vec::new(), &mut [0u8; 8]).unwrap_err();
+        assert!(error.is::<Interrupted>());
     }
 
     #[test]

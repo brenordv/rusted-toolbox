@@ -1,9 +1,13 @@
 # Changelog
 
 ## 1.4.2
-- Internal: the run loop that tail shares with head moved to `common-cli`. The behavior of tail
-  does not change. The error lines of a run without `-f` now use the `common_cli::stream_run` log
-  target. A `RUST_LOG` filter on `head_tail_core` no longer matches them.
+- Ctrl+C on a pipe into `tail` exits with 130, and the forms for the last NUM lines or bytes print
+  nothing from that pipe. Before, they printed the end of the part that had arrived, and the exit
+  code was 0.
+- Ctrl+C also works with `--log-to-console --log-level debug`. Before, it had no effect.
+- Internal: the run loop that tail shares with head moved to `common-cli`. The error lines of a run
+  without `-f` now use the `common_cli::stream_run` log target. A `RUST_LOG` filter on
+  `head_tail_core` no longer matches them.
 
 ## 1.4.1
 - Ctrl+C stops tail, `tail -f` included, without printing `WARN ... Shutdown signal received,

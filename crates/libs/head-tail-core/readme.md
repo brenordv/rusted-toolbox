@@ -12,7 +12,7 @@ Shared engine machinery behind the `head` and `tail` tool crates:
   Re-exports `common-cli`'s broken-pipe helpers so a closed output pipe ends a
   run quietly. It also re-exports these names of `common_cli::stream_run`:
   `Input`, `Interrupted`, `check_shutdown`, `exit_from_result`, `finish_run`,
-  `probe_seekable`, `read_chunk`, `resolve_inputs`, and `split_items`.
+  `next_chunk`, `probe_seekable`, `resolve_inputs`, and `split_items`.
 - `models`: the count and header policy types shared by both tools. Re-exports
   `RunOutcome` and `RunResult` of `common_cli::stream_run`.
 

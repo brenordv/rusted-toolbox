@@ -11,8 +11,9 @@
   `EndsOnInterrupt` is an input that ends while Ctrl+C is handled.
 - New module `stream_run`: the run loop of the tools that read files and stdin. It has the input
   operands, chunk reads that watch for Ctrl+C, and the exit codes 0, 1, and 130. Most of the code
-  comes from `head-tail-core`. `Input::from_name`, `Input::read_error_context`, `open_input`, and
-  `run_each` are new functions.
+  comes from `head-tail-core`. `Input::from_name`, `Input::read_error_context`, `open_input`,
+  `run_each`, and `next_chunk` are new functions. `next_chunk` also checks for Ctrl+C when the input
+  ends.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that
