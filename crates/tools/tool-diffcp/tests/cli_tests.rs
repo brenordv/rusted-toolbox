@@ -1,13 +1,10 @@
-use common_cli::test_process::run_with_stdin;
+use common_cli::test_process::{CLOSED_PORT, run_with_stdin};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::tempdir;
 
 const EXE: &str = env!("CARGO_BIN_EXE_diffcp");
-/// A port of this machine that nothing listens on. The system never gives it to the client side of a
-/// connection. A client that gets the port it connects to is connected to itself.
-const CLOSED_PORT: &str = "1";
 
 /// Runs diffcp with `home` as the home folder and without an SSH agent, so a run never uses the keys of
 /// the user who runs the tests. The pipes mean that there is no terminal.
