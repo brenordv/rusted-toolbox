@@ -135,7 +135,8 @@ fn should_print_supplemental(args: &PingxArgs) -> bool {
 }
 
 /// Pings the target and writes the results to `out`. A closed output pipe ends the run early, as
-/// does Ctrl+C. After the first packet, Ctrl+C still writes the final statistics.
+/// does Ctrl+C. After the first packet, Ctrl+C still writes the final statistics, except in template
+/// mode, which has none.
 ///
 /// # Errors
 /// Fails when the target cannot be resolved, when no ping socket can be opened, or when `out`
@@ -233,7 +234,7 @@ fn write_preamble(
 
 /// Sends packets with `ping`, which returns the round-trip time of one sequence number, and
 /// writes one line for each. The loop ends at the packet count, the deadline, the first loss
-/// when the arguments say so, or Ctrl+C. The final statistics follow in each case.
+/// when the arguments say so, or Ctrl+C. The final statistics follow in each case, except in template mode.
 ///
 /// # Errors
 /// Fails with the [`Interrupted`] marker when the shutdown flag is set at the end, and when `out`
