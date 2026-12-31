@@ -335,6 +335,7 @@ fn lines_per_second(line_count: usize, elapsed: TimeDelta) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_readers::FailingReader;
     use std::collections::HashMap;
     use std::fs;
     use std::path::PathBuf;
@@ -517,15 +518,6 @@ mod tests {
         assert_eq!(output, "name,city\nJohn,Paris\nAlice,Rome\n");
     }
 
-    /// A reader whose every read fails, modeling a dropped network share mid-run.
-    struct FailingReader;
-
-    impl Read for FailingReader {
-        fn read(&mut self, _buffer: &mut [u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::other("simulated read failure"))
-        }
-    }
-
     #[test]
     fn run_normalization_aborts_on_persistent_io_error() {
         let headers = vec!["name".to_string(), "city".to_string()];
@@ -551,7 +543,7 @@ mod tests {
         let chain = format!("{:#}", error);
         assert!(chain.contains("Failed to read the input CSV"));
         assert!(chain.contains("after 0 rows"));
-        assert!(chain.contains("simulated read failure"));
+        assert!(chain.contains("the disk is gone"));
     }
 
     #[test]

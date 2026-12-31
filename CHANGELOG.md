@@ -18,7 +18,8 @@
 - `cat` 2.1.1 uses the same run loop. `get-lines` 2.1.1, `csv-split` 3.1.2, `seal`, `rxget`, and
   `common-capture-cli` 1.0.1 use the run outcome of `common-cli` in place of their own copies. `eh`
   takes its exit codes from `common-cli`. The tests of six tools, `remove-zw` 2.3.1 among them, start
-  their tool through one shared helper.
+  their tool through one shared helper. The tests of `csvn`, `dep-check`, and `speak` use the shared
+  `FailingReader` in place of their own failing readers.
 
 ## v13
 - `https` 2.9.0 now supports in-browser media playback for media files.
