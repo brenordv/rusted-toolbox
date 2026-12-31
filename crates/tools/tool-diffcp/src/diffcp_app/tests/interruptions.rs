@@ -8,7 +8,7 @@ const B: &str = "/home/tester/b.txt";
 
 /// Runs. Ctrl+C comes when the server has all the requests that `is_time` looks for, or never when the
 /// run ends before that.
-async fn interrupt(
+pub(super) async fn interrupt(
     server: &TestServer,
     machine: &Machine,
     config: &CopyConfig,

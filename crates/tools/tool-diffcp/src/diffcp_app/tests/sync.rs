@@ -6,7 +6,11 @@ use crate::test_support::Session;
 use russh_sftp::protocol::File as SftpFile;
 
 /// The settings of a run that copies the folder `docs` to the home folder, by the rule `compare`.
-fn docs_config(server: &TestServer, machine: &Machine, compare: CompareMode) -> CopyConfig {
+pub(super) fn docs_config(
+    server: &TestServer,
+    machine: &Machine,
+    compare: CompareMode,
+) -> CopyConfig {
     CopyConfig {
         compare,
         ..config_for(server, machine, &["docs"], "")
@@ -82,7 +86,7 @@ async fn start_with_differences() -> (TestServer, Machine) {
 }
 
 /// Checks the names and the content of files in the folder `docs` on the server.
-fn assert_docs(server: &TestServer, expected: [(&str, &str); 4]) {
+pub(super) fn assert_docs(server: &TestServer, expected: [(&str, &str); 4]) {
     for (name, content) in expected {
         let path = server.local_path("docs").join(name);
         assert_eq!(fs::read_to_string(path).unwrap(), content, "{name}");

@@ -39,6 +39,8 @@ fn no_arguments_print_the_help_and_exit_with_2() {
         "Usage: diffcp [OPTIONS] <SOURCE>... <DESTINATION>",
         "-r, --recursive",
         "-s, --sync",
+        "-c, --checksum",
+        "-t, --test",
         "-p, --preserve-timestamp",
         "-i, --ignore-existing",
         "-d, --dry-run",
@@ -118,14 +120,21 @@ fn the_header_has_every_source_and_both_flags() {
 fn the_header_says_which_files_are_copied() {
     let home = tempdir().unwrap();
 
-    for (flags, files, dry_run) in [
-        (&[][..], "all", false),
+    for (flags, files, check, dry_run) in [
+        (&[][..], "all", false, false),
         (
             &["-s"],
             "missing on the server, or with another size or time",
             false,
+            false,
         ),
-        (&["-i", "-s", "-d"], "missing on the server", true),
+        (
+            &["-s", "-c", "-t"],
+            "missing on the server, or with another size or content",
+            true,
+            false,
+        ),
+        (&["-i", "-s", "-d"], "missing on the server", false, true),
     ] {
         let args = [&["--app-header", "missing.txt", "ana@127.0.0.1:/x"], flags].concat();
 
@@ -134,6 +143,7 @@ fn the_header_says_which_files_are_copied() {
         let header = text(&output.stdout);
         for line in [
             format!("  - Files to copy: {files}"),
+            format!("  - Check the copies: {check}"),
             format!("  - Dry run: {dry_run}"),
         ] {
             assert!(

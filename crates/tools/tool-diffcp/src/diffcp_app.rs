@@ -4,13 +4,14 @@ use crate::connection::login::KeyFile;
 use crate::connection::{Connection, Environment, Failure};
 use crate::destination::{full_path, must_be_a_folder, split_last};
 use crate::local_scan::{LocalTree, scan};
-use crate::models::{CopyConfig, RemoteEntry};
+use crate::models::{CompareMode, CopyConfig, RemoteEntry};
+use crate::remote_hash::RemoteHasher;
 use crate::remote_listing::{Existing, find_existing, home_folder, impossible_on_windows, look_up};
 use crate::report::Report;
 use crate::tree_copy::TreeCopy;
 use anyhow::{Error, Result, anyhow};
 use common_capture::cancel::flag_set;
-use common_cli::stream_run::RunResult;
+use common_cli::stream_run::{Interrupted, RunResult};
 use common_utils::string_utils::escape_for_terminal_display;
 use russh_sftp::client::SftpSession;
 use std::io::Write;
@@ -36,6 +37,9 @@ pub async fn run<W: Write>(
     watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
 ) -> RunResult {
     let mut report = Report::new(out, config.verbose, config.dry_run);
+    if config.verify && !config.dry_run {
+        report.count_checks();
+    }
     match copy(config, environment, &mut report, watch_for_ctrl_c).await {
         Ok(End::Complete) => {
             report.finish();
@@ -74,9 +78,10 @@ async fn copy<W: Write>(
     let ctrl_c = watch_for_ctrl_c();
     let work = async {
         let sftp = connection.open_sftp().await?;
-        let is_windows = connection.is_windows_server();
-        match copy_tree(&sftp, is_windows, config, tree, report).await {
+        match copy_tree(&sftp, &connection, config, tree, report, &ctrl_c).await {
             Ok(()) => Ok(End::Complete),
+            // The hashing of local files can notice Ctrl+C first.
+            Err(Failure::Step(error)) if error.is::<Interrupted>() => Ok(End::Interrupted),
             Err(Failure::Step(error)) => Err(error),
             Err(Failure::Connection(error)) => Err(connection.lost(error).await),
         }
@@ -112,22 +117,29 @@ fn scan_sources<W: Write>(config: &CopyConfig, report: &mut Report<W>) -> Result
     Ok(tree)
 }
 
-/// Copies `tree` to the destination of `config`. `is_windows` tells whether the server runs Windows.
+/// Copies `tree` to the destination of `config`, through `sftp` on `connection`.
 ///
 /// # Errors
-/// [`Failure::Step`] when nothing can be copied to this destination.
+/// [`Failure::Step`] when nothing can be copied to this destination, when the server cannot hash files
+/// and the run needs it, and with the [`Interrupted`] marker after `ctrl_c` is set.
 async fn copy_tree<W: Write>(
     sftp: &SftpSession,
-    is_windows: bool,
+    connection: &Connection,
     config: &CopyConfig,
     mut tree: LocalTree,
     report: &mut Report<W>,
+    ctrl_c: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
+    let hasher = if config.verify || config.compare == CompareMode::Hashes {
+        Some(RemoteHasher::find(connection).await?)
+    } else {
+        None
+    };
     let home = home_folder(sftp).await?;
     let mut destination = full_path(&home, &config.destination.path);
     debug!(path = %escape_for_terminal_display(&destination), "destination");
 
-    let known = if is_windows {
+    let known = if connection.is_windows_server() {
         impossible_on_windows(&tree)
     } else {
         Existing::new()
@@ -151,9 +163,11 @@ async fn copy_tree<W: Write>(
         }
     };
 
-    TreeCopy::new(sftp, destination, config, report)
-        .run(tree, existing)
-        .await
+    let mut copy = TreeCopy::new(sftp, destination, config, report);
+    if let Some(hasher) = hasher {
+        copy = copy.with_hasher(hasher, Arc::clone(ctrl_c));
+    }
+    copy.run(tree, existing).await
 }
 
 /// What the destination is for a run.

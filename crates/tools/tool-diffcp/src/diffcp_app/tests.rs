@@ -1,7 +1,7 @@
 use super::*;
 use crate::models::{CompareMode, shown_path};
-use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
-use crate::test_support::{Machine, PASSWORD, start};
+use crate::test_server::{Fault, HOME, Operation, PASSWORD, Request, Setup, TestServer};
+use crate::test_support::{Machine, start};
 use common_cli::stream_run::RunOutcome;
 use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
@@ -11,12 +11,14 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod checksum;
 mod dry_run;
 mod failures;
 mod folders;
 mod interruptions;
 mod sync;
 mod timestamps;
+mod verify;
 #[cfg(unix)]
 mod windows_server;
 
@@ -45,6 +47,7 @@ fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
         identity: None,
         recursive: false,
         compare: CompareMode::All,
+        verify: false,
         preserve_timestamp: false,
         dry_run: false,
         verbose: true,
