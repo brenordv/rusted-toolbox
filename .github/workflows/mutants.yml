@@ -51,8 +51,10 @@ jobs:
           tool: cargo-mutants
       # The files and folders named test_* hold helpers of the tests, such as fake servers.
       # cargo-mutants reports a success when it finds no mutant, so a wrong crate name has to
-      # fail here.
+      # fail here. GitHub cancels a job after 360 minutes, and a cancelled job skips the steps
+      # below; this step stops earlier, so the results so far are kept.
       - name: Test the mutants of this shard
+        timeout-minutes: 345
         env:
           PACKAGE: ${{ inputs.package }}
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -67,8 +69,10 @@ jobs:
         if: ${{ !cancelled() && hashFiles('mutants.out/outcomes.json') != '' }}
         run: |
           {
-            jq -r '"\(.total_mutants) mutants tested: \(.caught) caught, \(.missed) missed, \(.timeout) timed out, \(.unviable) did not build"' mutants.out/outcomes.json
             echo '```'
+            git log -1 --format='Commit %H'
+            jq -r '"Mutants in this shard: \(length)"' mutants.out/mutants.json
+            jq -r '"Tested: \(.total_mutants) (\(.caught) caught, \(.missed) missed, \(.timeout) timed out, \(.unviable) did not build)"' mutants.out/outcomes.json
             sed 's/^/MISSED  /' mutants.out/missed.txt
             sed 's/^/TIMEOUT /' mutants.out/timeout.txt
             echo '```'
