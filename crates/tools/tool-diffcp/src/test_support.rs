@@ -5,7 +5,9 @@ use crate::connection::{Answer, Connection, Environment, Failure, Limits, Prompt
 use crate::local_scan::scan;
 use crate::models::{CopyConfig, CopyReason, FileCopy, LocalFile};
 use crate::report::Report;
-use crate::test_server::{HOME, PASSWORD, Setup, TestServer, USER, ed25519_key, new_key};
+use crate::test_server::{
+    HOME, PASSWORD, Setup, TestServer, USER, ed25519_key, known_line, new_key,
+};
 use crate::tree_copy::TreeCopy;
 use crate::workers::Workers;
 use anyhow::Result;
@@ -14,7 +16,7 @@ use indicatif::TermLike;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::certificate::{Builder, CertType};
 use russh::keys::ssh_key::private::RsaKeypair;
-use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
+use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey};
 use russh_sftp::client::SftpSession;
 use std::collections::VecDeque;
 use std::fmt::Debug;
@@ -57,11 +59,6 @@ pub fn certificate(key: &PrivateKey, kind: CertType) -> Certificate {
     builder.cert_type(kind).unwrap();
     builder.valid_principal(USER).unwrap();
     builder.sign(key).unwrap()
-}
-
-/// `key` as a line of `known_hosts` for `name`.
-pub fn known_line(name: &str, key: &PublicKey) -> String {
-    format!("{name} {}\n", key.to_openssh().unwrap())
 }
 
 /// A terminal with a user who has the answers ready. A question without an answer is an error.

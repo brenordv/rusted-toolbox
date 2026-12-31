@@ -16,6 +16,14 @@ with SFTP. For `--checksum` and `--test`, the server also needs a program that c
 - The tool never deletes or renames a file on the server.
 - The tool sends no password and no file to a server whose key you did not accept.
 
+## Demo
+
+![diffcp copying a folder to a new server, showing what a second run would copy, checking the copied file, and uploading four files with a progress bar](.demo/diffcp.gif)
+
+The server in the recording is `diffcp-demo-server`, a dev-only program behind the `demo` feature. It listens on
+127.0.0.1 only. It is slow on purpose, so that you can see the bar. The script of the recording is
+`.demo/diffcp.tape`.
+
 ## Usage
 
 ```bash
@@ -160,12 +168,17 @@ xargs -0 shasum -a 256
 xargs -0 sha256 -r
 ```
 
+These commands are for servers that run Linux, macOS, FreeBSD, or OpenBSD. The tool was not tested with a FreeBSD
+or OpenBSD server. The `sha256` of NetBSD has no option `-r`, so a NetBSD server needs `sha256sum` or `shasum`.
+
 The tool runs no other command on the server. It writes the paths of the files to the input of the command, so
 the shell of the server does not see them.
 
 - The server must allow the account to run commands. The start files of its shell must print nothing.
 - A server that runs Windows does not work with these options. The tool then stops with an error and copies
   nothing.
+- A Windows server with other SSH software may not have `Windows` in its name. The tool then tries the commands.
+  When none of them works, the tool stops and copies nothing.
 - The tool tries the commands on `/dev/null` before it changes anything. When no command works, the tool stops
   and copies nothing. This is also so when no file needs a hash.
 - The tool waits 300 seconds at most until a command starts. After that, the hash command has no time limit,

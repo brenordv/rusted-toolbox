@@ -21,3 +21,5 @@
   it stops when the key is a different one.
 - Logs in with the keys of the SSH agent, the default key files, a key file that you name with
   `--identity`, a password, or the answers to the questions of the server.
+- Dev-only demo server (`--features demo`, binary `diffcp-demo-server`) for the recording. Release builds
+  leave it out.

@@ -60,7 +60,8 @@ The rules:
   `cat` or `head` falls through to coreutils without failing. The other commands are `ls -go`
   in touch's tape, since touch prints nothing and no tool of ours shows file times (`-go`
   leaves out the owner and group names), a bare `echo` in seal's, which ends the line after
-  `head -c`, and tmux in whisper's, which runs the two sides of a chat in two panes.
+  `head -c`, an `echo` in diffcp's, which changes a sample between two runs, and tmux in
+  whisper's, which runs the two sides of a chat in two panes.
 - Hidden setup (between `Hide` and `Show`) uses shell built-ins such as `export`, `cd`, and
   `printf`, plus `sleep`, `clear`, `mkdir`, `chmod`, `timeout`, `tmux`, and our own tools,
   never `cat`, `head`, `tail`, `touch`, or `wc`: the prologue puts our binaries first on PATH, so
@@ -68,7 +69,8 @@ The rules:
   hidden setup ends with `clear`, and splits any text a later `Wait` looks for across a
   `printf` argument.
 - A background process a tape starts runs under `timeout` (whurl's `https` for 45 seconds,
-  each of mqtt's posts for 10), so a failed recording doesn't leave it running.
+  each of mqtt's posts for 10, diffcp's demo server for 120), so a failed recording doesn't
+  leave it running.
 - A shell a tape starts itself (a tmux pane) runs `bash --norc --noprofile` with `PS1` set.
   A login shell prints the distribution's banner and sets a prompt holding the user and host
   names. tmux runs on its own socket with no config, its status bar off (it shows the host
@@ -134,6 +136,13 @@ Build into a Linux-side target folder, so the Linux binaries never mix with the 
 export CARGO_TARGET_DIR="$HOME/rt-target"
 cargo build -p b64 -p guid -p ts --locked
 bash .demos/record.sh cli tool-b64 tool-guid tool-timestamp
+```
+
+The diffcp tape also needs `diffcp-demo-server`, an SSH server on 127.0.0.1:2222. It is behind the `demo`
+feature, so a build of the workspace leaves it out. Build it with this command before you record the tape:
+
+```bash
+cargo build -p diffcp --features demo --locked
 ```
 
 `record.sh` prints one line per tape:
@@ -299,8 +308,8 @@ records the same tapes and clips on a clean runner, so anyone can re-record with
 WSL, and its runs show the pipeline still works. Start it from the Actions tab or with
 `gh workflow run demos.yml`, optionally passing tool folders in the `tools` input; GitHub
 offers a manual run only once the workflow is on the default branch.
-It builds the workspace, records the tapes and then the browser clips (the clips still run
-when a tape failed), and uploads a `demos` artifact holding the runs' `gifs/` and `logs/`.
+It builds the workspace and diffcp's demo server, records the tapes and then the browser clips
+(the clips still run when a tape failed), and uploads a `demos` artifact holding the runs' `gifs/` and `logs/`.
 The desktop tools' Rune scripts record on Windows only, not in the workflow.
 
 Before committing a GIF, step through it frame by frame and check that nothing in it should

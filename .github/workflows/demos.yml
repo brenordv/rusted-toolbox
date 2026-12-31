@@ -39,6 +39,10 @@ jobs:
         run: sudo apt-get install -y mosquitto tmux
       - name: Build the workspace
         run: cargo build --workspace --locked
+      # The diffcp tape copies to this server on 127.0.0.1. It is behind a feature, so the
+      # workspace build leaves it out.
+      - name: Build the demo server of diffcp
+        run: cargo build -p diffcp --features demo --bin diffcp-demo-server --locked
       # With an empty `path`, the action installs VHS, ttyd, and ffmpeg and records nothing.
       - uses: charmbracelet/vhs-action@f6d7db07a432fcd3b06772628d36a57f96d95dcf # v2.1.1
         with:

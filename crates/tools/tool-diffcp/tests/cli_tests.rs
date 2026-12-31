@@ -4,6 +4,10 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::tempdir;
 
+#[cfg(all(unix, feature = "demo"))]
+#[path = "cli_tests/with_a_server.rs"]
+mod with_a_server;
+
 const EXE: &str = env!("CARGO_BIN_EXE_diffcp");
 
 /// Runs diffcp with `home` as the home folder and without an SSH agent, so a run never uses the keys of
