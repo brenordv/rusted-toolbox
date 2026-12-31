@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- New `string_utils::count_phrase`: a count with thousands separators and the noun that fits it, such as
+  "1 package" or "1,000 packages". It moved here from `dep-check-core`, with its test, because `diffcp` needs
+  it too.
+
 ## 3.1.0
 - Added `string_utils::sentence`: the text with its first letter capitalized. Moved from eh-gui.
 - Added `string_utils::cut_at_char_boundary`: the longest start of a text that fits a byte limit

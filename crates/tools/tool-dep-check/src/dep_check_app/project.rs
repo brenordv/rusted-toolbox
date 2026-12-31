@@ -5,6 +5,7 @@ use super::{Deps, RunEnd, write_report};
 use crate::cli_utils::TOOL;
 use crate::models::{ExitCode, Format};
 use anyhow::{Context, Result, bail};
+use common_utils::string_utils::count_phrase;
 use dep_check_core::ecosystem::Ecosystem;
 use dep_check_core::engine::CheckRequest;
 use dep_check_core::offline::OfflineUse;
@@ -12,7 +13,7 @@ use dep_check_core::project_files::scan::Unreadable;
 use dep_check_core::project_files::{
     FileRead, MAX_WALKED_ENTRIES, Reached, group, read_file, scan, shown_path,
 };
-use dep_check_core::render::{count_phrase, source_phrase, text_report};
+use dep_check_core::render::{source_phrase, text_report};
 use dep_check_core::report::{Outcome, PackageStatus, Report};
 use serde::Serialize;
 use std::io::{Read, Write};

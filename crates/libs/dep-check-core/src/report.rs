@@ -5,8 +5,8 @@ use crate::advisory::{AdvisoryKind, Cvss, Epss, Severity, SourceName};
 use crate::ecosystem::Ecosystem;
 use crate::http::SourceFailure;
 use crate::offline::OfflineUse;
-use crate::render::count_phrase;
 use chrono::{DateTime, Utc};
+use common_utils::string_utils::count_phrase;
 use serde::Serialize;
 use std::collections::BTreeMap;
 

@@ -5,7 +5,7 @@ use crate::progress::Progress;
 use anyhow::{Error, anyhow};
 use common_cli::status_output::StatusOutput;
 use common_utils::string_utils::{
-    escape_for_terminal_display, format_bytes_to_string, format_thousands,
+    count_phrase, escape_for_terminal_display, format_bytes_to_string, format_thousands,
 };
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -214,8 +214,7 @@ impl<W: Write> Report<W> {
 
 /// `count` with the right form of "file".
 pub fn count_files(count: u64) -> String {
-    let noun = if count == 1 { "file" } else { "files" };
-    format!("{} {noun}", format_thousands(count))
+    count_phrase(count, "file", "files")
 }
 
 #[cfg(test)]

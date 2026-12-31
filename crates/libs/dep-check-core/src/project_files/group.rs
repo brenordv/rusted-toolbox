@@ -3,7 +3,7 @@
 use super::FileRead;
 use crate::ecosystem::Ecosystem;
 use crate::package::PackageSpec;
-use crate::render::count_phrase;
+use common_utils::string_utils::count_phrase;
 use std::collections::HashSet;
 
 /// The most packages one ecosystem may hold after duplicates are dropped.
