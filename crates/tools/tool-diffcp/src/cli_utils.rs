@@ -1,10 +1,13 @@
 use crate::models::{CopyConfig, shown_path};
 use crate::remote_target::RemoteTarget;
-use clap::Parser;
+use anyhow::Context;
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser};
 use common_cli::common_tool_args::CommonToolArgs;
 use common_cli::header_format::format_config_item;
 use common_utils::string_utils::escape_for_terminal_display;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 /// The variable that holds the name of the logged-in user.
 #[cfg(windows)]
@@ -12,25 +15,44 @@ const USER_VARIABLE: &str = "USERNAME";
 #[cfg(not(windows))]
 const USER_VARIABLE: &str = "USER";
 
-/// Copy a file to a remote machine over SSH.
+const USAGE: &str = "diffcp [OPTIONS] <SOURCE>... <DESTINATION>";
+
+/// Copy files and folders to a remote machine over SSH.
 ///
-/// The file is written in place. A file that exists on the server is overwritten. The tool never
+/// Each file is written in place. A file that exists on the server is overwritten. The tool never
 /// deletes or renames a file on the server.
 #[derive(Parser, Debug)]
-#[command(author, version, about, long_about, arg_required_else_help = true)]
+#[command(
+    author,
+    version,
+    about,
+    long_about,
+    override_usage = USAGE,
+    arg_required_else_help = true
+)]
 struct CliArgs {
-    /// The local file to copy
-    #[arg(value_name = "SOURCE")]
-    source: PathBuf,
-
-    /// Where to copy it: `[user@]host:[path]`
+    // One list for both, because clap takes a SOURCE in front of an option as the DESTINATION when they
+    // are two arguments.
+    /// The local files and folders to copy, then the destination: `[user@]host:[path]`
     ///
-    /// The path is a folder when it ends in `/`, or when it is a folder on the server. Otherwise it is
-    /// the name of the new file. An empty path and `~` are your home folder on the server. Put an IPv6
+    /// A SOURCE that is a folder needs `--recursive`. `docs` goes to the folder `docs` in the
+    /// destination. `docs/` puts the content of the folder in the destination itself.
+    ///
+    /// The path of the DESTINATION is a folder. When it does not exist, the tool creates its last
+    /// folder. For only one file, the path is the new name of the file, unless it ends in `/` or is a
+    /// folder on the server. An empty path and `~` are your home folder on the server. Put an IPv6
     /// address in brackets: `user@[::1]:/path`. Without `user@`, the tool uses the name of the local
     /// user.
-    #[arg(value_name = "DESTINATION", value_parser = parse_destination)]
-    destination: RemoteTarget,
+    #[arg(value_name = "PATH", required = true)]
+    paths: Vec<PathBuf>,
+
+    /// Copy folders with everything in them
+    #[arg(short, long)]
+    recursive: bool,
+
+    /// Set the modification time of each copied file to the local one
+    #[arg(short, long)]
+    preserve_timestamp: bool,
 
     /// SSH port of the server
     #[arg(
@@ -50,23 +72,53 @@ struct CliArgs {
     common: CommonToolArgs,
 }
 
-fn parse_destination(text: &str) -> anyhow::Result<RemoteTarget> {
+/// Reads the command line `line`, which starts with the name of the program.
+///
+/// # Errors
+/// When the line is wrong, or asks for the help or the version.
+fn parse(
+    line: impl IntoIterator<Item = impl Into<OsString> + Clone>,
+) -> Result<(CopyConfig, CommonToolArgs), clap::Error> {
+    let args = CliArgs::try_parse_from(line)?;
+    let wrong = |kind, text: &str| CliArgs::command().error(kind, text);
+
+    let mut sources = args.paths;
+    let destination = sources.pop().filter(|_| !sources.is_empty());
+    let Some(destination) = destination else {
+        return Err(wrong(
+            ErrorKind::MissingRequiredArgument,
+            "give at least one <SOURCE>, and the <DESTINATION> after it",
+        ));
+    };
+    let destination = parse_destination(&destination).map_err(|error| {
+        let shown = shown_path(&destination);
+        let text = format!("invalid value '{shown}' for '<DESTINATION>': {error}");
+        wrong(ErrorKind::ValueValidation, &text)
+    })?;
+
+    let config = CopyConfig {
+        sources,
+        destination,
+        port: args.port,
+        identity: args.identity,
+        recursive: args.recursive,
+        preserve_timestamp: args.preserve_timestamp,
+        verbose: args.common.verbose,
+    };
+    Ok((config, args.common))
+}
+
+fn parse_destination(text: &Path) -> anyhow::Result<RemoteTarget> {
+    let text = text.to_str().context("it is not valid UTF-8")?;
     RemoteTarget::parse(text, std::env::var(USER_VARIABLE).ok())
 }
 
 /// Parses the command line, starts the logging, and returns the settings of the run. A wrong command
 /// line prints its error and ends the program with exit code 2.
 pub fn initialize() -> CopyConfig {
-    let args = CliArgs::parse();
-    let config = CopyConfig {
-        source: args.source,
-        destination: args.destination,
-        port: args.port,
-        identity: args.identity,
-        verbose: args.common.verbose,
-    };
+    let (config, common) = parse(std::env::args_os()).unwrap_or_else(|error| error.exit());
 
-    args.common.app_boot_up(
+    common.app_boot_up(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
         true,
@@ -80,10 +132,9 @@ fn print_header(config: &CopyConfig) {
     let path = escape_for_terminal_display(&config.destination.path);
     let identity = config.identity.as_deref().map(shown_path);
 
-    println!(
-        "{}",
-        format_config_item("Source", shown_path(&config.source))
-    );
+    for source in &config.sources {
+        println!("{}", format_config_item("Source", shown_path(source)));
+    }
     println!(
         "{}",
         format_config_item("Server", config.destination.account())
@@ -94,14 +145,21 @@ fn print_header(config: &CopyConfig) {
         "{}",
         format_config_item("Identity", identity.as_deref().unwrap_or("(default keys)"))
     );
+    println!("{}", format_config_item("Recursive", config.recursive));
+    println!(
+        "{}",
+        format_config_item("Preserve timestamp", config.preserve_timestamp)
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
-    use clap::error::ErrorKind;
     use rstest::rstest;
+
+    fn config(line: &[&str]) -> CopyConfig {
+        parse(line).unwrap().0
+    }
 
     #[test]
     fn cli_definition_has_no_conflicting_flags() {
@@ -110,18 +168,37 @@ mod tests {
 
     #[test]
     fn defaults_are_applied() {
-        let args = CliArgs::try_parse_from(["diffcp", "a.txt", "ana@host:/srv"]).unwrap();
+        let config = config(&["diffcp", "a.txt", "ana@host:/srv"]);
 
-        assert_eq!(args.source, PathBuf::from("a.txt"));
-        assert_eq!(args.destination.host, "host");
-        assert_eq!(args.port, 22);
-        assert_eq!(args.identity, None);
-        assert!(!args.common.verbose);
+        assert_eq!(config.sources, [PathBuf::from("a.txt")]);
+        assert_eq!(config.destination.host, "host");
+        assert_eq!(config.port, 22);
+        assert_eq!(config.identity, None);
+        assert!(!config.recursive);
+        assert!(!config.preserve_timestamp);
+        assert!(!config.verbose);
+    }
+
+    #[rstest]
+    #[case::options_first(&["diffcp", "-r", "-p", "a.txt", "docs/", "ana@host:/srv"])]
+    #[case::options_between(&["diffcp", "a.txt", "-r", "docs/", "-p", "ana@host:/srv"])]
+    #[case::options_last(&["diffcp", "a.txt", "docs/", "ana@host:/srv", "-r", "-p"])]
+    #[case::long_options(&[
+        "diffcp", "a.txt", "docs/", "--recursive", "--preserve-timestamp", "ana@host:/srv"
+    ])]
+    fn the_last_path_is_the_destination_and_the_others_are_sources(#[case] line: &[&str]) {
+        let config = config(line);
+
+        let sources = [PathBuf::from("a.txt"), PathBuf::from("docs/")];
+        assert_eq!(config.sources, sources);
+        assert_eq!(config.destination.path, "/srv");
+        assert!(config.recursive);
+        assert!(config.preserve_timestamp);
     }
 
     #[test]
     fn port_and_identity_are_read() {
-        let args = CliArgs::try_parse_from([
+        let config = config(&[
             "diffcp",
             "-P",
             "2222",
@@ -129,31 +206,53 @@ mod tests {
             "key-file",
             "a.txt",
             "ana@host:",
-        ])
-        .unwrap();
+        ]);
 
-        assert_eq!(args.port, 2222);
-        assert_eq!(args.identity, Some(PathBuf::from("key-file")));
+        assert_eq!(config.port, 2222);
+        assert_eq!(config.identity, Some(PathBuf::from("key-file")));
     }
 
     #[rstest]
-    #[case::no_destination(&["diffcp", "a.txt"], ErrorKind::MissingRequiredArgument)]
+    #[case::only_a_source(&["diffcp", "a.txt"], ErrorKind::MissingRequiredArgument)]
+    #[case::only_a_destination(&["diffcp", "ana@host:"], ErrorKind::MissingRequiredArgument)]
     #[case::local_destination(&["diffcp", "a.txt", "some/folder"], ErrorKind::ValueValidation)]
     #[case::port_zero(&["diffcp", "-P", "0", "a.txt", "ana@host:"], ErrorKind::ValueValidation)]
-    fn a_wrong_command_line_is_a_usage_error(#[case] args: &[&str], #[case] kind: ErrorKind) {
-        let error = CliArgs::try_parse_from(args).unwrap_err();
+    fn a_wrong_command_line_is_a_usage_error(#[case] line: &[&str], #[case] kind: ErrorKind) {
+        let error = parse(line).unwrap_err();
 
         assert_eq!(error.kind(), kind);
         assert_eq!(error.exit_code(), 2);
     }
 
-    #[test]
-    fn a_wrong_destination_says_what_it_must_be() {
-        let error = CliArgs::try_parse_from(["diffcp", "a.txt", "some/folder"]).unwrap_err();
+    #[rstest]
+    #[case::one_path(
+        &["diffcp", "a.txt"],
+        "error: give at least one <SOURCE>, and the <DESTINATION> after it"
+    )]
+    #[case::one_source(
+        &["diffcp", "a.txt", "some\u{1b}/folder"],
+        r"error: invalid value 'some\u{1b}/folder' for '<DESTINATION>': the destination must be `user@host:/path`"
+    )]
+    #[case::two_sources(
+        &["diffcp", "ana@host:", "a.txt", "b.txt"],
+        "error: invalid value 'b.txt' for '<DESTINATION>': the destination must be `user@host:/path`"
+    )]
+    fn the_error_names_the_wrong_part_of_the_line(#[case] line: &[&str], #[case] expected: &str) {
+        let error = parse(line).unwrap_err().to_string();
 
-        assert!(
-            error.to_string().contains("must be `user@host:/path`"),
-            "{error}"
-        );
+        assert!(error.starts_with(expected), "{error}");
+        assert!(error.contains("Usage: diffcp [OPTIONS] <SOURCE>... <DESTINATION>"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_destination_that_is_not_utf8_is_a_usage_error() {
+        use std::os::unix::ffi::OsStringExt;
+        let destination = OsString::from_vec(b"ana@host:/caf\xe9".to_vec());
+
+        let error = parse(["diffcp".into(), "a.txt".into(), destination]).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
+        assert!(error.to_string().contains("not valid UTF-8"), "{error}");
     }
 }

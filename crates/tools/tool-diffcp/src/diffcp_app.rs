@@ -1,39 +1,62 @@
-//! One run of diffcp: look at the source, connect, look at the destination, copy.
+//! One run of diffcp: look at the sources, connect, look at the server, create folders, copy files.
 
 use crate::connection::login::KeyFile;
-use crate::connection::{Connection, Environment};
-use crate::destination::{full_path, join, must_be_a_folder};
-use crate::local_scan::read_source;
-use crate::models::{CopyConfig, CopyReason, LocalFile, RemoteEntry, RemoteFile};
-use crate::remote_listing::{home_folder, look_up};
+use crate::connection::{Connection, Environment, Failure};
+use crate::destination::{full_path, must_be_a_folder, split_last};
+use crate::local_scan::{LocalTree, scan};
+use crate::models::{CopyConfig, RemoteEntry};
+use crate::remote_listing::{Existing, find_existing, home_folder, look_up};
 use crate::report::Report;
-use crate::upload::{CopyFailure, upload};
+use crate::tree_copy::TreeCopy;
 use anyhow::{Error, Result, anyhow};
+use common_capture::cancel::flag_set;
 use common_cli::stream_run::RunResult;
 use common_utils::string_utils::escape_for_terminal_display;
 use russh_sftp::client::SftpSession;
 use std::io::Write;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 
-/// Copies the source of `config` to its destination. Prints the lines about the copy to `out`, and logs
-/// every error, the one that ends the run included.
-pub async fn run<W: Write>(config: &CopyConfig, environment: &Environment, out: W) -> RunResult {
+/// How a run ended that no error stopped.
+enum End {
+    Complete,
+    Interrupted,
+}
+
+/// Copies the sources of `config` to its destination. Prints the lines about the copy to `out`, and
+/// logs every error, the one that ends the run included.
+///
+/// Calls `watch_for_ctrl_c` after the login. The run stops when the flag that it returns is set.
+pub async fn run<W: Write>(
+    config: &CopyConfig,
+    environment: &Environment,
+    out: W,
+    watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
+) -> RunResult {
     let mut report = Report::new(out, config.verbose);
-    match copy(config, environment, &mut report).await {
-        Ok(()) => {
+    match copy(config, environment, &mut report, watch_for_ctrl_c).await {
+        Ok(End::Complete) => {
             report.finish();
             RunResult::completed(report.all_ok())
         }
-        Err(failure) => {
-            error!("{failure:#}");
+        Ok(End::Interrupted) => {
+            warn!("Stopping");
+            report.close_incomplete_files();
+            report.stopped_early();
+            RunResult::interrupted()
+        }
+        Err(error) => {
+            report.close_incomplete_files();
+            error!("{error:#}");
             report.stopped_early();
             RunResult::completed(false)
         }
     }
 }
 
-/// Does the work of [`run`]. An error of the file itself goes to `report`.
+/// Does the work of [`run`]. An error of a file or folder goes to `report`.
 ///
 /// # Errors
 /// With the error that ends the run.
@@ -41,132 +64,156 @@ async fn copy<W: Write>(
     config: &CopyConfig,
     environment: &Environment,
     report: &mut Report<W>,
-) -> Result<()> {
-    let source = read_source(&config.source)?;
+    watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
+) -> Result<End> {
+    let tree = scan_sources(config, report)?;
     let identity = config.identity.as_deref().map(KeyFile::read).transpose()?;
 
     let mut connection =
         Connection::open(&config.destination, config.port, identity, environment).await?;
-    let sftp = connection.open_sftp().await?;
-
-    match copy_file(&sftp, &source, &config.destination.path, report).await {
-        Ok(bytes) => report.copied(bytes),
-        Err(Failure::Destination(error)) => return Err(error),
-        Err(Failure::Copy(CopyFailure::Untouched(error) | CopyFailure::Incomplete(error))) => {
-            report.failed(&error);
+    let ctrl_c = watch_for_ctrl_c();
+    let work = async {
+        let sftp = connection.open_sftp().await?;
+        match copy_tree(&sftp, config, tree, report).await {
+            Ok(()) => Ok(End::Complete),
+            Err(Failure::Step(error)) => Err(error),
+            Err(Failure::Connection(error)) => Err(connection.lost(error).await),
         }
-        Err(Failure::Copy(CopyFailure::NotStarted(error))) => {
-            return Err(connection.lost(error).await);
-        }
-        Err(Failure::Copy(CopyFailure::CutOff { incomplete, lost })) => {
-            report.failed(&incomplete);
-            return Err(connection.lost(lost).await);
-        }
-    }
-    Ok(())
-}
-
-/// Why [`copy_file`] failed.
-enum Failure {
-    /// Nothing can be copied to this destination.
-    Destination(Error),
-    Copy(CopyFailure),
-}
-
-impl From<CopyFailure> for Failure {
-    fn from(failure: CopyFailure) -> Self {
-        Self::Copy(failure)
-    }
-}
-
-/// The path on the server that `source` gets with `destination`, the path as it is on the command line.
-/// Also returns the file that the server has there.
-async fn find_target(
-    sftp: &SftpSession,
-    source: &LocalFile,
-    destination: &str,
-) -> Result<(String, Option<RemoteFile>), Failure> {
-    let home = home_folder(sftp).await.map_err(|failure| match failure {
-        // Without the home folder, the path of no file is known.
-        CopyFailure::Untouched(error) => Failure::Destination(error),
-        other => Failure::Copy(other),
-    })?;
-    let mut path = full_path(&home, destination);
-    debug!(path = %escape_for_terminal_display(&path), "destination");
-
-    let mut entry = look_up(sftp, &path).await?;
-    let shown = escape_for_terminal_display(&path);
-    match entry {
-        RemoteEntry::Folder => {
-            path = join(&path, &source.name);
-            entry = look_up(sftp, &path).await?;
-        }
-        RemoteEntry::Missing if must_be_a_folder(destination) => {
-            return Err(Failure::Destination(anyhow!(
-                "the folder {shown} does not exist on the server"
-            )));
-        }
-        RemoteEntry::File(_) if must_be_a_folder(destination) => {
-            return Err(Failure::Destination(anyhow!(
-                "{shown} on the server is a file, and the destination must be a folder"
-            )));
-        }
-        RemoteEntry::Missing | RemoteEntry::File(_) => {}
-    }
-
-    match entry {
-        RemoteEntry::Missing => Ok((path, None)),
-        RemoteEntry::File(file) => Ok((path, Some(file))),
-        RemoteEntry::Folder => Err(Failure::Copy(CopyFailure::Untouched(anyhow!(
-            "cannot copy {} to {} on the server: there is a folder with that name",
-            source.shown_path(),
-            escape_for_terminal_display(&path)
-        )))),
-    }
-}
-
-/// Copies `source` to `destination`, the path as it is on the command line, and returns the number of
-/// bytes.
-async fn copy_file<W: Write>(
-    sftp: &SftpSession,
-    source: &LocalFile,
-    destination: &str,
-    report: &mut Report<W>,
-) -> Result<u64, Failure> {
-    let (path, existing) = find_target(sftp, source, destination).await?;
-    let reason = match existing {
-        None => CopyReason::New,
-        Some(_) => CopyReason::Overwrites,
     };
-    debug!(
-        file = %source.shown_path(),
-        path = escape_for_terminal_display(&path),
-        decision = "copy",
-        %reason,
-        local_size = source.size,
-        local_time = source.modified,
-        server_size = existing.as_ref().and_then(|file| file.size),
-        server_time = existing.as_ref().and_then(|file| file.modified),
-        "file decided"
-    );
-    report.decided(1);
-    report.copying(source, reason);
+    tokio::select! {
+        biased;
+        end = work => end,
+        () = flag_set(&ctrl_c) => Ok(End::Interrupted),
+    }
+}
 
+/// Finds out what the sources hold. What cannot be copied goes to `report`.
+fn scan_sources<W: Write>(config: &CopyConfig, report: &mut Report<W>) -> Result<LocalTree> {
     let started = Instant::now();
     debug!(
-        step = "upload",
-        files = 1,
-        bytes = source.size,
+        step = "scan",
+        sources = config.sources.len(),
         "step started"
     );
-    let bytes = upload(sftp, source, &path, existing.as_ref()).await?;
+    let tree = scan(&config.sources, config.recursive)?;
     debug!(
-        step = "upload",
-        bytes,
+        step = "scan",
+        files = tree.files.len(),
+        bytes = tree.bytes(),
         elapsed_ms = started.elapsed().as_millis() as u64,
         "step ended"
     );
-    Ok(bytes)
+
+    report.skipped(tree.skipped);
+    for failure in &tree.failures {
+        report.failed(0, failure);
+    }
+    Ok(tree)
+}
+
+/// Copies `tree` to the destination of `config`.
+///
+/// # Errors
+/// [`Failure::Step`] when nothing can be copied to this destination.
+async fn copy_tree<W: Write>(
+    sftp: &SftpSession,
+    config: &CopyConfig,
+    mut tree: LocalTree,
+    report: &mut Report<W>,
+) -> Result<(), Failure> {
+    let home = home_folder(sftp).await?;
+    let mut destination = full_path(&home, &config.destination.path);
+    debug!(path = %escape_for_terminal_display(&destination), "destination");
+
+    let needs_folder = !tree.is_one_file || must_be_a_folder(&config.destination.path);
+    let existing = match find_target(sftp, &destination, needs_folder).await? {
+        Target::Folder => list_server(sftp, &destination, &tree).await?,
+        Target::NewFolder => Existing::new(),
+        Target::Unknown(error) => Existing::from([(String::new(), Err(error))]),
+        Target::OnlyFile(entry) => {
+            let (folder, name) = split_last(&destination);
+            let (folder, name) = (folder.to_owned(), name.to_owned());
+            tree.files[0].place.clone_from(&name);
+            destination = folder;
+            Existing::from([(String::new(), Ok(RemoteEntry::Folder)), (name, Ok(entry))])
+        }
+    };
+
+    TreeCopy::new(sftp, destination, config.preserve_timestamp, report)
+        .run(tree, existing)
+        .await
+}
+
+/// What the destination is for a run.
+enum Target {
+    /// A folder that exists.
+    Folder,
+    /// A folder that does not exist, in one that does.
+    NewFolder,
+    /// The new name of the only file, with what the server has there.
+    OnlyFile(RemoteEntry),
+    /// The server does not tell.
+    Unknown(Error),
+}
+
+/// Looks at `destination`, a full path.
+///
+/// # Errors
+/// [`Failure::Step`] when `destination` cannot be the folder that the run needs.
+async fn find_target(
+    sftp: &SftpSession,
+    destination: &str,
+    needs_folder: bool,
+) -> Result<Target, Failure> {
+    let entry = match look_up(sftp, destination).await {
+        Err(Failure::Step(error)) => return Ok(Target::Unknown(error)),
+        entry => entry?,
+    };
+    let shown = escape_for_terminal_display(destination);
+    match entry {
+        RemoteEntry::Folder => return Ok(Target::Folder),
+        file if !needs_folder => return Ok(Target::OnlyFile(file)),
+        RemoteEntry::File(_) => {
+            return Err(Failure::Step(anyhow!(
+                "{shown} on the server is a file, and the destination must be a folder"
+            )));
+        }
+        RemoteEntry::Missing => {}
+    }
+
+    let (parent, _) = split_last(destination);
+    match look_up(sftp, parent).await {
+        Ok(RemoteEntry::Folder) => Ok(Target::NewFolder),
+        Ok(_) => Err(Failure::Step(anyhow!(
+            "the folder {shown} cannot be created on the server: there is no folder {}, and the \
+             tool creates only the last folder of the destination",
+            escape_for_terminal_display(parent)
+        ))),
+        Err(Failure::Step(error)) => Ok(Target::Unknown(error)),
+        Err(lost) => Err(lost),
+    }
+}
+
+/// Looks for the files and folders of `tree` in `destination`, a folder on the server.
+async fn list_server(
+    sftp: &SftpSession,
+    destination: &str,
+    tree: &LocalTree,
+) -> Result<Existing, Failure> {
+    let started = Instant::now();
+    debug!(
+        step = "list",
+        files = tree.files.len(),
+        bytes = tree.bytes(),
+        "step started"
+    );
+    let existing = find_existing(sftp, destination, tree).await?;
+    debug!(
+        step = "list",
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "step ended"
+    );
+    Ok(existing)
 }
 
 #[cfg(test)]

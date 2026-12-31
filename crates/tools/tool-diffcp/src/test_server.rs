@@ -14,14 +14,15 @@ use russh_sftp::protocol::{
 use russh_sftp::server::StatusReply;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
 /// The folder where a login starts.
@@ -40,9 +41,13 @@ pub enum Operation {
     AgreeOnVersion,
     RealPath,
     Stat,
+    OpenFolder,
+    MakeFolder,
     Open,
     Write,
+    /// The end of a file or of a listing.
     Close,
+    SetTimes,
 }
 
 /// What the server does instead of its work.
@@ -67,12 +72,20 @@ pub enum Request {
     StartSftp,
     RealPath(String),
     Stat(String),
+    OpenFolder(String),
+    MakeFolder(String),
     Open {
         path: String,
         mode: Option<u32>,
     },
     Write(usize),
     Close,
+    /// Both times are in seconds since 1970.
+    SetTimes {
+        path: String,
+        accessed: Option<u32>,
+        modified: Option<u32>,
+    },
 }
 
 /// How a server behaves. The default takes [`PASSWORD`] and no key.
@@ -90,7 +103,8 @@ pub struct Setup {
     /// The text of each question, and whether the answer can be seen. The right answer to each is
     /// [`PASSWORD`].
     pub questions: Vec<(&'static str, bool)>,
-    pub faults: HashMap<Operation, Fault>,
+    /// What each fault hits: one operation, and only one full path when there is one.
+    pub faults: HashMap<(Operation, Option<&'static str>), Fault>,
 }
 
 impl Default for Setup {
@@ -111,9 +125,15 @@ impl Default for Setup {
 impl Setup {
     pub fn with_fault(operation: Operation, fault: Fault) -> Self {
         Self {
-            faults: HashMap::from([(operation, fault)]),
+            faults: HashMap::from([((operation, None), fault)]),
             ..Self::default()
         }
+    }
+
+    /// Adds a fault for `operation` with the file or folder `path` only, a full path.
+    pub fn and_fault_at(mut self, operation: Operation, path: &'static str, fault: Fault) -> Self {
+        self.faults.insert((operation, Some(path)), fault);
+        self
     }
 
     pub fn with_user_key(key: &PrivateKey) -> Self {
@@ -129,15 +149,24 @@ struct Shared {
     setup: Setup,
     root: TempDir,
     requests: Mutex<Vec<Request>>,
+    /// Wakes the tests that wait for a request.
+    recorded: Notify,
 }
 
 impl Shared {
     fn record(&self, request: Request) {
         self.requests.lock().unwrap().push(request);
+        self.recorded.notify_waiters();
     }
 
     fn fault(&self, operation: Operation) -> Option<Fault> {
-        self.setup.faults.get(&operation).copied()
+        self.setup.faults.get(&(operation, None)).copied()
+    }
+
+    fn fault_at(&self, operation: Operation, path: &str) -> Option<Fault> {
+        let faults = self.setup.faults.iter();
+        let mut here = faults.filter(|((hit, only), _)| *hit == operation && *only == Some(path));
+        here.next().map(|(_, fault)| *fault)
     }
 
     /// The local place of `path` on the server.
@@ -169,6 +198,7 @@ impl TestServer {
             setup,
             root: tempfile::tempdir().unwrap(),
             requests: Mutex::default(),
+            recorded: Notify::new(),
         });
         fs::create_dir_all(shared.local_path(HOME)).unwrap();
 
@@ -229,6 +259,18 @@ impl TestServer {
     /// The requests so far, oldest first.
     pub fn requests(&self) -> Vec<Request> {
         self.shared.requests.lock().unwrap().clone()
+    }
+
+    /// Waits until the requests so far have what `enough` looks for.
+    pub async fn wait_for(&self, enough: impl Fn(&[Request]) -> bool) {
+        loop {
+            // It counts the requests that arrive after this line.
+            let next = self.shared.recorded.notified();
+            if enough(&self.requests()) {
+                return;
+            }
+            next.await;
+        }
     }
 }
 
@@ -404,7 +446,9 @@ impl server::Handler for SshSession {
         let sftp = SftpSession {
             shared: Arc::clone(&self.shared),
             ssh: session.handle(),
+            handles: 0,
             files: HashMap::new(),
+            listings: HashMap::new(),
         };
         russh_sftp::server::run(channel.into_stream(), sftp).await;
         Ok(())
@@ -414,19 +458,35 @@ impl server::Handler for SshSession {
 struct SftpSession {
     shared: Arc<Shared>,
     ssh: server::Handle,
-    /// The open files, by handle.
-    files: HashMap<Vec<u8>, File>,
+    /// How many handles there were.
+    handles: u64,
+    /// The open files and their full paths, by handle.
+    files: HashMap<Vec<u8>, (File, String)>,
+    /// The open listings, by handle. An answer takes all their names at once.
+    listings: HashMap<Vec<u8>, Vec<SftpFile>>,
 }
 
 impl SftpSession {
-    /// Records `request`, and does what the setup wants instead of `operation`.
-    async fn begin(&self, operation: Operation, request: Request) -> Result<(), StatusReply> {
-        self.shared.record(request);
-        self.fail_on_purpose(operation).await
+    fn new_handle(&mut self) -> Vec<u8> {
+        self.handles += 1;
+        self.handles.to_string().into_bytes()
     }
 
-    async fn fail_on_purpose(&self, operation: Operation) -> Result<(), StatusReply> {
-        match self.shared.fault(operation) {
+    /// Records `request`, and does what the setup wants instead of `operation` with `path`.
+    async fn begin(
+        &self,
+        operation: Operation,
+        path: &str,
+        request: Request,
+    ) -> Result<(), StatusReply> {
+        self.shared.record(request);
+        let fault = self.shared.fault(operation);
+        let fault = fault.or_else(|| self.shared.fault_at(operation, &full_path(path)));
+        self.fail_on_purpose(fault).await
+    }
+
+    async fn fail_on_purpose(&self, fault: Option<Fault>) -> Result<(), StatusReply> {
+        match fault {
             None => Ok(()),
             Some(Fault::Refuse(text)) => Err(StatusCode::Failure.with_message(text)),
             Some(Fault::Silence) => std::future::pending().await,
@@ -491,14 +551,15 @@ impl russh_sftp::server::Handler for SftpSession {
         _version: u32,
         _extensions: HashMap<String, String>,
     ) -> Result<Version, StatusReply> {
-        self.fail_on_purpose(Operation::AgreeOnVersion).await?;
+        let fault = self.shared.fault(Operation::AgreeOnVersion);
+        self.fail_on_purpose(fault).await?;
         Ok(Version::new())
     }
 
     async fn realpath(&mut self, id: u32, path: SftpString) -> Result<Name, StatusReply> {
         let path = path.to_string();
-        self.begin(Operation::RealPath, Request::RealPath(path.clone()))
-            .await?;
+        let request = Request::RealPath(path.clone());
+        self.begin(Operation::RealPath, &path, request).await?;
         Ok(Name {
             id,
             files: vec![SftpFile::dummy(full_path(&path))],
@@ -507,13 +568,75 @@ impl russh_sftp::server::Handler for SftpSession {
 
     async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, StatusReply> {
         let path = path.to_string();
-        self.begin(Operation::Stat, Request::Stat(path.clone()))
-            .await?;
+        let request = Request::Stat(path.clone());
+        self.begin(Operation::Stat, &path, request).await?;
         let metadata = fs::metadata(self.shared.local_path(&path)).map_err(refusal)?;
         Ok(Attrs {
             id,
             attrs: FileAttributes::from(&metadata),
         })
+    }
+
+    async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, StatusReply> {
+        let path = path.to_string();
+        let request = Request::OpenFolder(path.clone());
+        self.begin(Operation::OpenFolder, &path, request).await?;
+        let mut names = vec![SftpFile::dummy("."), SftpFile::dummy("..")];
+        for entry in fs::read_dir(self.shared.local_path(&path)).map_err(refusal)? {
+            let path = entry.map_err(refusal)?.path();
+            // Like OpenSSH, it says about a link that it is one.
+            let metadata = fs::symlink_metadata(&path).map_err(refusal)?;
+            let name = path.file_name().unwrap().to_str().unwrap();
+            names.push(SftpFile::new(name, FileAttributes::from(&metadata)));
+        }
+        let handle = self.new_handle();
+        self.listings.insert(handle.clone(), names);
+        Ok(Handle {
+            id,
+            handle: handle.into(),
+        })
+    }
+
+    async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, StatusReply> {
+        let files = std::mem::take(self.listings.get_mut(handle.as_ref()).unwrap());
+        if files.is_empty() {
+            return Err(StatusCode::Eof.into());
+        }
+        Ok(Name { id, files })
+    }
+
+    async fn mkdir(
+        &mut self,
+        id: u32,
+        path: SftpString,
+        _attributes: FileAttributes,
+    ) -> Result<Status, StatusReply> {
+        let path = path.to_string();
+        let request = Request::MakeFolder(path.clone());
+        self.begin(Operation::MakeFolder, &path, request).await?;
+        fs::create_dir(self.shared.local_path(&path)).map_err(refusal)?;
+        Ok(done(id))
+    }
+
+    async fn setstat(
+        &mut self,
+        id: u32,
+        path: SftpString,
+        attributes: FileAttributes,
+    ) -> Result<Status, StatusReply> {
+        let path = path.to_string();
+        let request = Request::SetTimes {
+            path: path.clone(),
+            accessed: attributes.atime,
+            modified: attributes.mtime,
+        };
+        self.begin(Operation::SetTimes, &path, request).await?;
+        let time = |seconds: Option<u32>| UNIX_EPOCH + Duration::from_secs(seconds.unwrap().into());
+        let times = FileTimes::new()
+            .set_accessed(time(attributes.atime))
+            .set_modified(time(attributes.mtime));
+        fs::set_times(self.shared.local_path(&path), times).map_err(refusal)?;
+        Ok(done(id))
     }
 
     async fn open(
@@ -528,12 +651,12 @@ impl russh_sftp::server::Handler for SftpSession {
             path: path.clone(),
             mode: attributes.permissions,
         };
-        self.begin(Operation::Open, request).await?;
+        self.begin(Operation::Open, &path, request).await?;
         let file = open_options(flags, attributes.permissions)
             .open(self.shared.local_path(&path))
             .map_err(refusal)?;
-        let handle = self.files.len().to_string().into_bytes();
-        self.files.insert(handle.clone(), file);
+        let handle = self.new_handle();
+        self.files.insert(handle.clone(), (file, path));
         Ok(Handle {
             id,
             handle: handle.into(),
@@ -547,16 +670,22 @@ impl russh_sftp::server::Handler for SftpSession {
         offset: u64,
         data: Vec<u8>,
     ) -> Result<Status, StatusReply> {
-        self.begin(Operation::Write, Request::Write(data.len()))
-            .await?;
-        let file = self.files.get_mut(handle.as_ref()).unwrap();
+        let path = &self.files[handle.as_ref()].1;
+        let request = Request::Write(data.len());
+        self.begin(Operation::Write, path, request).await?;
+        let (file, _) = self.files.get_mut(handle.as_ref()).unwrap();
         file.seek(SeekFrom::Start(offset)).map_err(refusal)?;
         file.write_all(&data).map_err(refusal)?;
         Ok(done(id))
     }
 
     async fn close(&mut self, id: u32, handle: SftpHandle) -> Result<Status, StatusReply> {
-        self.begin(Operation::Close, Request::Close).await?;
+        if self.listings.remove(handle.as_ref()).is_some() {
+            self.begin(Operation::Close, "", Request::Close).await?;
+            return Ok(done(id));
+        }
+        let path = &self.files[handle.as_ref()].1;
+        self.begin(Operation::Close, path, Request::Close).await?;
         self.files.remove(handle.as_ref()).unwrap();
         Ok(done(id))
     }

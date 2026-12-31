@@ -1,8 +1,7 @@
 use super::*;
-use crate::connection::Connection;
-use crate::local_scan::read_source;
-use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
-use crate::test_support::{Machine, PASSWORD, ed25519_key};
+use crate::models::{CopyReason, LocalFile};
+use crate::test_server::{Fault, Operation, Request, Setup};
+use crate::test_support::{Session, read_source};
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::fs;
@@ -13,32 +12,26 @@ const LARGE: usize = 3 * 1024 * 1024 + 17;
 
 const REMOTE: &str = "/home/tester/a.txt";
 
-/// A machine with an SFTP session.
-struct Session {
-    server: TestServer,
-    machine: Machine,
-    connection: Connection,
-    sftp: SftpSession,
-}
-
-async fn start(setup: Setup) -> Session {
-    let server = TestServer::start(setup).await;
-    let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
-    let mut connection = machine.connect(&server).await.unwrap();
-    let sftp = connection.open_sftp().await.unwrap();
-    Session {
-        server,
-        machine,
-        connection,
-        sftp,
+/// The copy of `local` to [`REMOTE`].
+fn to_remote(local: &LocalFile) -> FileCopy {
+    FileCopy {
+        local: local.clone(),
+        remote: REMOTE.to_owned(),
+        existing: None,
+        reason: CopyReason::New,
     }
 }
 
 impl Session {
+    /// Copies `local` to [`REMOTE`].
+    async fn copy(&self, local: &LocalFile) -> Result<u64, Failure> {
+        upload(&self.sftp, &to_remote(local), || {}).await
+    }
+
     /// Copies a local file with `content` to [`REMOTE`].
-    async fn upload(&self, content: &[u8]) -> Result<u64, CopyFailure> {
+    async fn upload(&self, content: &[u8]) -> Result<u64, Failure> {
         let local = read_source(&self.machine.write_file("a.txt", content)).unwrap();
-        upload(&self.sftp, &local, REMOTE, None).await
+        self.copy(&local).await
     }
 
     fn remote_file(&self) -> PathBuf {
@@ -51,18 +44,29 @@ fn bytes(size: usize) -> Vec<u8> {
     (0..size).map(|index| (index % 251) as u8).collect()
 }
 
-fn untouched(result: Result<u64, CopyFailure>) -> String {
+/// The error of a copy that failed on a connection that works.
+fn failed(result: Result<u64, Failure>) -> String {
     match result {
-        Err(CopyFailure::Untouched(error)) => format!("{error:#}"),
+        Err(Failure::Step(error)) => format!("{error:#}"),
         other => panic!("{other:?}"),
     }
 }
 
-fn incomplete(result: Result<u64, CopyFailure>) -> String {
-    match result {
-        Err(CopyFailure::Incomplete(error)) => format!("{error:#}"),
-        other => panic!("{other:?}"),
-    }
+/// The error of a copy that left the file on the server alone.
+fn untouched(result: Result<u64, Failure>) -> String {
+    let error = failed(result);
+    assert!(!error.contains("incomplete"), "{error}");
+    error
+}
+
+/// The error of a copy that left a part of the file on the server.
+fn incomplete(result: Result<u64, Failure>) -> String {
+    let error = failed(result);
+    assert!(
+        error.contains("The file is incomplete on the server"),
+        "{error}"
+    );
+    error
 }
 
 #[rstest]
@@ -72,7 +76,7 @@ fn incomplete(result: Result<u64, CopyFailure>) -> String {
 #[case::large(LARGE)]
 #[tokio::test]
 async fn the_bytes_of_a_new_file_arrive(#[case] size: usize) {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let content = bytes(size);
 
     let sent = session.upload(&content).await.unwrap();
@@ -84,7 +88,7 @@ async fn the_bytes_of_a_new_file_arrive(#[case] size: usize) {
 
 #[tokio::test]
 async fn a_longer_file_on_the_server_is_cut() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     fs::write(session.remote_file(), bytes(LARGE)).unwrap();
 
     session.upload(b"short").await.unwrap();
@@ -96,7 +100,7 @@ async fn a_longer_file_on_the_server_is_cut() {
 #[tokio::test]
 async fn a_new_file_gets_the_mode_and_an_old_one_keeps_its_own() {
     use std::os::unix::fs::PermissionsExt;
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("tool", "x");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o4700)).unwrap();
     let local = read_source(&path).unwrap();
@@ -108,24 +112,24 @@ async fn a_new_file_gets_the_mode_and_an_old_one_keeps_its_own() {
             & 0o7777
     };
 
-    upload(&session.sftp, &local, REMOTE, None).await.unwrap();
+    session.copy(&local).await.unwrap();
     assert_eq!(mode(), 0o700);
 
     fs::set_permissions(session.remote_file(), fs::Permissions::from_mode(0o640)).unwrap();
-    upload(&session.sftp, &local, REMOTE, None).await.unwrap();
+    session.copy(&local).await.unwrap();
     assert_eq!(mode(), 0o640);
 }
 
 #[tokio::test]
 async fn the_open_request_has_the_mode_of_the_local_file() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("a.txt", "x");
     let local = LocalFile {
         mode: Some(0o640),
         ..read_source(&path).unwrap()
     };
 
-    upload(&session.sftp, &local, REMOTE, None).await.unwrap();
+    session.copy(&local).await.unwrap();
 
     let opened = Request::Open {
         path: REMOTE.to_owned(),
@@ -140,13 +144,15 @@ async fn the_open_request_has_the_mode_of_the_local_file() {
 
 #[tokio::test]
 async fn a_local_file_that_cannot_be_opened_leaves_the_server_alone() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     fs::write(session.remote_file(), "old").unwrap();
     let path = session.machine.write_file("a.txt", "x");
     let local = read_source(&path).unwrap();
     fs::remove_file(&path).unwrap();
 
-    let error = untouched(upload(&session.sftp, &local, REMOTE, None).await);
+    let copy = to_remote(&local);
+    let result = upload(&session.sftp, &copy, || panic!("it is open on the server")).await;
+    let error = untouched(result);
 
     assert!(error.contains("failed to open the local file"), "{error}");
     assert!(error.contains("a.txt"), "{error}");
@@ -157,13 +163,13 @@ async fn a_local_file_that_cannot_be_opened_leaves_the_server_alone() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_local_file_that_cannot_be_read_is_incomplete_on_the_server() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("a.txt", "x");
     let local = read_source(&path).unwrap();
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
 
-    let error = incomplete(upload(&session.sftp, &local, REMOTE, None).await);
+    let error = incomplete(session.copy(&local).await);
 
     assert!(error.contains("failed to read the local file"), "{error}");
     assert!(error.contains("incomplete on the server"), "{error}");
@@ -179,15 +185,18 @@ async fn a_refused_open_speaks_of_a_read_only_file_only_when_the_mode_says_so(
     #[case] read_only: bool,
 ) {
     let fault = Fault::Refuse("Permission denied");
-    let session = start(Setup::with_fault(Operation::Open, fault)).await;
+    let session = Session::start(Setup::with_fault(Operation::Open, fault)).await;
     let local = read_source(&session.machine.write_file("a.txt", "x")).unwrap();
-    let existing = RemoteFile {
-        size: Some(1),
-        modified: None,
-        mode,
+    let copy = FileCopy {
+        existing: Some(RemoteFile {
+            size: Some(1),
+            modified: None,
+            mode,
+        }),
+        ..to_remote(&local)
     };
 
-    let error = untouched(upload(&session.sftp, &local, REMOTE, Some(&existing)).await);
+    let error = untouched(upload(&session.sftp, &copy, || {}).await);
 
     assert!(
         error.contains("failed to open the file on the server: Permission denied"),
@@ -206,7 +215,7 @@ async fn a_write_that_is_refused_late_is_incomplete(
     #[case] text: &'static str,
     #[case] shown: &str,
 ) {
-    let session = start(Setup::with_fault(Operation::Write, Fault::Refuse(text))).await;
+    let session = Session::start(Setup::with_fault(Operation::Write, Fault::Refuse(text))).await;
 
     let error = incomplete(session.upload(b"hello").await);
 
@@ -222,7 +231,7 @@ async fn a_write_that_is_refused_late_is_incomplete(
 #[tokio::test]
 async fn a_refused_write_of_a_large_file_is_incomplete() {
     let fault = Fault::Refuse("Failure");
-    let session = start(Setup::with_fault(Operation::Write, fault)).await;
+    let session = Session::start(Setup::with_fault(Operation::Write, fault)).await;
 
     let error = incomplete(session.upload(&bytes(LARGE)).await);
 
@@ -232,7 +241,7 @@ async fn a_refused_write_of_a_large_file_is_incomplete() {
 #[tokio::test]
 async fn a_refused_close_is_incomplete() {
     let fault = Fault::Refuse("Disk quota exceeded");
-    let session = start(Setup::with_fault(Operation::Close, fault)).await;
+    let session = Session::start(Setup::with_fault(Operation::Close, fault)).await;
 
     let error = incomplete(session.upload(b"hello").await);
 
@@ -248,23 +257,21 @@ async fn a_refused_close_is_incomplete() {
 #[case::write_of_a_large_file(Operation::Write, LARGE)]
 #[case::close(Operation::Close, 5)]
 #[tokio::test]
-async fn a_lost_connection_names_the_incomplete_file_and_the_reason(
+async fn a_lost_connection_is_no_failure_of_the_file_and_gives_the_reason(
     #[case] operation: Operation,
     #[case] size: usize,
 ) {
     let fault = Fault::HangUp("server is going down");
-    let mut session = start(Setup::with_fault(operation, fault)).await;
+    let mut session = Session::start(Setup::with_fault(operation, fault)).await;
+    let local = read_source(&session.machine.write_file("a.txt", bytes(size))).unwrap();
+    let mut is_open = false;
 
-    let (incomplete, lost) = match session.upload(&bytes(size)).await {
-        Err(CopyFailure::CutOff { incomplete, lost }) => (incomplete.to_string(), lost),
+    let lost = match upload(&session.sftp, &to_remote(&local), || is_open = true).await {
+        Err(Failure::Connection(lost)) => lost,
         other => panic!("{other:?}"),
     };
 
-    assert!(incomplete.contains(REMOTE), "{incomplete}");
-    assert!(
-        incomplete.contains("incomplete on the server"),
-        "{incomplete}"
-    );
+    assert!(is_open, "the file is incomplete on the server");
     assert_eq!(
         session.connection.lost(lost).await.to_string(),
         "the connection was lost: the server said: server is going down"
@@ -273,13 +280,13 @@ async fn a_lost_connection_names_the_incomplete_file_and_the_reason(
 
 #[tokio::test]
 async fn a_file_that_changed_its_size_gives_a_warning() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("a.txt", "first");
     let local = read_source(&path).unwrap();
     session.machine.write_file("a.txt", "second text");
     let log = LogCapture::start_with_log_records();
 
-    let sent = upload(&session.sftp, &local, REMOTE, None).await.unwrap();
+    let sent = session.copy(&local).await.unwrap();
 
     assert_eq!(sent, 11);
     let warnings = log.at("WARN", "");
@@ -289,12 +296,12 @@ async fn a_file_that_changed_its_size_gives_a_warning() {
 
 #[tokio::test]
 async fn a_file_that_got_shorter_is_incomplete() {
-    let session = start(Setup::default()).await;
+    let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("a.txt", "a long text");
     let local = read_source(&path).unwrap();
     session.machine.write_file("a.txt", "short");
 
-    let error = incomplete(upload(&session.sftp, &local, REMOTE, None).await);
+    let error = incomplete(session.copy(&local).await);
 
     assert!(error.contains("from 11 to 5 bytes"), "{error}");
     assert!(error.contains(REMOTE), "{error}");

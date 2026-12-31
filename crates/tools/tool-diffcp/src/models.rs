@@ -6,12 +6,16 @@ use std::path::{Path, PathBuf};
 /// The settings of one run.
 #[derive(Debug, Clone)]
 pub struct CopyConfig {
-    pub source: PathBuf,
+    pub sources: Vec<PathBuf>,
     pub destination: RemoteTarget,
     pub port: u16,
     /// The only private key to log in with.
     pub identity: Option<PathBuf>,
-    /// Whether to print one line for each file.
+    /// Whether a folder can be a source.
+    pub recursive: bool,
+    /// Whether each copied file gets the modification time of the local file.
+    pub preserve_timestamp: bool,
+    /// Whether to print one line for each file and folder.
     pub verbose: bool,
 }
 
@@ -19,8 +23,8 @@ pub struct CopyConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalFile {
     pub path: PathBuf,
-    /// The last part of the path.
-    pub name: String,
+    /// Where the file goes: its path below the destination folder, with `/` between the names.
+    pub place: String,
     pub size: u64,
     /// Whole seconds since 1970, rounded down.
     pub modified: Option<i64>,
@@ -33,6 +37,16 @@ impl LocalFile {
     pub fn shown_path(&self) -> String {
         shown_path(&self.path)
     }
+}
+
+/// A folder that the server must have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalFolder {
+    /// The folder on this machine. When several have the same place, it is the first one. `None` for
+    /// a destination folder with more than one source.
+    pub path: Option<PathBuf>,
+    /// Like [`LocalFile::place`]. Empty for the destination folder itself.
+    pub place: String,
 }
 
 /// A file on the server, with what the server tells about it.
@@ -69,7 +83,33 @@ impl Display for CopyReason {
     }
 }
 
+/// A file to copy, and its path on the server.
+#[derive(Debug, Clone)]
+pub struct FileCopy {
+    pub local: LocalFile,
+    /// The full path on the server.
+    pub remote: String,
+    /// The file that the server has there.
+    pub existing: Option<RemoteFile>,
+    pub reason: CopyReason,
+}
+
+impl FileCopy {
+    /// Both paths, safe to print.
+    pub fn paths(&self) -> String {
+        from_to(&self.local.shown_path(), &self.remote)
+    }
+}
+
 /// `path` as text that is safe to print in a terminal.
 pub fn shown_path(path: &Path) -> String {
     escape_for_terminal_display(&path.to_string_lossy())
+}
+
+/// The two ends of a copy, for an error. `from` must be safe to print.
+pub fn from_to(from: &str, remote: &str) -> String {
+    format!(
+        "{from} to {} on the server",
+        escape_for_terminal_display(remote)
+    )
 }

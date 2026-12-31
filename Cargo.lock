@@ -2031,8 +2031,10 @@ dependencies = [
  "anyhow",
  "aws-lc-rs",
  "clap",
+ "common-capture",
  "common-cli",
  "common-file-utils",
+ "common-signal-monitor",
  "common-utils",
  "futures-util",
  "rpassword",
@@ -2042,6 +2044,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "walkdir 3.1.1",
 ]
 
 [[package]]

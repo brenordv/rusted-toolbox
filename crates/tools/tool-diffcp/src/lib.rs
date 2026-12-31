@@ -1,4 +1,4 @@
-//! Copies files from this machine to a remote machine over SSH.
+//! Copies files and folders from this machine to a remote machine over SSH.
 
 pub mod cli_utils;
 pub mod connection;
@@ -9,6 +9,7 @@ pub mod models;
 pub mod remote_listing;
 pub mod remote_target;
 pub mod report;
+pub mod tree_copy;
 pub mod upload;
 
 #[cfg(test)]

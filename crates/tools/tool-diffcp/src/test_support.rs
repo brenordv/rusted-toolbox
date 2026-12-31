@@ -2,13 +2,16 @@
 
 use crate::connection::login::KeyFile;
 use crate::connection::{Answer, Connection, Environment, Limits, Prompt};
-use crate::test_server::TestServer;
+use crate::local_scan::scan;
+use crate::models::LocalFile;
+use crate::test_server::{Setup, TestServer};
 use anyhow::Result;
 use common_utils::string_utils::SecretString;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::certificate::{Builder, CertType};
 use russh::keys::ssh_key::private::RsaKeypair;
 use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
+use russh_sftp::client::SftpSession;
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
@@ -174,9 +177,20 @@ impl Machine {
         self
     }
 
-    /// Writes a file to the home folder.
+    /// Gives the user one more answer.
+    pub fn answer_again(&self, answer: &'static str) {
+        self.prompt.answers.lock().unwrap().push_back(answer);
+    }
+
+    /// The full path of `name` in the home folder.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.home.path().join(name)
+    }
+
+    /// Writes a file to the home folder, or to a folder below it that this call creates.
     pub fn write_file(&self, name: &str, content: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.home.path().join(name);
+        let path = self.path(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, content).unwrap();
         path
     }
@@ -219,6 +233,41 @@ impl Machine {
         )
         .await
     }
+}
+
+/// A server, and a machine that trusts it and whose user knows the password.
+pub async fn start(setup: Setup) -> (TestServer, Machine) {
+    let server = TestServer::start(setup).await;
+    let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
+    (server, machine)
+}
+
+/// A machine with an SFTP session on a server of its own.
+pub struct Session {
+    pub server: TestServer,
+    pub machine: Machine,
+    pub connection: Connection,
+    pub sftp: SftpSession,
+}
+
+impl Session {
+    pub async fn start(setup: Setup) -> Self {
+        let (server, machine) = start(setup).await;
+        let mut connection = machine.connect(&server).await.unwrap();
+        let sftp = connection.open_sftp().await.unwrap();
+        Self {
+            server,
+            machine,
+            connection,
+            sftp,
+        }
+    }
+}
+
+/// Looks at `path`, a source that is a file.
+pub fn read_source(path: &Path) -> Result<LocalFile> {
+    let mut tree = scan(&[path.to_owned()], false)?;
+    Ok(tree.files.remove(0))
 }
 
 /// The text of an error that must have happened.

@@ -2,7 +2,12 @@
 
 ## 1.0.0
 - Initial release.
-- Copies one file to a remote machine over SSH, with SFTP. The tool does not need the `ssh` program.
+- Copies files and folders to a remote machine over SSH, with SFTP. The tool does not need the `ssh` program.
+- Copies folders with `--recursive`. The end of the source decides whether a folder keeps its name: `docs` or
+  `docs/`.
+- Sets the modification time of each copied file to the local one with `--preserve-timestamp`.
+- One failed file does not stop the others. After an error or Ctrl+C, the tool names each file that is
+  incomplete on the server.
 - Checks the key of the server against the `known_hosts` file. It asks about a server that is not known, and
   it stops when the key is a different one.
 - Logs in with the keys of the SSH agent, the default key files, a key file that you name with
