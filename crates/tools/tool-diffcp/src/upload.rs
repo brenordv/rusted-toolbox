@@ -6,7 +6,7 @@ use anyhow::{Error, anyhow};
 use common_utils::string_utils::{escape_for_terminal_display, non_blank};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use std::fmt::Display;
 use std::io;
 use tokio::fs::File;
@@ -54,7 +54,14 @@ pub async fn upload(
     let mut target = sftp
         .open_with_flags_and_attributes(&*copy.remote, flags, attributes)
         .await
-        .map_err(|error| Failure::of_request(error, |text| refused_open(copy, &text)))?;
+        .map_err(|error| {
+            let is_plain_failure = matches!(
+                &error,
+                SftpError::Status(status) if status.status_code == StatusCode::Failure
+            );
+            let may_exist = copy.must_be_new && is_plain_failure;
+            Failure::of_request(error, |text| refused_open(copy, &text, may_exist))
+        })?;
 
     let mut piece = vec![0; PIECE_SIZE];
     let mut sent = 0;
@@ -149,11 +156,12 @@ fn write_failure(operation: &str, paths: &str, error: io::Error) -> Failure {
 
 /// The error of the request to open the file of `copy` that the server refused. A file of another owner
 /// gets the same answer as a read-only one, so the error speaks of a read-only file only when the known
-/// mode says so. The answer for a file that must be new and is not is a plain failure.
-fn refused_open(copy: &FileCopy, server_text: &str) -> Error {
+/// mode says so. `may_exist` tells that the file must be new and that the server answered with a plain
+/// failure, which is its answer for a file that exists.
+fn refused_open(copy: &FileCopy, server_text: &str, may_exist: bool) -> Error {
     let error = failed_to("open the file on the server", &copy.paths(), server_text);
     let mode = copy.existing.as_ref().and_then(|file| file.mode);
-    if copy.must_be_new {
+    if may_exist {
         anyhow!("{error}. The server may have a file with that name already")
     } else if mode.is_some_and(|mode| mode & 0o200 == 0) {
         anyhow!("{error}. The file on the server is read-only")

@@ -13,13 +13,6 @@ fn docs_config(server: &TestServer, machine: &Machine, compare: CompareMode) -> 
     }
 }
 
-/// Writes the file `path` with a modification time that is `seconds` after [`A_TIME`].
-fn write_with_time(path: &Path, content: &str, seconds: u64) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, content).unwrap();
-    set_modified(path, UNIX_EPOCH + Duration::from_secs(A_TIME + seconds));
-}
-
 fn opened_files(server: &TestServer) -> usize {
     let requests = server.requests().into_iter();
     requests
@@ -88,6 +81,14 @@ async fn start_with_differences() -> (TestServer, Machine) {
     (server, machine)
 }
 
+/// Checks the names and the content of files in the folder `docs` on the server.
+fn assert_docs(server: &TestServer, expected: [(&str, &str); 4]) {
+    for (name, content) in expected {
+        let path = server.local_path("docs").join(name);
+        assert_eq!(fs::read_to_string(path).unwrap(), content, "{name}");
+    }
+}
+
 /// The local file is older than the one on the server, and the server gets it all the same.
 #[tokio::test]
 async fn a_sync_copies_what_differs_and_says_why() {
@@ -108,15 +109,13 @@ async fn a_sync_copies_what_differs_and_says_why() {
     ] {
         assert!(seen.stdout.contains(line), "{line} in {}", seen.stdout);
     }
-    for (name, content) in [
+    let expected = [
         ("same", "other"),
         ("size", "local"),
         ("time", "local"),
         ("missing", "local"),
-    ] {
-        let path = server.local_path("docs").join(name);
-        assert_eq!(fs::read_to_string(path).unwrap(), content, "{name}");
-    }
+    ];
+    assert_docs(&server, expected);
 }
 
 #[tokio::test]
@@ -132,15 +131,13 @@ async fn ignore_existing_copies_only_what_is_missing() {
         "Copied 1 file (5 bytes), skipped 3, failed 0."
     );
     assert_eq!(seen.stdout.lines().count(), 2, "{}", seen.stdout);
-    for (name, content) in [
+    let expected = [
         ("same", "other"),
         ("size", "longer"),
         ("time", "other"),
         ("missing", "local"),
-    ] {
-        let path = server.local_path("docs").join(name);
-        assert_eq!(fs::read_to_string(path).unwrap(), content, "{name}");
-    }
+    ];
+    assert_docs(&server, expected);
 }
 
 #[rstest]
@@ -245,6 +242,25 @@ async fn ignore_existing_never_overwrites_a_file_that_appears_after_the_listing(
     assert!(!error.contains("incomplete"), "{error}");
     let content = fs::read(server.local_path("docs/a.txt")).unwrap();
     assert_eq!(content, b"other");
+}
+
+/// The server gives the reason, and it is not a file with that name.
+#[tokio::test]
+async fn ignore_existing_does_not_blame_another_file_for_a_missing_folder() {
+    let (server, machine) = start(Setup::default()).await;
+    let source = machine.write_file("a.txt", "local");
+    let config = CopyConfig {
+        compare: CompareMode::Missing,
+        ..config(&server, &source, "typo/b.txt")
+    };
+
+    let seen = run_and_watch(&config, &machine).await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    let error = &seen.errors[0];
+    assert!(error.contains("No such file"), "{error}");
+    assert!(!error.contains("already"), "{error}");
 }
 
 #[rstest]

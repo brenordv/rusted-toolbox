@@ -103,7 +103,8 @@ With more than one source, the destination is always a folder.
 - The tool knows a Windows server by the name that the server gives to its software. That name contains
   `Windows`.
 - A read-only file arrives as a read-only file. A later run cannot overwrite it, except for the user `root`.
-- On a server that ignores letter case, two files with names such as `a.txt` and `A.txt` become one file.
+- On a server that ignores letter case, two files with names such as `a.txt` and `A.txt` become one file. With
+  `--ignore-existing`, the server refuses the second one, and it counts as failed.
 
 ### Files that the server has already
 
@@ -140,7 +141,8 @@ local file that the tool is not able to open, or a server that refuses a write.
 
 Without `--preserve-timestamp`, a copied file has the time of the copy. With the option, the file has the
 modification time of the local file, in whole seconds. The tool sets the access time to the same value. SFTP
-has only times from 1970 to 2106. For another time, the tool prints a warning and does not set it.
+has only times from 1970 to 2106. For another time, the tool prints a warning and does not set it. Each run
+with `--sync` copies such a file again.
 
 ## Examples
 
@@ -241,9 +243,12 @@ one error. When a file has the name of a folder that the tool needs, or the reve
 and reports an error.
 
 The tool writes each file in place. If a copy stops in the middle, the server has only a part of that file.
-The error then says that the file is incomplete on the server. Run the same command again, but without
-`--ignore-existing`, because that option skips the incomplete file. A local file that gets shorter during the
-copy gives the same error.
+The error then says that the file is incomplete on the server. A local file that gets shorter during the copy
+gives the same error.
+
+Run the same command again to copy the incomplete file. With `--ignore-existing`, first delete that file on
+the server, because the option skips it. Do not leave the option out instead: the run then overwrites the files
+that the option protected.
 
 Press Ctrl+C to stop a run. After the login, the tool then names the file that is incomplete on the server,
 and it prints how many files it did not reach. Before the login, the tool ends without a message, and nothing

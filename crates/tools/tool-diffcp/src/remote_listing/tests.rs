@@ -10,30 +10,28 @@ use std::path::PathBuf;
 
 const FOLDER: &str = "/home/tester/docs";
 
-/// The folders that the server listed, in the order of the alphabet.
-fn listed(session: &Session) -> Vec<String> {
+/// The paths that `path_of` finds in the requests to the server, in the order of the alphabet.
+fn requested(session: &Session, path_of: fn(Request) -> Option<String>) -> Vec<String> {
     let requests = session.server.requests().into_iter();
-    let mut folders: Vec<String> = requests
-        .filter_map(|request| match request {
-            Request::OpenFolder(path) => Some(path),
-            _ => None,
-        })
-        .collect();
-    folders.sort_unstable();
-    folders
+    let mut paths: Vec<String> = requests.filter_map(path_of).collect();
+    paths.sort_unstable();
+    paths
 }
 
-/// The places that the tool asked about one by one, in the order of the alphabet.
+/// The folders that the server listed.
+fn listed(session: &Session) -> Vec<String> {
+    requested(session, |request| match request {
+        Request::OpenFolder(path) => Some(path),
+        _ => None,
+    })
+}
+
+/// The places that the tool asked about one by one.
 fn looked_up(session: &Session) -> Vec<String> {
-    let requests = session.server.requests().into_iter();
-    let mut places: Vec<String> = requests
-        .filter_map(|request| match request {
-            Request::Stat(path) => Some(path),
-            _ => None,
-        })
-        .collect();
-    places.sort_unstable();
-    places
+    requested(session, |request| match request {
+        Request::Stat(path) => Some(path),
+        _ => None,
+    })
 }
 
 /// Looks in the home folder on the server for what the `sources` hold.

@@ -40,17 +40,13 @@ fn sorted_lines(text: &str) -> Vec<&str> {
 async fn start_with_everything() -> (TestServer, Machine) {
     let (server, machine) = start(Setup::default()).await;
     machine.answer_again(PASSWORD);
-    let time = UNIX_EPOCH + Duration::from_secs(A_TIME);
     for file in ["same", "size", "folder", "file/x", "new/deep/y", "z"] {
-        let path = machine.write_file(&format!("docs/{file}"), "local");
-        set_modified(&path, time);
+        write_with_time(&machine.path("docs").join(file), "local", 0);
     }
     fs::create_dir_all(machine.path("docs/empty")).unwrap();
     fs::create_dir_all(server.local_path("docs/folder")).unwrap();
     for (file, content) in [("same", "other"), ("size", "longer"), ("file", "a file")] {
-        let path = server.local_path("docs").join(file);
-        fs::write(&path, content).unwrap();
-        set_modified(&path, time);
+        write_with_time(&server.local_path("docs").join(file), content, 0);
     }
     (server, machine)
 }

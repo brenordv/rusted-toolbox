@@ -133,6 +133,13 @@ fn set_modified(path: &Path, time: SystemTime) {
     file.set_modified(time).unwrap();
 }
 
+/// Writes the file `path` with a modification time that is `seconds` after [`A_TIME`].
+fn write_with_time(path: &Path, content: &str, seconds: u64) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+    set_modified(path, UNIX_EPOCH + Duration::from_secs(A_TIME + seconds));
+}
+
 /// Copies a local file `a.txt` with the text `hello` to `destination`.
 async fn copy_hello(server: &TestServer, machine: &Machine, destination: &str) -> Seen {
     let source = machine.write_file("a.txt", "hello");

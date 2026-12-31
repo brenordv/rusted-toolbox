@@ -65,7 +65,7 @@ struct CliArgs {
     #[arg(short, long)]
     ignore_existing: bool,
 
-    /// Show what a run would do, and change nothing
+    /// Show what a run would do, and change nothing on the server
     #[arg(short, long)]
     dry_run: bool,
 
