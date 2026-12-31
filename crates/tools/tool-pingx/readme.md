@@ -60,7 +60,8 @@ Notes:
 ## Exit codes
 - `0`: the run ended by itself, or the reader closed the output pipe. Lost packets do not change the code.
 - `1`: the run failed, for example because the host name has no address.
-- `130`: Ctrl+C stopped the run. pingx prints the final statistics first.
+- `130`: Ctrl+C stopped the run. pingx prints the final statistics first, except in template mode or
+  during the name lookup.
 
 ## Output Modes
 - default: Human readable per-packet lines and final summary

@@ -24,7 +24,8 @@
 - `test_writers` has `ClosedByInterrupt`, an output whose reader stops with the same Ctrl+C.
 - New module `status_output`: `StatusOutput` shows progress text for a tool whose product is a file.
   A stdout that fails turns the text off and never ends the run. The code comes from `csv-split`.
-- `broken_pipe::write_line` writes one line and flushes it.
+- `broken_pipe::write_and_flush` writes bytes and flushes them. `write_line` does the same for one
+  line.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

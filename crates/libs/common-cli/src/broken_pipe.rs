@@ -41,7 +41,15 @@ pub fn write_out<W: Write>(out: &mut W, bytes: &[u8]) -> Result<()> {
 /// # Errors
 /// Fails like [`write_out`] and [`flush_out`].
 pub fn write_line<W: Write>(out: &mut W, line: &str) -> Result<()> {
-    write_out(out, format!("{line}\n").as_bytes())?;
+    write_and_flush(out, format!("{line}\n").as_bytes())
+}
+
+/// Writes all bytes and flushes them.
+///
+/// # Errors
+/// Fails like [`write_out`] and [`flush_out`].
+pub fn write_and_flush<W: Write>(out: &mut W, bytes: &[u8]) -> Result<()> {
+    write_out(out, bytes)?;
     flush_out(out)
 }
 

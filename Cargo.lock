@@ -5150,6 +5150,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "common-capture",
  "common-cli",
  "common-signal-monitor",
  "common-utils",

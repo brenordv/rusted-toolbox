@@ -2,6 +2,7 @@ use crate::cli_utils::supplemental_header;
 use crate::models::{IpMode, OutputMode, PacketResult, PingxArgs, ResolvedTargetInfo};
 use anyhow::Result;
 use chrono::Timelike;
+use common_capture::cancel::flag_set;
 use common_cli::broken_pipe::{write_line, write_out};
 use common_cli::stream_run::{Interrupted, RunOutcome, check_shutdown, finish_run};
 use common_utils::string_utils::escape_for_terminal_display;
@@ -13,9 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use surge_ping::{Client, ConfigBuilder, ICMP, PingIdentifier, PingSequence};
 use tokio::time::{Duration, Instant, sleep};
 use tracing::debug;
-
-/// How often a wait that Ctrl+C can end looks at the shutdown flag.
-const SHUTDOWN_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Serialize)]
 struct JsonOutput<'a> {
@@ -137,7 +135,7 @@ fn should_print_supplemental(args: &PingxArgs) -> bool {
 }
 
 /// Pings the target and writes the results to `out`. A closed output pipe ends the run early, as
-/// does Ctrl+C, which still prints the final statistics.
+/// does Ctrl+C. After the first packet, Ctrl+C still writes the final statistics.
 ///
 /// # Errors
 /// Fails when the target cannot be resolved, when no ping socket can be opened, or when `out`
@@ -156,14 +154,9 @@ async fn until_shutdown<T>(
     shutdown: &AtomicBool,
     work: impl Future<Output = Result<T>>,
 ) -> Result<T> {
-    let stopped = async {
-        while !shutdown.load(Ordering::Relaxed) {
-            sleep(SHUTDOWN_POLL).await;
-        }
-    };
     tokio::select! {
         biased;
-        () = stopped => Err(Interrupted.into()),
+        () = flag_set(shutdown) => Err(Interrupted.into()),
         result = work => result,
     }
 }
@@ -767,10 +760,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ctrl_c_during_the_name_lookup_ends_the_run_with_no_output() {
+        let shutdown = AtomicBool::new(true);
+        let mut out: Vec<u8> = Vec::new();
+
+        let outcome = run_ping(&fast_args(OutputMode::Default), &shutdown, &mut out)
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, RunOutcome::Interrupted);
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    }
+
+    #[tokio::test]
     async fn ctrl_c_ends_a_wait_that_has_no_end() {
         let shutdown = AtomicBool::new(false);
         let press_ctrl_c = async {
-            sleep(SHUTDOWN_POLL).await;
+            sleep(Duration::from_millis(10)).await;
             shutdown.store(true, Ordering::Relaxed);
         };
 

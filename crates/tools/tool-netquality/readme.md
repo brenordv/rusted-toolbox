@@ -50,9 +50,10 @@ Shared flags from the common CLI: `--app-header` (print the runtime header block
 `--log-to-file`, `--rotate-log-file-by-day`.
 
 ## Exit codes
-NetQuality runs until Ctrl+C, so it never exits with `0`.
+NetQuality runs until Ctrl+C, so a run never ends with `0`.
 
-- `1`: the start or a check failed.
+- `1`: the start failed, or NetQuality could not run a check or store its result. An outage does not
+  end the run.
 - `130`: Ctrl+C stopped the run. This is the normal end.
 
 ## Configuration loading

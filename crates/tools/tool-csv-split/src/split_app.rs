@@ -213,7 +213,12 @@ fn close_part(mut writer: BufWriter<impl Write>, name: &str) -> Result<()> {
 /// Prints one status line to stdout without ever failing the split, whose
 /// product is the part files.
 fn print_status(msg: &str) {
-    StatusOutput::new(std::io::stdout()).show(&format!("{msg}\n"));
+    write_status(std::io::stdout(), msg);
+}
+
+/// Shows one status line, the message plus a newline, on `output`.
+fn write_status(output: impl Write, msg: &str) {
+    StatusOutput::new(output).show(&format!("{msg}\n"));
 }
 
 /// The progress line: lines/second, data processed, parts written, and the
@@ -643,6 +648,15 @@ mod tests {
         let writer = BufWriter::new(Vec::new());
 
         assert!(close_part(writer, "split_input_1.txt").is_ok());
+    }
+
+    #[test]
+    fn write_status_writes_the_message_with_a_trailing_newline() {
+        let mut out: Vec<u8> = Vec::new();
+
+        write_status(&mut out, "\n- Saving progress");
+
+        assert_eq!(out, b"\n- Saving progress\n");
     }
 
     #[test]

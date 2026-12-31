@@ -3,8 +3,8 @@
 //! The text only informs, so a stdout that stops working never ends the run: the file must
 //! still be written to its end.
 
-use crate::broken_pipe::{BrokenPipe, flush_out, write_out};
-use anyhow::{Error, Result};
+use crate::broken_pipe::{BrokenPipe, write_and_flush};
+use anyhow::Error;
 use std::io::Write;
 use tracing::{debug, warn};
 
@@ -24,32 +24,26 @@ impl<W: Write> StatusOutput<W> {
         if self.lost {
             return;
         }
-        if let Err(error) = write_and_flush(&mut self.out, text) {
+        if let Err(error) = write_and_flush(&mut self.out, text.as_bytes()) {
             log_lost_text("status output", &error);
             self.lost = true;
         }
     }
 }
 
-fn write_and_flush<W: Write>(out: &mut W, text: &str) -> Result<()> {
-    write_out(out, text.as_bytes())?;
-    flush_out(out)
-}
-
 /// Logs that text which only informs was not printed: a debug line when the consumer closed the
 /// pipe, a warning for every other failure.
 pub fn log_lost_text(what: &str, error: &Error) {
     if error.is::<BrokenPipe>() {
-        debug!("{what} skipped: stdout closed by the consumer");
+        debug!(what, "Text skipped: stdout closed by the consumer");
     } else {
-        warn!("{what} not printed: {error:#}");
+        warn!(what, error = %format!("{error:#}"), "Text not printed: cannot write to stdout");
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_writers::{ClosedPipe, FailingFlush};
     use std::io::ErrorKind;
 
     /// Counts the writes and fails each of them.
@@ -88,14 +82,5 @@ mod tests {
 
             assert_eq!(out.1, 1, "{kind:?}");
         }
-    }
-
-    #[test]
-    fn a_closed_pipe_keeps_its_marker_and_a_failed_flush_is_an_ordinary_error() {
-        let error = write_and_flush(&mut ClosedPipe, "done").unwrap_err();
-        assert!(error.is::<BrokenPipe>());
-
-        let error = write_and_flush(&mut FailingFlush, "done").unwrap_err();
-        assert!(!error.is::<BrokenPipe>());
     }
 }

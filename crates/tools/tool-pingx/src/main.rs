@@ -24,7 +24,7 @@ async fn main() {
     match run_ping(&args, &shutdown, &mut std::io::stdout()).await {
         Ok(outcome) => exit_from_outcome(outcome),
         Err(e) => {
-            error!("Failed to ping target: {}", e);
+            error!("Failed to ping target: {:#}", e);
             exit_error();
         }
     }
