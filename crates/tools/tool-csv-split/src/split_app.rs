@@ -1,7 +1,7 @@
 use crate::models::SplitArgs;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use common_cli::broken_pipe::{BrokenPipe, flush_out, write_out};
+use common_cli::status_output::StatusOutput;
 use common_cli::stream_run::RunOutcome;
 use common_utils::constants::{SIZE_64KB, SIZE_128KB};
 use common_utils::datetime_utc_utils::DateTimeUtcUtils;
@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tracing::{debug, warn};
+use tracing::warn;
 
 /// Creates a buffered file reader with 128KB buffer for input file.
 ///
@@ -73,7 +73,7 @@ fn process_input_with<W: Write>(
 
     let mut total_data_read: u64 = 0;
 
-    let mut feedback_enabled = true;
+    let mut progress = StatusOutput::new(progress);
 
     let mut outcome = RunOutcome::Completed;
 
@@ -163,26 +163,15 @@ fn process_input_with<W: Write>(
         }
 
         // Update progress less frequently to avoid I/O overhead
-        if feedback_enabled
-            && total_lines_processed.is_multiple_of(feedback_interval)
-            && let Err(e) = update_progress_feedback(
-                progress,
+        if total_lines_processed.is_multiple_of(feedback_interval) {
+            progress.show(&progress_line(
                 &start_time,
                 parts_written,
                 current_line_count,
                 total_lines_processed,
                 &output_filename,
                 total_data_read,
-            )
-        {
-            // Best-effort: progress output never fails the split, whose product is the
-            // part files; a failed write only turns the feedback off.
-            if e.is::<BrokenPipe>() {
-                debug!("Progress feedback disabled: stdout closed by the consumer");
-            } else {
-                warn!(error = %e, "Progress feedback disabled: cannot write to stdout");
-            }
-            feedback_enabled = false;
+            ));
         }
     }
 
@@ -191,24 +180,14 @@ fn process_input_with<W: Write>(
         close_part(writer, &output_filename)?;
     }
 
-    if feedback_enabled
-        && let Err(e) = update_progress_feedback(
-            progress,
-            &start_time,
-            parts_written,
-            current_line_count,
-            total_lines_processed,
-            &output_filename,
-            total_data_read,
-        )
-    {
-        // Best-effort: the parts are already written and flushed.
-        if e.is::<BrokenPipe>() {
-            debug!("Final progress feedback skipped: stdout closed by the consumer");
-        } else {
-            warn!(error = %e, "Final progress feedback failed: cannot write to stdout");
-        }
-    }
+    progress.show(&progress_line(
+        &start_time,
+        parts_written,
+        current_line_count,
+        total_lines_processed,
+        &output_filename,
+        total_data_read,
+    ));
 
     print_status(&format!(
         "\n\n- Elapsed time: {}",
@@ -231,53 +210,32 @@ fn close_part(mut writer: BufWriter<impl Write>, name: &str) -> Result<()> {
         .with_context(|| format!("Failed to flush output file: [{}]", name))
 }
 
-/// Writes one status line (message plus newline) to `output`, mapping a
-/// closed pipe to the shared [`BrokenPipe`] marker.
-///
-/// # Errors
-/// Fails with the [`BrokenPipe`] marker when the consumer closed the pipe,
-/// or with the underlying I/O error for any other write or flush failure.
-fn write_status(output: &mut impl Write, msg: &str) -> Result<()> {
-    write_out(output, msg.as_bytes())?;
-    write_out(output, b"\n")?;
-    flush_out(output)
-}
-
-/// Prints one status line to stdout without ever failing the split (its
-/// product is the part files): a closed consumer is a debug note, any other
-/// stdout failure a warning.
+/// Prints one status line to stdout without ever failing the split, whose
+/// product is the part files.
 fn print_status(msg: &str) {
-    let mut stdout = std::io::stdout();
-    if let Err(e) = write_status(&mut stdout, msg) {
-        if e.is::<BrokenPipe>() {
-            debug!("Status output skipped: stdout closed by the consumer");
-        } else {
-            warn!("Cannot write status output to stdout: {}", e);
-        }
-    }
+    write_status(std::io::stdout(), msg);
 }
 
-/// Writes one progress-feedback line (lines/second, data processed, parts
-/// written, and the line count and name of the latest part) to `output`,
-/// overwriting the current console line.
-///
-/// # Errors
-/// Returns the write or flush error, with a closed pipe mapped to the shared
-/// `BrokenPipe` marker, so the caller can stop further feedback and stay
-/// quiet when the consumer simply went away.
-fn update_progress_feedback(
-    output: &mut impl Write,
+/// Shows one status line, the message plus a newline, on `output`.
+fn write_status(output: impl Write, msg: &str) {
+    StatusOutput::new(output).show(&format!("{msg}\n"));
+}
+
+/// The progress line: lines/second, data processed, parts written, and the
+/// line count and name of the latest part. It starts with `\r`, so it
+/// overwrites the current console line.
+fn progress_line(
     start_time: &DateTime<Utc>,
     parts_written: i32,
     current_line_count: usize,
     total_lines_processed: u64,
     current_output_file: &str,
     total_bytes_read: u64,
-) -> Result<()> {
+) -> String {
     let elapsed = start_time.get_elapsed_time();
     let lines_per_second = total_lines_processed as f64 / elapsed.as_seconds_f64();
 
-    let msg = format!(
+    format!(
         "\r[L/s:{:.2}][Total Lines:{} Data:{} Files:{}][Cur. File:{} - {}]                        ",
         lines_per_second,
         total_lines_processed,
@@ -285,10 +243,7 @@ fn update_progress_feedback(
         parts_written,
         current_line_count,
         current_output_file
-    );
-
-    write_out(output, msg.as_bytes())?;
-    flush_out(output)
+    )
 }
 
 /// Creates output file path with prefix, input name, and file number.
@@ -670,14 +625,9 @@ mod tests {
     }
 
     #[test]
-    fn update_progress_feedback_writes_one_overwriting_line() {
-        let start = Utc::now();
-        let mut output: Vec<u8> = Vec::new();
+    fn progress_line_overwrites_the_console_line() {
+        let text = progress_line(&Utc::now(), 2, 5, 105, "split_input_2.txt", 1024);
 
-        update_progress_feedback(&mut output, &start, 2, 5, 105, "split_input_2.txt", 1024)
-            .unwrap();
-
-        let text = String::from_utf8(output).unwrap();
         assert!(text.starts_with("\r[L/s:"));
         assert!(text.contains("Total Lines:105"));
         assert!(text.contains("Files:2"));
@@ -704,23 +654,9 @@ mod tests {
     fn write_status_writes_the_message_with_a_trailing_newline() {
         let mut out: Vec<u8> = Vec::new();
 
-        write_status(&mut out, "\n- Saving progress").unwrap();
+        write_status(&mut out, "\n- Saving progress");
 
         assert_eq!(out, b"\n- Saving progress\n");
-    }
-
-    #[test]
-    fn write_status_maps_a_closed_pipe_to_the_marker() {
-        let error = write_status(&mut ClosedPipe, "done").unwrap_err();
-
-        assert!(error.is::<BrokenPipe>());
-    }
-
-    #[test]
-    fn write_status_keeps_other_errors_ordinary() {
-        let error = write_status(&mut FailingFlush, "done").unwrap_err();
-
-        assert!(!error.is::<BrokenPipe>());
     }
 
     #[test]

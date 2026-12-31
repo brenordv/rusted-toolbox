@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+- When the output pipe is closed, `csvn` completes the `_normalized` file and exits with 0. Before,
+  `csvn` stopped with exit code 1 and the file had only part of the rows.
+- After Ctrl+C, the exit code is 130 also when the output pipe is closed.
+
 ## 2.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/csvn/logs` (they went to
   `~/.csvn/logs`). The old folder is not moved, since another program may use that name;

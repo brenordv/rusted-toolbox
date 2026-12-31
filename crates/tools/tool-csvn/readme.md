@@ -39,6 +39,11 @@ Shared flags from the common CLI: `--app-header` (print the runtime header block
 `--log-level <level>` (case-insensitive), `--log-to-console`, `--log-to-file`,
 `--rotate-log-file-by-day`.
 
+## Exit codes
+- `0`: the `_normalized` file is complete. A closed output pipe hides the progress text only.
+- `1`: the run failed.
+- `130`: Ctrl+C stopped the run. The file holds the rows that csvn processed before that.
+
 ## Examples
 ### Basic Usage - Universal Default Value
 **Command:**

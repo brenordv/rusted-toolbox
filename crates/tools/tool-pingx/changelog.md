@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1
+- Ctrl+C ends `pingx` with exit code 130, also when the output pipe is closed. Before, the exit code
+  was 0. The final statistics do not change.
+- Ctrl+C while `pingx` looks up the host name also gives 130.
+- When the output pipe is closed, `pingx` stops with exit code 0. Before, `pingx` stopped with a panic
+  and exit code 101.
+
 ## 2.1.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/pingx/logs` (they went to
   `~/.pingx/logs`). The old folder is not moved, since another program may use that name;

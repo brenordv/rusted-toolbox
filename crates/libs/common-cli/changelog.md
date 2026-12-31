@@ -22,6 +22,10 @@
 - `stream_run::closed_pipe_outcome` says how a run ends when its output pipe is closed: interrupted
   after Ctrl+C, and completed in all other cases. `finish_run` and the new `end_at_closed_pipe` use it.
 - `test_writers` has `ClosedByInterrupt`, an output whose reader stops with the same Ctrl+C.
+- New module `status_output`: `StatusOutput` shows progress text for a tool whose product is a file.
+  A stdout that fails turns the text off and never ends the run. The code comes from `csv-split`.
+- `broken_pipe::write_and_flush` writes bytes and flushes them. `write_line` does the same for one
+  line.
 
 ## 1.9.0
 - New module `gui_boot`: `boot_gui(name, version, level, args)` boots logging for a tool that

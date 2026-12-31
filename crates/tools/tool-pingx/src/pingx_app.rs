@@ -1,13 +1,17 @@
-use crate::cli_utils::print_supplemental_header;
+use crate::cli_utils::supplemental_header;
 use crate::models::{IpMode, OutputMode, PacketResult, PingxArgs, ResolvedTargetInfo};
 use anyhow::Result;
 use chrono::Timelike;
-use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
+use common_capture::cancel::flag_set;
+use common_cli::broken_pipe::{write_line, write_out};
+use common_cli::stream_run::{Interrupted, RunOutcome, check_shutdown, finish_run};
 use common_utils::string_utils::escape_for_terminal_display;
 use dns_lookup::lookup_addr;
 use serde::Serialize;
+use std::io::Write;
 use std::net::IpAddr;
-use surge_ping::{Client, ConfigBuilder, ICMP, IcmpPacket, PingIdentifier, PingSequence};
+use std::sync::atomic::{AtomicBool, Ordering};
+use surge_ping::{Client, ConfigBuilder, ICMP, PingIdentifier, PingSequence};
 use tokio::time::{Duration, Instant, sleep};
 use tracing::debug;
 
@@ -130,36 +134,37 @@ fn should_print_supplemental(args: &PingxArgs) -> bool {
     !args.quiet && matches!(args.output, OutputMode::Default)
 }
 
-pub async fn run_ping(args: &PingxArgs) -> Result<()> {
-    let resolved = resolve_target(args).await?;
-    if should_print_supplemental(args) {
-        print_supplemental_header(args, &resolved);
-    }
+/// Pings the target and writes the results to `out`. A closed output pipe ends the run early, as
+/// does Ctrl+C. After the first packet, Ctrl+C still writes the final statistics, except in template
+/// mode, which has none.
+///
+/// # Errors
+/// Fails when the target cannot be resolved, when no ping socket can be opened, or when `out`
+/// fails for a reason other than a closed pipe.
+pub async fn run_ping(
+    args: &PingxArgs,
+    shutdown: &AtomicBool,
+    out: &mut impl Write,
+) -> Result<RunOutcome> {
+    let result = ping_target(args, shutdown, out).await;
+    Ok(finish_run(result.map(|()| true), shutdown, out)?.outcome)
+}
 
-    // Verbose info
-    if args.verbose && !args.quiet {
-        println!("[verbose] target: {}", args.target);
-        println!("[verbose] resolved ip: {}", resolved.ip);
-        println!(
-            "[verbose] reverse dns: {}",
-            resolved.reverse_dns.as_deref().unwrap_or("(none)")
-        );
-        println!(
-            "[verbose] ip mode: {:?}, payload: {} bytes",
-            args.ip_mode, args.payload_size_bytes
-        );
+/// Waits for `work`, or fails with the [`Interrupted`] marker as soon as Ctrl+C is seen.
+async fn until_shutdown<T>(
+    shutdown: &AtomicBool,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::select! {
+        biased;
+        () = flag_set(shutdown) => Err(Interrupted.into()),
+        result = work => result,
     }
+}
 
-    // CSV header (once)
-    if matches!(args.output, OutputMode::Csv) && !args.quiet {
-        if args.timestamp_prefix {
-            println!("timestamp,host,ip,reverse_dns,size,icmp_seq,time");
-        } else {
-            println!("host,ip,reverse_dns,size,icmp_seq,time");
-        }
-    }
-
-    let shutdown = setup_graceful_shutdown(false);
+async fn ping_target(args: &PingxArgs, shutdown: &AtomicBool, out: &mut impl Write) -> Result<()> {
+    let resolved = until_shutdown(shutdown, resolve_target(args)).await?;
+    write_preamble(args, &resolved, out)?;
 
     let mut config_builder = ConfigBuilder::default();
 
@@ -174,8 +179,74 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
     let config = config_builder.build();
 
     let client = Client::new(&config)?;
-    let mut sequence: u64 = 0;
     let identifier = PingIdentifier(rand_identifier());
+    let timeout = Duration::from_secs_f64(args.per_reply_timeout_secs);
+    let payload = vec![0u8; args.payload_size_bytes];
+
+    ping_loop(args, &resolved, shutdown, out, async |wire_seq| {
+        let mut pinger = client.pinger(resolved.ip, identifier).await;
+        pinger.timeout(timeout);
+        let (_packet, round_trip) = pinger.ping(PingSequence(wire_seq), &payload).await?;
+        Ok(round_trip)
+    })
+    .await
+}
+
+/// Writes what comes before the first packet: the Resolved Target block, the verbose lines, and
+/// the CSV header, each only when the arguments ask for it.
+fn write_preamble(
+    args: &PingxArgs,
+    resolved: &ResolvedTargetInfo,
+    out: &mut impl Write,
+) -> Result<()> {
+    if should_print_supplemental(args) {
+        write_line(out, &supplemental_header(args, resolved))?;
+    }
+
+    if args.verbose && !args.quiet {
+        write_line(out, &format!("[verbose] target: {}", args.target))?;
+        write_line(out, &format!("[verbose] resolved ip: {}", resolved.ip))?;
+        let reverse_dns = resolved.reverse_dns.as_deref().unwrap_or("(none)");
+        write_line(out, &format!("[verbose] reverse dns: {reverse_dns}"))?;
+        write_line(
+            out,
+            &format!(
+                "[verbose] ip mode: {:?}, payload: {} bytes",
+                args.ip_mode, args.payload_size_bytes
+            ),
+        )?;
+    }
+
+    if matches!(args.output, OutputMode::Csv) && !args.quiet {
+        let timestamp = if args.timestamp_prefix {
+            "timestamp,"
+        } else {
+            ""
+        };
+        write_line(
+            out,
+            &format!("{timestamp}host,ip,reverse_dns,size,icmp_seq,time"),
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Sends packets with `ping`, which returns the round-trip time of one sequence number, and
+/// writes one line for each. The loop ends at the packet count, the deadline, the first loss
+/// when the arguments say so, or Ctrl+C. The final statistics follow in each case, except in template mode.
+///
+/// # Errors
+/// Fails with the [`Interrupted`] marker when the shutdown flag is set at the end, and when `out`
+/// fails.
+async fn ping_loop(
+    args: &PingxArgs,
+    resolved: &ResolvedTargetInfo,
+    shutdown: &AtomicBool,
+    out: &mut impl Write,
+    mut ping: impl AsyncFnMut(u16) -> Result<Duration>,
+) -> Result<()> {
+    let mut sequence: u64 = 0;
     let deadline_start = Instant::now();
     let mut sent: u64 = 0;
     let mut received: u64 = 0;
@@ -193,7 +264,7 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
             break;
         }
 
-        if shutdown.load(std::sync::atomic::Ordering::Relaxed) {
+        if shutdown.load(Ordering::Relaxed) {
             break;
         }
 
@@ -203,40 +274,17 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
         // value so displayed and on-wire sequences stay identical past 65535.
         let wire_seq = sequence as u16;
 
-        let timeout = Duration::from_secs_f64(args.per_reply_timeout_secs);
-
-        let mut pinger = client.pinger(resolved.ip, identifier).await;
-
-        pinger.timeout(timeout);
-
-        let payload = vec![0u8; args.payload_size_bytes];
         let mut had_error = false;
-        match pinger.ping(PingSequence(wire_seq), &payload).await {
-            Ok((IcmpPacket::V4(_packet), dur)) => {
+        match ping(wire_seq).await {
+            Ok(round_trip) => {
                 received += 1;
-                let time_ms = dur.as_secs_f64() * 1000.0;
+                let time_ms = round_trip.as_secs_f64() * 1000.0;
                 let packet_res = PacketResult {
                     icmp_seq: wire_seq,
                     time_ms,
                     error: None,
                 };
-                print_packet_line(args, &resolved, &packet_res);
-                if matches!(args.output, OutputMode::Json) {
-                    lines_for_json.push(PacketLine {
-                        icmp_seq: wire_seq,
-                        time: time_ms,
-                    });
-                }
-            }
-            Ok((IcmpPacket::V6(_packet), dur)) => {
-                received += 1;
-                let time_ms = dur.as_secs_f64() * 1000.0;
-                let packet_res = PacketResult {
-                    icmp_seq: wire_seq,
-                    time_ms,
-                    error: None,
-                };
-                print_packet_line(args, &resolved, &packet_res);
+                write_packet_line(out, args, resolved, &packet_res)?;
                 if matches!(args.output, OutputMode::Json) {
                     lines_for_json.push(PacketLine {
                         icmp_seq: wire_seq,
@@ -251,9 +299,9 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
                     time_ms: 0.0,
                     error: Some(e.to_string()),
                 };
-                print_packet_line(args, &resolved, &packet_res);
+                write_packet_line(out, args, resolved, &packet_res)?;
                 if args.beep_on_loss {
-                    print!("\x07");
+                    write_out(out, b"\x07")?;
                 }
             }
         }
@@ -265,7 +313,7 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
             && let Some(due) = next_stats_due
             && Instant::now() >= due
         {
-            print_stats(args, sent, received);
+            write_stats(out, args, sent, received)?;
             next_stats_due = Some(due + Duration::from_secs_f64(every));
         }
 
@@ -280,7 +328,7 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
 
     // Final stats
     if matches!(args.output, OutputMode::Default | OutputMode::Csv) {
-        print_stats(args, sent, received);
+        write_stats(out, args, sent, received)?;
     }
 
     if matches!(args.output, OutputMode::Json) {
@@ -295,10 +343,10 @@ pub async fn run_ping(args: &PingxArgs) -> Result<()> {
             loss_percent: loss,
             packets: lines_for_json,
         };
-        println!("{}", serde_json::to_string_pretty(&json)?);
+        write_line(out, &serde_json::to_string_pretty(&json)?)?;
     }
 
-    Ok(())
+    check_shutdown(shutdown)
 }
 
 /// Packet-loss percentage; 0 sent counts as 0% loss (never NaN).
@@ -374,9 +422,14 @@ fn render_template_line(
     }
 }
 
-fn print_packet_line(args: &PingxArgs, resolved: &ResolvedTargetInfo, res: &PacketResult) {
+fn write_packet_line(
+    out: &mut impl Write,
+    args: &PingxArgs,
+    resolved: &ResolvedTargetInfo,
+    res: &PacketResult,
+) -> Result<()> {
     if args.quiet {
-        return;
+        return Ok(());
     }
     let ip_str = resolved.ip.to_string();
     let ts_val = chrono::Utc::now().to_rfc3339();
@@ -385,17 +438,17 @@ fn print_packet_line(args: &PingxArgs, resolved: &ResolvedTargetInfo, res: &Pack
     } else {
         String::new()
     };
-    match &args.output {
+    let line = match &args.output {
         OutputMode::Default => {
             if let Some(err) = &res.error {
-                println!("{}error: {}", ts, err);
+                format!("{}error: {}", ts, err)
             } else {
                 let from_name = if !args.numeric {
                     resolved.reverse_dns.as_deref().unwrap_or(&resolved.host)
                 } else {
                     &resolved.host
                 };
-                println!(
+                format!(
                     "{}{} bytes from {} ({}): icmp_seq={} time={:.2} ms",
                     ts,
                     args.payload_size_bytes + 8,
@@ -403,14 +456,14 @@ fn print_packet_line(args: &PingxArgs, resolved: &ResolvedTargetInfo, res: &Pack
                     ip_str,
                     res.icmp_seq,
                     res.time_ms,
-                );
+                )
             }
         }
         OutputMode::Csv => {
             // [timestamp,] host,ip,reverse_dns,size,icmp_seq,time
             let rdns = resolved.reverse_dns.as_deref().unwrap_or("");
             if args.timestamp_prefix {
-                println!(
+                format!(
                     "{},{},{},{},{},{},{:.2}",
                     ts_val,
                     resolved.host,
@@ -419,9 +472,9 @@ fn print_packet_line(args: &PingxArgs, resolved: &ResolvedTargetInfo, res: &Pack
                     args.payload_size_bytes + 8,
                     res.icmp_seq,
                     res.time_ms,
-                );
+                )
             } else {
-                println!(
+                format!(
                     "{},{},{},{},{},{:.2}",
                     resolved.host,
                     ip_str,
@@ -429,44 +482,38 @@ fn print_packet_line(args: &PingxArgs, resolved: &ResolvedTargetInfo, res: &Pack
                     args.payload_size_bytes + 8,
                     res.icmp_seq,
                     res.time_ms,
-                );
+                )
             }
         }
-        OutputMode::Json => { /* aggregated at end */ }
-        OutputMode::Template(tpl) => {
-            println!(
-                "{}",
-                render_template_line(
-                    tpl,
-                    resolved,
-                    res,
-                    args.payload_size_bytes,
-                    args.timestamp_prefix,
-                    &ts_val,
-                )
-            );
-        }
-    }
+        // Aggregated at the end.
+        OutputMode::Json => return Ok(()),
+        OutputMode::Template(tpl) => render_template_line(
+            tpl,
+            resolved,
+            res,
+            args.payload_size_bytes,
+            args.timestamp_prefix,
+            &ts_val,
+        ),
+    };
+    write_line(out, &line)
 }
 
-fn print_stats(args: &PingxArgs, sent: u64, received: u64) {
+fn write_stats(out: &mut impl Write, args: &PingxArgs, sent: u64, received: u64) -> Result<()> {
     let loss = loss_percent(sent, received);
     match &args.output {
-        OutputMode::Default => {
-            println!("\n--- statistics ---");
-            println!(
-                "{} packets transmitted, {} received, {:.1}% packet loss",
-                sent, received, loss
-            );
-        }
-        OutputMode::Csv => {
-            // Consistent, machine-readable stats line
-            println!("stats,{},{},{:.1}", sent, received, loss);
-        }
-        OutputMode::Json | OutputMode::Template(_) => {
-            // Suppress periodic human/template stats to avoid breaking format.
-            // Final JSON includes stats; template stats are not defined yet.
-        }
+        OutputMode::Default => write_line(
+            out,
+            &format!(
+                "\n--- statistics ---\n\
+                 {sent} packets transmitted, {received} received, {loss:.1}% packet loss"
+            ),
+        ),
+        // Consistent, machine-readable stats line
+        OutputMode::Csv => write_line(out, &format!("stats,{sent},{received},{loss:.1}")),
+        // Suppress periodic human/template stats to avoid breaking format.
+        // Final JSON includes stats; template stats are not defined yet.
+        OutputMode::Json | OutputMode::Template(_) => Ok(()),
     }
 }
 
@@ -478,6 +525,7 @@ fn rand_identifier() -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common_cli::test_writers::{ClosedByInterrupt, ClosedPipe, FailingDisk};
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     fn resolved(ip: IpAddr, reverse_dns: Option<&str>) -> ResolvedTargetInfo {
@@ -540,6 +588,246 @@ mod tests {
             false,
             OutputMode::Template("%host%".to_string())
         )));
+    }
+
+    /// Arguments for a target that needs no name lookup and a loop that needs no wait.
+    fn fast_args(output: OutputMode) -> PingxArgs {
+        PingxArgs {
+            target: "127.0.0.1".to_string(),
+            interval_secs: 0.0,
+            numeric: true,
+            ..ping_args(false, output)
+        }
+    }
+
+    fn localhost() -> ResolvedTargetInfo {
+        resolved(IpAddr::V4(Ipv4Addr::LOCALHOST), None)
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_during_the_loop_prints_the_statistics_and_interrupts() {
+        let shutdown = AtomicBool::new(false);
+        let mut out: Vec<u8> = Vec::new();
+        let args = fast_args(OutputMode::Csv);
+
+        let error = ping_loop(&args, &localhost(), &shutdown, &mut out, async |sequence| {
+            shutdown.store(sequence == 2, Ordering::Relaxed);
+            Ok(Duration::from_millis(5))
+        })
+        .await
+        .unwrap_err();
+
+        assert!(error.is::<Interrupted>());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "example.com,127.0.0.1,,64,1,5.00\n\
+             example.com,127.0.0.1,,64,2,5.00\n\
+             stats,2,2,0.0\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_loop_completes_after_the_last_packet() {
+        let mut out: Vec<u8> = Vec::new();
+        let args = fast_args(OutputMode::Default);
+
+        ping_loop(
+            &args,
+            &localhost(),
+            &AtomicBool::new(false),
+            &mut out,
+            async |_| Ok(Duration::from_millis(5)),
+        )
+        .await
+        .unwrap();
+
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.starts_with("64 bytes from example.com (127.0.0.1): icmp_seq=1 time=5.00 ms\n"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "\n--- statistics ---\n3 packets transmitted, 3 received, 0.0% packet loss\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn quiet_hides_the_packet_lines_and_keeps_the_periodic_statistics() {
+        let mut out: Vec<u8> = Vec::new();
+        let args = PingxArgs {
+            quiet: true,
+            stats_every_secs: Some(0.0),
+            ..fast_args(OutputMode::Csv)
+        };
+
+        ping_loop(
+            &args,
+            &localhost(),
+            &AtomicBool::new(false),
+            &mut out,
+            async |_| Ok(Duration::from_millis(5)),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "stats,1,1,0.0\nstats,2,2,0.0\nstats,3,3,0.0\nstats,3,3,0.0\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lost_packet_is_reported_and_stops_the_loop() {
+        let mut out: Vec<u8> = Vec::new();
+        let args = PingxArgs {
+            beep_on_loss: true,
+            stop_on_error: true,
+            ..fast_args(OutputMode::Default)
+        };
+
+        ping_loop(
+            &args,
+            &localhost(),
+            &AtomicBool::new(false),
+            &mut out,
+            async |_| anyhow::bail!("Request timeout"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "error: Request timeout\n\x07\n--- statistics ---\n\
+             1 packets transmitted, 0 received, 100.0% packet loss\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn json_and_template_output_hold_the_packets() {
+        for (output, expected) in [
+            (OutputMode::Json, "\"received\": 3"),
+            (OutputMode::Template("seq=%icmp_seq%".to_string()), "seq=3"),
+        ] {
+            let mut out: Vec<u8> = Vec::new();
+
+            ping_loop(
+                &fast_args(output),
+                &localhost(),
+                &AtomicBool::new(false),
+                &mut out,
+                async |_| Ok(Duration::from_millis(5)),
+            )
+            .await
+            .unwrap();
+
+            let text = String::from_utf8(out).unwrap();
+            assert!(text.contains(expected), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_pipe_completes_the_run() {
+        let shutdown = AtomicBool::new(false);
+
+        let outcome = run_ping(&fast_args(OutputMode::Csv), &shutdown, &mut ClosedPipe)
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, RunOutcome::Completed);
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_that_also_closes_the_pipe_interrupts_the_run() {
+        let shutdown = AtomicBool::new(false);
+        let mut out = ClosedByInterrupt(&shutdown);
+
+        let outcome = run_ping(&fast_args(OutputMode::Default), &shutdown, &mut out)
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, RunOutcome::Interrupted);
+    }
+
+    #[tokio::test]
+    async fn an_output_that_fails_for_another_reason_is_an_error() {
+        let shutdown = AtomicBool::new(false);
+
+        let result = run_ping(&fast_args(OutputMode::Csv), &shutdown, &mut FailingDisk).await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_during_the_name_lookup_ends_the_run_with_no_output() {
+        let shutdown = AtomicBool::new(true);
+        let mut out: Vec<u8> = Vec::new();
+
+        let outcome = run_ping(&fast_args(OutputMode::Default), &shutdown, &mut out)
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, RunOutcome::Interrupted);
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_ends_a_wait_that_has_no_end() {
+        let shutdown = AtomicBool::new(false);
+        let press_ctrl_c = async {
+            sleep(Duration::from_millis(10)).await;
+            shutdown.store(true, Ordering::Relaxed);
+        };
+
+        let (result, ()) = tokio::join!(
+            until_shutdown(&shutdown, std::future::pending::<Result<()>>()),
+            press_ctrl_c
+        );
+
+        assert!(result.unwrap_err().is::<Interrupted>());
+    }
+
+    #[test]
+    fn the_preamble_has_the_target_block_and_the_verbose_lines() {
+        let mut out: Vec<u8> = Vec::new();
+        let args = PingxArgs {
+            verbose: true,
+            ..fast_args(OutputMode::Default)
+        };
+
+        write_preamble(&args, &localhost(), &mut out).unwrap();
+
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!(
+                "{}\n\
+                 [verbose] target: 127.0.0.1\n\
+                 [verbose] resolved ip: 127.0.0.1\n\
+                 [verbose] reverse dns: (none)\n\
+                 [verbose] ip mode: Auto, payload: 56 bytes\n",
+                supplemental_header(&args, &localhost())
+            )
+        );
+    }
+
+    #[test]
+    fn the_csv_header_names_the_timestamp_column_only_with_timestamps() {
+        for (timestamp_prefix, expected) in [
+            (false, "host,ip,reverse_dns,size,icmp_seq,time\n"),
+            (true, "timestamp,host,ip,reverse_dns,size,icmp_seq,time\n"),
+        ] {
+            let mut out: Vec<u8> = Vec::new();
+            let args = PingxArgs {
+                timestamp_prefix,
+                ..fast_args(OutputMode::Csv)
+            };
+
+            write_preamble(&args, &localhost(), &mut out).unwrap();
+
+            assert_eq!(String::from_utf8(out).unwrap(), expected);
+        }
     }
 
     #[test]
