@@ -7,16 +7,23 @@ use super::*;
 
 const SIX: [&str; 6] = ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt"];
 
-/// The settings of a run that copies the files [`SIX`] to the home folder with four workers. Each file
-/// has one byte.
-fn six_files(server: &TestServer, machine: &Machine) -> CopyConfig {
-    for name in SIX {
+/// Three files that are one file on a server that ignores letter case.
+const ONE_NAME: [&str; 3] = ["one/DATA.bin", "two/data.bin", "three/Data.bin"];
+
+/// The settings of a run that copies `files` to the home folder with four workers. Each file has one
+/// byte.
+fn with_four_workers(server: &TestServer, machine: &Machine, files: &[&str]) -> CopyConfig {
+    for name in files {
         machine.write_file(name, "x");
     }
     CopyConfig {
         workers: 4,
-        ..config_for(server, machine, &SIX, "")
+        ..config_for(server, machine, files, "")
     }
+}
+
+fn six_files(server: &TestServer, machine: &Machine) -> CopyConfig {
+    with_four_workers(server, machine, &SIX)
 }
 
 /// The largest number of files that were open on the server at the same time.
@@ -67,10 +74,21 @@ async fn many_files_arrive_once_and_at_most_four_are_open() {
     assert!((2..=4).contains(&most), "{most} files were open");
 }
 
+/// No file is complete until Ctrl+C, so each worker keeps the first file that it takes. Only one worker
+/// takes files with one name.
+#[rstest]
+#[case::different_names(SIX, ["1.txt", "2.txt", "3.txt", "4.txt"])]
+#[case::one_name(
+    [ONE_NAME[0], ONE_NAME[1], ONE_NAME[2], "1.txt", "2.txt", "3.txt"],
+    ["DATA.bin", "1.txt", "2.txt", "3.txt"]
+)]
 #[tokio::test]
-async fn ctrl_c_with_four_workers_names_the_four_open_files() {
+async fn ctrl_c_with_four_workers_names_the_four_open_files(
+    #[case] files: [&str; 6],
+    #[case] open: [&str; 4],
+) {
     let (server, machine) = start(Setup::with_fault(Operation::Write, Fault::Silence)).await;
-    let config = six_files(&server, &machine);
+    let config = with_four_workers(&server, &machine, &files);
 
     let seen = interrupt(&server, &machine, &config, |_| opened_files(&server) == 4).await;
 
@@ -81,7 +99,7 @@ async fn ctrl_c_with_four_workers_names_the_four_open_files() {
     );
     assert_eq!(seen.stdout.lines().count(), 5, "{}", seen.stdout);
     assert_eq!(seen.errors.len(), 4, "{:?}", seen.errors);
-    for name in &SIX[..4] {
+    for name in open {
         assert_eq!(incomplete(&seen, name), 1, "{name} in {:?}", seen.errors);
     }
     assert_eq!(opened_files(&server), 4);
@@ -129,56 +147,23 @@ async fn a_lost_connection_with_four_workers_counts_every_file_once() {
     );
 }
 
-/// Three files that are one file on a server that ignores letter case.
-const ONE_NAME: [&str; 3] = ["one/DATA.bin", "two/data.bin", "three/Data.bin"];
-
-/// The settings of a run that copies the files [`ONE_NAME`] and then the `others` to the home folder with
-/// four workers. The content of each file is its local name.
-fn one_name_and(server: &TestServer, machine: &Machine, others: &[&str]) -> CopyConfig {
-    let sources = [&ONE_NAME[..], others].concat();
-    for name in &sources {
-        machine.write_file(name, name);
-    }
-    CopyConfig {
-        workers: 4,
-        ..config_for(server, machine, &sources, "")
-    }
-}
-
 #[tokio::test]
 async fn files_with_one_name_are_copied_one_after_the_other() {
     let (server, machine) = start(Setup::default()).await;
+    let config = with_four_workers(&server, &machine, &ONE_NAME);
+    machine.write_file(ONE_NAME[2], "last");
 
-    let seen = run_and_watch(&one_name_and(&server, &machine, &[]), &machine).await;
+    let seen = run_and_watch(&config, &machine).await;
 
     assert!(seen.all_ok, "{:?}", seen.errors);
     assert_eq!(
         seen.summary(),
-        "Copied 3 files (38 bytes), skipped 0, failed 0."
+        "Copied 3 files (6 bytes), skipped 0, failed 0."
     );
     assert_eq!(opened_files(&server), 3);
     assert_eq!(most_open_files(&server), 1);
-    let last = fs::read_to_string(server.local_path("Data.bin")).unwrap();
-    assert_eq!(last, ONE_NAME[2]);
-}
-
-/// No file is complete until Ctrl+C, so each worker keeps the first file that it takes.
-#[tokio::test]
-async fn no_other_worker_takes_a_file_with_the_name_of_an_open_file() {
-    let (server, machine) = start(Setup::with_fault(Operation::Write, Fault::Silence)).await;
-    let config = one_name_and(&server, &machine, &["1.txt", "2.txt", "3.txt"]);
-
-    let seen = interrupt(&server, &machine, &config, |_| opened_files(&server) == 4).await;
-
-    assert_eq!(seen.outcome, RunOutcome::Interrupted);
-    assert_eq!(
-        seen.summary(),
-        "Stopped early. Copied 0 files (0 bytes), skipped 0, failed 4, not reached 2."
-    );
-    assert_eq!(seen.errors.len(), 4, "{:?}", seen.errors);
-    for name in ["DATA.bin", "1.txt", "2.txt", "3.txt"] {
-        assert_eq!(incomplete(&seen, name), 1, "{name} in {:?}", seen.errors);
-    }
+    let content = fs::read_to_string(server.local_path("Data.bin")).unwrap();
+    assert_eq!(content, "last");
 }
 
 /// The first of three files with one name is complete, and the run ends while the second one is written.
@@ -194,7 +179,7 @@ async fn an_end_between_files_with_one_name_counts_every_file_once(
     let second = "/home/tester/data.bin";
     let setup = Setup::default().and_fault_at(Operation::Write, second, fault);
     let (server, machine) = start(setup).await;
-    let config = one_name_and(&server, &machine, &[]);
+    let config = with_four_workers(&server, &machine, &ONE_NAME);
 
     let has_ctrl_c = outcome == RunOutcome::Interrupted;
     let is_time = |requests: &[Request]| has_ctrl_c && opens(second)(requests);
@@ -203,7 +188,7 @@ async fn an_end_between_files_with_one_name_counts_every_file_once(
     assert_eq!(seen.outcome, outcome);
     assert_eq!(
         seen.summary(),
-        "Stopped early. Copied 1 file (12 bytes), skipped 0, failed 1, not reached 1."
+        "Stopped early. Copied 1 file (1 bytes), skipped 0, failed 1, not reached 1."
     );
     assert_eq!(seen.errors.len(), errors, "{:?}", seen.errors);
     assert_eq!(incomplete(&seen, second), 1, "{:?}", seen.errors);
