@@ -10,7 +10,7 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, StatusCode};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::take;
 
 /// How many folders are listed at the same time.
@@ -19,6 +19,9 @@ const AT_ONCE: usize = 16;
 /// What the server has at each place, or why it does not tell. The server has nothing at a place that
 /// is not here.
 pub type Existing = HashMap<String, Result<RemoteEntry>>;
+
+/// The places that a run asks about, by their [`any_case`] form.
+type Wanted<'a> = HashMap<String, Vec<&'a str>>;
 
 /// The full path of the folder where paths without a `/` at their start begin.
 ///
@@ -112,20 +115,23 @@ pub async fn find_existing(
     tree: &LocalTree,
     known: Existing,
 ) -> Result<Existing, Failure> {
-    let files = tree.files.iter().map(|file| (&*file.place, false));
-    let folders = tree.folders.iter().map(|folder| (&*folder.place, true));
-    let is_folder: HashMap<&str, bool> = files.chain(folders).collect();
+    let folders: HashSet<&str> = tree.folders.iter().map(|folder| &*folder.place).collect();
+    let files = tree.files.iter().map(|file| &*file.place);
+    let mut wanted = Wanted::new();
+    for place in files.chain(folders.iter().copied()) {
+        wanted.entry(any_case(place)).or_default().push(place);
+    }
 
     let mut existing = known;
     existing.insert(String::new(), Ok(RemoteEntry::Folder));
     let named_sources = tree.named_sources.iter();
-    let mut to_look_up: Vec<String> = named_sources
+    let mut to_look_up: HashSet<String> = named_sources
         .filter(|place| !existing.contains_key(*place))
         .cloned()
         .collect();
-    let mut to_list = Vec::new();
+    let mut to_list = HashSet::new();
     if tree.fills_destination {
-        to_list.push(String::new());
+        to_list.insert(String::new());
     }
     while !to_look_up.is_empty() || !to_list.is_empty() {
         let mut found = at_once(take(&mut to_look_up), async |place| {
@@ -133,7 +139,7 @@ pub async fn find_existing(
         })
         .await?;
         let listed = at_once(take(&mut to_list), async |folder| {
-            list_folder(sftp, destination, folder, &is_folder).await
+            list_folder(sftp, destination, folder, &wanted).await
         })
         .await?;
 
@@ -148,8 +154,9 @@ pub async fn find_existing(
             for (place, entry) in entries {
                 match entry {
                     Some(entry) => found.push((place, Ok(entry))),
-                    None if existing.contains_key(&place) => {}
-                    None => to_look_up.push(place),
+                    None => {
+                        to_look_up.insert(place);
+                    }
                 }
             }
         }
@@ -158,44 +165,56 @@ pub async fn find_existing(
             if existing.contains_key(&place) {
                 continue;
             }
-            let is_local_folder = is_folder.get(&*place) == Some(&true);
-            if is_local_folder && matches!(entry, Ok(RemoteEntry::Folder)) {
-                to_list.push(place.clone());
+            if folders.contains(&*place) && matches!(entry, Ok(RemoteEntry::Folder)) {
+                to_list.insert(place.clone());
             }
             existing.insert(place, entry);
         }
+        to_look_up.retain(|place| !existing.contains_key(place));
     }
     Ok(existing)
 }
 
-/// The entries of `folder` whose place is in `wanted`. An entry is `None` when the listing does not tell
-/// whether it is a file or a folder: a link, which comes without its target, or an entry without a type.
+/// `place` without the difference between small and capital letters.
+///
+/// Each server has its own rule for which names are the same. This one finds too many of them, so only
+/// the server can tell whether two places with the same result are one.
+fn any_case(place: &str) -> String {
+    // Only both steps together bring `ς` and `σ` to one form, and `ß` and `ẞ` too.
+    place.to_lowercase().to_uppercase()
+}
+
+/// The entries of `folder` that are in `wanted`, or can be there on a server that ignores letter case.
+/// An entry is `None` when the listing does not tell what the server has at that place. That is so for a
+/// link, which comes without its target, for an entry without a type, and for a name with other letters.
 async fn list_folder(
     sftp: &SftpSession,
     destination: &str,
     folder: &str,
-    wanted: &HashMap<&str, bool>,
+    wanted: &Wanted<'_>,
 ) -> Result<Vec<(String, Option<RemoteEntry>)>, Failure> {
     let path = remote_path(destination, folder);
     let listing = sftp.read_dir(&path).await.map_err(|error| {
         let operation = format!("list the folder {}", escape_for_terminal_display(&path));
         refused(&operation, error)
     })?;
-    let entries = listing.filter_map(|entry| {
+    let mut entries = Vec::new();
+    for entry in listing {
         let name = entry.file_name();
         // No server can have such a name. It would stand for an entry of another folder.
         if name.contains('/') {
-            return None;
+            continue;
         }
         let place = place_in(folder, &name);
         let attributes = entry.metadata();
         let kind = attributes.file_type();
-        let is_known = kind.is_dir() || kind.is_file();
-        wanted
-            .contains_key(&*place)
-            .then(|| (place, is_known.then(|| entry_of(&attributes))))
-    });
-    Ok(entries.collect())
+        let has_type = kind.is_dir() || kind.is_file();
+        for &similar in wanted.get(&any_case(&place)).into_iter().flatten() {
+            let is_told = has_type && similar == place;
+            entries.push((similar.to_owned(), is_told.then(|| entry_of(&attributes))));
+        }
+    }
+    Ok(entries)
 }
 
 /// Sends one `request` for each of the `places`, [`AT_ONCE`] of them at the same time. A refusal is
@@ -204,7 +223,7 @@ async fn list_folder(
 /// # Errors
 /// Only [`Failure::Connection`].
 async fn at_once<T>(
-    places: Vec<String>,
+    places: HashSet<String>,
     request: impl AsyncFn(&str) -> Result<T, Failure>,
 ) -> Result<Vec<(String, Result<T>)>, Failure> {
     let request = &request;

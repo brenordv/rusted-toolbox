@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::{CopyReason, LocalFile};
+use crate::models::{CopyReason, LocalFile, RemoteFile};
 use crate::test_server::{Fault, Operation, Request, Setup};
 use crate::test_support::{Session, read_source, step_error};
 use common_cli::test_log::LogCapture;
@@ -19,6 +19,7 @@ fn to_remote(local: &LocalFile) -> FileCopy {
         remote: REMOTE.to_owned(),
         existing: None,
         reason: CopyReason::New,
+        must_be_new: false,
     }
 }
 
@@ -119,6 +120,7 @@ async fn the_open_request_has_the_mode_of_the_local_file() {
 
     let opened = Request::Open {
         path: REMOTE.to_owned(),
+        flags: (OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE).bits(),
         mode: Some(0o640),
     };
     assert!(
@@ -126,6 +128,40 @@ async fn the_open_request_has_the_mode_of_the_local_file() {
         "{:?}",
         session.server.requests()
     );
+}
+
+#[tokio::test]
+async fn a_file_that_must_be_new_arrives() {
+    let session = Session::start(Setup::default()).await;
+    let local = read_source(&session.machine.write_file("a.txt", "hello")).unwrap();
+    let copy = FileCopy {
+        must_be_new: true,
+        ..to_remote(&local)
+    };
+
+    let sent = upload(&session.sftp, &copy, || {}).await.unwrap();
+
+    assert_eq!(sent, 5);
+    assert_eq!(fs::read(session.remote_file()).unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn a_file_that_must_be_new_never_replaces_another_one() {
+    let session = Session::start(Setup::default()).await;
+    fs::write(session.remote_file(), "old").unwrap();
+    let local = read_source(&session.machine.write_file("a.txt", "hello")).unwrap();
+    let copy = FileCopy {
+        must_be_new: true,
+        ..to_remote(&local)
+    };
+
+    let error = untouched(upload(&session.sftp, &copy, || {}).await);
+
+    let expected = "failed to open the file on the server: Failure. The server may have a file with that \
+                    name already";
+    assert!(error.contains(expected), "{error}");
+    assert!(error.contains(REMOTE), "{error}");
+    assert_eq!(fs::read(session.remote_file()).unwrap(), b"old");
 }
 
 #[tokio::test]

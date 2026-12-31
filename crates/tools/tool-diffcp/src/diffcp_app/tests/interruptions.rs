@@ -107,6 +107,52 @@ async fn ctrl_c_before_the_decisions_leaves_no_file(
     assert!(!server.local_path("b.txt").exists());
 }
 
+#[rstest]
+#[case::ctrl_c(Fault::Silence, RunOutcome::Interrupted)]
+#[case::lost_connection(Fault::HangUp("server is going down"), RunOutcome::Completed)]
+#[tokio::test]
+async fn a_dry_run_that_ends_during_the_listing_has_no_result(
+    #[case] fault: Fault,
+    #[case] outcome: RunOutcome,
+) {
+    let (server, machine) = start(Setup::with_fault(Operation::OpenFolder, fault)).await;
+    machine.write_file("docs/b.txt", "b");
+    let config = CopyConfig {
+        dry_run: true,
+        ..config_for(&server, &machine, &["docs/"], "")
+    };
+
+    let list = Request::OpenFolder(HOME.to_owned());
+    let has_ctrl_c = outcome == RunOutcome::Interrupted;
+    let is_time = |requests: &[Request]| has_ctrl_c && requests.contains(&list);
+    let seen = interrupt(&server, &machine, &config, is_time).await;
+
+    assert_eq!(seen.outcome, outcome);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert!(!seen.all_ok);
+    assert!(files_on(&server).is_empty());
+}
+
+#[tokio::test]
+async fn ctrl_c_after_a_skipped_file_counts_every_file_once() {
+    let setup = Setup::default().and_fault_at(Operation::Write, C, Fault::Silence);
+    let (server, machine) = start(setup).await;
+    fs::write(server.local_path("b.txt"), "old").unwrap();
+    let config = CopyConfig {
+        compare: CompareMode::Missing,
+        ..three_files(&server, &machine)
+    };
+
+    let seen = interrupt(&server, &machine, &config, opens(C)).await;
+
+    assert_eq!(seen.outcome, RunOutcome::Interrupted);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 0 files (0 bytes), skipped 1, failed 1, not reached 1."
+    );
+    assert_eq!(incomplete(&seen, C), 1, "{:?}", seen.errors);
+}
+
 #[tokio::test]
 async fn ctrl_c_during_the_creation_of_a_folder_leaves_every_file_out() {
     let setup = Setup::with_fault(Operation::MakeFolder, Fault::Silence);

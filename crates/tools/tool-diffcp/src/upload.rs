@@ -1,7 +1,7 @@
 //! Copies one file to the server.
 
 use crate::connection::Failure;
-use crate::models::{FileCopy, RemoteFile};
+use crate::models::FileCopy;
 use anyhow::{Error, anyhow};
 use common_utils::string_utils::{escape_for_terminal_display, non_blank};
 use russh_sftp::client::SftpSession;
@@ -18,7 +18,7 @@ const PIECE_SIZE: usize = 256 * 1024;
 
 /// Writes the content of the local file of `copy` to its path on the server, and returns the number of
 /// bytes that the server confirmed. A file that exists there is overwritten in place and keeps its
-/// mode.
+/// mode. When the file must be new, the server refuses instead and keeps the file that it has.
 ///
 /// Calls `opening` right before the first request that can change the file on the server.
 ///
@@ -44,16 +44,17 @@ pub async fn upload(
         permissions: local.mode,
         ..FileAttributes::empty()
     };
-    let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE;
+    let old_file = if copy.must_be_new {
+        OpenFlags::EXCLUDE
+    } else {
+        OpenFlags::TRUNCATE
+    };
+    let flags = OpenFlags::WRITE | OpenFlags::CREATE | old_file;
     opening();
     let mut target = sftp
         .open_with_flags_and_attributes(&*copy.remote, flags, attributes)
         .await
-        .map_err(|error| {
-            Failure::of_request(error, |text| {
-                refused_open(&paths, &text, copy.existing.as_ref())
-            })
-        })?;
+        .map_err(|error| Failure::of_request(error, |text| refused_open(copy, &text)))?;
 
     let mut piece = vec![0; PIECE_SIZE];
     let mut sent = 0;
@@ -146,13 +147,18 @@ fn write_failure(operation: &str, paths: &str, error: io::Error) -> Failure {
     }
 }
 
-/// The error of an open request that the server refused. A file of another owner gets the same answer
-/// as a read-only one, so the error speaks of a read-only file only when the known mode says so.
-fn refused_open(paths: &str, server_text: &str, existing: Option<&RemoteFile>) -> Error {
-    let error = failed_to("open the file on the server", paths, server_text);
-    match existing.and_then(|file| file.mode) {
-        Some(mode) if mode & 0o200 == 0 => anyhow!("{error}. The file on the server is read-only"),
-        _ => error,
+/// The error of the request to open the file of `copy` that the server refused. A file of another owner
+/// gets the same answer as a read-only one, so the error speaks of a read-only file only when the known
+/// mode says so. The answer for a file that must be new and is not is a plain failure.
+fn refused_open(copy: &FileCopy, server_text: &str) -> Error {
+    let error = failed_to("open the file on the server", &copy.paths(), server_text);
+    let mode = copy.existing.as_ref().and_then(|file| file.mode);
+    if copy.must_be_new {
+        anyhow!("{error}. The server may have a file with that name already")
+    } else if mode.is_some_and(|mode| mode & 0o200 == 0) {
+        anyhow!("{error}. The file on the server is read-only")
+    } else {
+        error
     }
 }
 

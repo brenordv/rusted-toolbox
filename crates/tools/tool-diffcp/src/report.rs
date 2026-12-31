@@ -17,6 +17,8 @@ use tracing::error;
 pub struct Report<W: Write> {
     out: StatusOutput<W>,
     verbose: bool,
+    /// Whether the run only says what it would do. A file that would be copied counts as copied.
+    dry_run: bool,
     /// The number of files without a result. `None` until every file has a decision.
     waiting: Option<u64>,
     /// The files that are open on the server: the path there, and both paths as text.
@@ -28,10 +30,11 @@ pub struct Report<W: Write> {
 }
 
 impl<W: Write> Report<W> {
-    pub fn new(out: W, verbose: bool) -> Self {
+    pub fn new(out: W, verbose: bool, dry_run: bool) -> Self {
         Self {
             out: StatusOutput::new(out),
             verbose,
+            dry_run,
             waiting: None,
             open: BTreeMap::new(),
             copied: 0,
@@ -51,19 +54,35 @@ impl<W: Write> Report<W> {
         self.skipped += entries;
     }
 
-    /// Says that the folder `path` is created on the server, when each action gets a line.
-    pub fn creating(&mut self, path: &str) {
-        if self.verbose {
-            let line = format!("create folder {}\n", escape_for_terminal_display(path));
-            self.out.show(&line);
-        }
+    /// Counts a file that waits and is not copied, because the server keeps what it has.
+    pub fn left_alone(&mut self) {
+        self.settle(1);
+        self.skipped += 1;
     }
 
-    /// Says that a copy starts, when each action gets a line.
+    /// Says that the folder `path` is created on the server.
+    pub fn creating(&mut self, path: &str) {
+        self.action(&format!(
+            "create folder {}",
+            escape_for_terminal_display(path)
+        ));
+    }
+
+    /// Says that a copy starts.
     pub fn copying(&mut self, copy: &FileCopy) {
-        if self.verbose {
-            let line = format!("copy {} ({})\n", copy.local.shown_path(), copy.reason);
-            self.out.show(&line);
+        self.action(&format!(
+            "copy {} ({})",
+            copy.local.shown_path(),
+            copy.reason
+        ));
+    }
+
+    /// Prints a line about one action, when each action gets one.
+    fn action(&mut self, text: &str) {
+        if self.dry_run {
+            self.out.show(&format!("would {text}\n"));
+        } else if self.verbose {
+            self.out.show(&format!("{text}\n"));
         }
     }
 
@@ -142,7 +161,8 @@ impl<W: Write> Report<W> {
 
     fn counts(&self) -> String {
         format!(
-            "Copied {} ({}), skipped {}, failed {}",
+            "{} {} ({}), skipped {}, failed {}",
+            if self.dry_run { "Would copy" } else { "Copied" },
             count_files(self.copied),
             format_bytes_to_string(self.copied_bytes),
             format_thousands(self.skipped),
@@ -163,6 +183,7 @@ mod tests {
     use crate::models::{CopyReason, LocalFile};
     use common_cli::test_log::LogCapture;
     use common_cli::test_writers::ClosedPipe;
+    use rstest::rstest;
     use std::path::PathBuf;
 
     fn copy(path: &str, reason: CopyReason) -> FileCopy {
@@ -177,12 +198,13 @@ mod tests {
             remote: format!("/srv/{path}"),
             existing: None,
             reason,
+            must_be_new: false,
         }
     }
 
     fn printed(verbose: bool, use_report: impl FnOnce(&mut Report<&mut Vec<u8>>)) -> String {
         let mut out = Vec::new();
-        use_report(&mut Report::new(&mut out, verbose));
+        use_report(&mut Report::new(&mut out, verbose, false));
         String::from_utf8(out).unwrap()
     }
 
@@ -250,6 +272,22 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_left_alone_moves_from_waiting_to_skipped() {
+        let text = printed(true, |report| {
+            report.skipped(2);
+            report.decided(10);
+            report.left_alone();
+            report.stopped_early();
+            assert!(report.all_ok());
+        });
+
+        assert_eq!(
+            text,
+            "Stopped early. Copied 0 files (0 bytes), skipped 3, failed 0, not reached 9.\n"
+        );
+    }
+
+    #[test]
     fn a_failure_after_the_copy_moves_the_file_from_copied_to_failed() {
         let text = printed(false, |report| {
             report.decided(2);
@@ -309,10 +347,29 @@ mod tests {
         );
     }
 
+    #[rstest]
+    fn a_dry_run_says_what_it_would_do(#[values(true, false)] verbose: bool) {
+        let copy = copy("a.txt", CopyReason::SizeDiffers);
+        let mut out = Vec::new();
+        let mut report = Report::new(&mut out, verbose, true);
+
+        report.creating("/srv/new");
+        report.copying(&copy);
+        report.copied(&copy, 5);
+        report.finish();
+
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "would create folder /srv/new\n\
+             would copy a.txt (size differs)\n\
+             Would copy 1 file (5 bytes), skipped 0, failed 0.\n"
+        );
+    }
+
     #[test]
     fn a_closed_stdout_does_not_change_the_counts() {
         let copy = copy("a.txt", CopyReason::New);
-        let mut report = Report::new(ClosedPipe, true);
+        let mut report = Report::new(ClosedPipe, true, false);
 
         report.copying(&copy);
         report.copied(&copy, 5);

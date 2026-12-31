@@ -9,6 +9,7 @@ Copies files and folders from this machine to a remote machine over SSH, like `s
 with SFTP.
 
 - A file that exists on the server is overwritten in place. It keeps its permissions and its owner.
+- With `--sync` or `--ignore-existing`, the tool skips files that the server has already.
 - A new file gets the permissions of the local file, without the ones that the server does not allow. The
   tool does not copy the setuid, setgid, and sticky bits.
 - A Windows machine has no such permissions. From there, the server chooses the permissions of a new file.
@@ -31,7 +32,10 @@ The tool does not expand patterns such as `*.txt`. Most Unix shells do that befo
 | Option                     | What it does                                                                     |
 |----------------------------|----------------------------------------------------------------------------------|
 | `-r, --recursive`          | Copies folders with everything in them.                                          |
+| `-s, --sync`               | Copies only files that are missing on the server, or differ in size or time.     |
 | `-p, --preserve-timestamp` | Sets the modification time of each copied file to the local one.                 |
+| `-i, --ignore-existing`    | Copies only files that are missing on the server.                                |
+| `-d, --dry-run`            | Prints what a run would do, and changes nothing on the server.                   |
 | `-P, --port <PORT>`        | SSH port of the server. The default is 22.                                       |
 | `--identity <FILE>`        | Private key file to log in with. The tool then tries no other key.               |
 | `--verbose`                | Prints one line for each new folder and each copied file, with the reason.       |
@@ -89,8 +93,9 @@ With more than one source, the destination is always a folder.
 - A link that points to nothing and a link that leads into a loop are errors.
 - The tool skips sockets, pipes, and devices in a folder, with a warning. It counts them as skipped.
 - A file or folder with a name that is not valid UTF-8 is an error.
-- When the server runs Windows, a file or folder with one of the names below is an error. The tool copies
-  nothing from such a folder. Other servers get these names as they are.
+- When the server runs Windows, a file or folder that keeps one of the names below is an error. The tool
+  copies nothing from such a folder. It copies a single file that gets a new name in the destination. Other
+  servers get these names as they are.
   - A name with `\`, which Windows uses between the names of folders.
   - A name with `:`, which Windows uses before the name of a hidden part of a file.
   - A name with a dot or a space at its end. Windows removes them, so `a.txt.` would overwrite `a.txt`.
@@ -98,6 +103,38 @@ With more than one source, the destination is always a folder.
 - The tool knows a Windows server by the name that the server gives to its software. That name contains
   `Windows`.
 - A read-only file arrives as a read-only file. A later run cannot overwrite it, except for the user `root`.
+- On a server that ignores letter case, two files with names such as `a.txt` and `A.txt` become one file.
+
+### Files that the server has already
+
+| Options                      | What the tool copies                                                      |
+|------------------------------|---------------------------------------------------------------------------|
+| Neither option               | Every file.                                                               |
+| `--sync`                     | Files that are missing on the server, or have another size or time there. |
+| `--ignore-existing`          | Files that are missing on the server.                                     |
+| `--sync --ignore-existing`   | The same as with `--ignore-existing` alone.                               |
+
+The tool counts the other files as skipped.
+
+- Use `--sync` together with `--preserve-timestamp`. Without it, a copied file gets the time of the copy, so
+  the next `--sync` copies it again.
+- `--sync` compares the modification times in whole seconds. It also overwrites a file that is newer on the
+  server.
+- `--sync` does not compare the content. It skips a changed file when the size and the time are the same.
+- `--ignore-existing` skips a file that an earlier run left incomplete. `--sync` copies such a file again.
+- With `--ignore-existing`, the tool never overwrites a file, also when that file appears on the server during
+  the run. The local file then counts as failed.
+- Some letters, such as `é`, have two forms in Unicode that look the same. Some servers, such as a Mac, take
+  both forms as one name, and the tool does not. When such a server lists a file in the other form, `--sync`
+  copies it again, and `--ignore-existing` reports an error.
+
+### The dry run
+
+With `--dry-run`, the tool logs in, looks at the server, and prints what a run would do. It creates no folder,
+copies no file, and sets no time on the server. It prints one line for each action, also without `--verbose`.
+
+An error that the tool finds before the first change is also an error of the dry run. The dry run cannot see a
+local file that the tool is not able to open, or a server that refuses a write.
 
 ### The time of a file
 
@@ -129,6 +166,28 @@ create folder /srv/new/docs
 copy docs/guide.md (new)
 copy notes.txt (new)
 Copied 2 files (4.20 KB), skipped 0, failed 0.
+```
+
+Look at what a run would do to bring a folder on the server up to date:
+
+```bash
+diffcp -r -s -p -d docs ana@example.com:/srv/
+```
+
+```text
+would copy docs/guide.md (size differs)
+would copy docs/new.md (new)
+Would copy 2 files (4.20 KB), skipped 400, failed 0.
+```
+
+Then do it:
+
+```bash
+diffcp -r -s -p docs ana@example.com:/srv/
+```
+
+```text
+Copied 2 files (4.20 KB), skipped 400, failed 0.
 ```
 
 Use another port and one specific key, and keep the time of the file:
@@ -182,8 +241,9 @@ one error. When a file has the name of a folder that the tool needs, or the reve
 and reports an error.
 
 The tool writes each file in place. If a copy stops in the middle, the server has only a part of that file.
-The error then says that the file is incomplete on the server. Run the same command again. A local file that
-gets shorter during the copy gives the same error.
+The error then says that the file is incomplete on the server. Run the same command again, but without
+`--ignore-existing`, because that option skips the incomplete file. A local file that gets shorter during the
+copy gives the same error.
 
 Press Ctrl+C to stop a run. After the login, the tool then names the file that is incomplete on the server,
 and it prints how many files it did not reach. Before the login, the tool ends without a message, and nothing
@@ -207,7 +267,7 @@ Do not publish the log of `--log-level debug` or `--log-level trace`. It also sh
 
 ## Exit codes
 
-- `0`: the tool copied every file. Skipped sockets, pipes, and devices do not change this code.
-- `1`: the run stopped with an error, or at least one file or folder failed.
+- `0`: no file or folder failed. Skipped files, sockets, pipes, and devices do not change this code.
+- `1`: the run stopped with an error, or at least one file or folder failed. This is also so in a dry run.
 - `2`: the command line is wrong.
 - `130`: you pressed Ctrl+C after the login. Before the login, the system decides the code.

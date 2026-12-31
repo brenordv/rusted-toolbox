@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::shown_path;
+use crate::models::{CompareMode, shown_path};
 use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
 use crate::test_support::{Machine, PASSWORD, start};
 use common_cli::stream_run::RunOutcome;
@@ -7,13 +7,15 @@ use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
 use common_file_utils::file_system::list_all_files_recursively;
 use rstest::rstest;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod dry_run;
 mod failures;
 mod folders;
 mod interruptions;
+mod sync;
 mod timestamps;
 #[cfg(unix)]
 mod windows_server;
@@ -42,7 +44,9 @@ fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
         port: server.port(),
         identity: None,
         recursive: false,
+        compare: CompareMode::All,
         preserve_timestamp: false,
+        dry_run: false,
         verbose: true,
     }
 }
@@ -118,6 +122,15 @@ fn files_on(server: &TestServer) -> Vec<String> {
         .collect();
     files.sort_unstable();
     files
+}
+
+/// A time in the past, in seconds since 1970.
+const A_TIME: u64 = 1_000_000_000;
+
+/// Sets the modification time of the file `path`.
+fn set_modified(path: &Path, time: SystemTime) {
+    let file = File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
 }
 
 /// Copies a local file `a.txt` with the text `hello` to `destination`.
