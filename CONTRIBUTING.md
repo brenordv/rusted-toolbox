@@ -76,6 +76,7 @@ Dependency versions live in one place: the root `Cargo.toml`.
 - `.github/workflows/deps-audit.yml` runs `cargo deny --all-features --locked check advisories sources licenses` (RustSec database, allowed git sources, license allow list; config in `deny.toml`) weekly and whenever a PR, or a push to `master`, touches a manifest, `Cargo.lock`, `deny.toml`, or the workflow itself. A PR run checks the PR's own `deny.toml`, so it is advisory: a change to the license `allow` list or an `exceptions` or `clarify` entry needs the owner's review. A plain `cargo deny check` also runs `bans`, which is not configured and only warns (duplicate crate versions).
 - `.github/dependabot.yml` keeps the SHA-pinned actions in the workflows fresh with weekly PRs.
 - `.github/workflows/release.yml` runs on `v*` tags: it builds release binaries on each OS and attaches archives to a GitHub Release.
+- `.github/workflows/mutants.yml` runs mutation tests of one crate with `cargo-mutants`. It is not a check of a PR: you start it on the Actions page, with the name of the crate and the branch to test. The summary of the run lists each missed mutant, that is, each small change to the code that no test noticed. A shard fails when it has a missed mutant or a timeout. The run uses Linux, so it always reports a mutant in Windows-only or macOS-only code as missed.
 - `rust-toolchain.toml` pins the toolchain to a specific version (currently 1.100.1, bumped deliberately alongside a clippy/fmt pass) and ensures `rustfmt` and `clippy` are available.
 
 ## Tool structure
