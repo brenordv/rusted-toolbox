@@ -1,7 +1,7 @@
 use super::*;
 use crate::models::{CopyReason, LocalFile};
 use crate::test_server::{Fault, Operation, Request, Setup};
-use crate::test_support::{Session, read_source};
+use crate::test_support::{Session, read_source, step_error};
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::fs;
@@ -44,24 +44,16 @@ fn bytes(size: usize) -> Vec<u8> {
     (0..size).map(|index| (index % 251) as u8).collect()
 }
 
-/// The error of a copy that failed on a connection that works.
-fn failed(result: Result<u64, Failure>) -> String {
-    match result {
-        Err(Failure::Step(error)) => format!("{error:#}"),
-        other => panic!("{other:?}"),
-    }
-}
-
 /// The error of a copy that left the file on the server alone.
 fn untouched(result: Result<u64, Failure>) -> String {
-    let error = failed(result);
+    let error = step_error(result);
     assert!(!error.contains("incomplete"), "{error}");
     error
 }
 
 /// The error of a copy that left a part of the file on the server.
 fn incomplete(result: Result<u64, Failure>) -> String {
-    let error = failed(result);
+    let error = step_error(result);
     assert!(
         error.contains("The file is incomplete on the server"),
         "{error}"
@@ -99,25 +91,19 @@ async fn a_longer_file_on_the_server_is_cut() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_new_file_gets_the_mode_and_an_old_one_keeps_its_own() {
+    use crate::test_support::mode_of;
     use std::os::unix::fs::PermissionsExt;
     let session = Session::start(Setup::default()).await;
     let path = session.machine.write_file("tool", "x");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o4700)).unwrap();
     let local = read_source(&path).unwrap();
-    let mode = || {
-        fs::metadata(session.remote_file())
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o7777
-    };
 
     session.copy(&local).await.unwrap();
-    assert_eq!(mode(), 0o700);
+    assert_eq!(mode_of(&session.remote_file()), 0o700);
 
     fs::set_permissions(session.remote_file(), fs::Permissions::from_mode(0o640)).unwrap();
     session.copy(&local).await.unwrap();
-    assert_eq!(mode(), 0o640);
+    assert_eq!(mode_of(&session.remote_file()), 0o640);
 }
 
 #[tokio::test]

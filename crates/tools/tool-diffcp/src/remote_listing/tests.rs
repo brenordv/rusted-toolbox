@@ -1,18 +1,14 @@
 use super::*;
 use crate::local_scan::scan;
+use crate::models::{LocalFile, LocalFolder};
 use crate::test_server::{Fault, HOME, Operation, Request, Setup};
-use crate::test_support::Session;
+use crate::test_support::{Session, step_error};
 use rstest::rstest;
+use russh_sftp::protocol::File as SftpFile;
 use std::fs;
+use std::path::PathBuf;
 
 const FOLDER: &str = "/home/tester/docs";
-
-fn refusal<T: std::fmt::Debug>(result: Result<T, Failure>) -> String {
-    match result {
-        Err(Failure::Step(error)) => format!("{error:#}"),
-        other => panic!("{other:?}"),
-    }
-}
 
 /// The folders that the server listed, in the order of the alphabet.
 fn listed(session: &Session) -> Vec<String> {
@@ -29,12 +25,19 @@ fn listed(session: &Session) -> Vec<String> {
 
 /// Looks in the home folder on the server for what the `sources` hold.
 async fn find(session: &Session, sources: &[&str]) -> Existing {
+    find_more(session, sources, Existing::new()).await
+}
+
+/// Like [`find`], with what is `known` before the look.
+async fn find_more(session: &Session, sources: &[&str], known: Existing) -> Existing {
     let paths: Vec<_> = sources
         .iter()
         .map(|source| session.machine.path(source))
         .collect();
     let tree = scan(&paths, true).unwrap();
-    find_existing(&session.sftp, HOME, &tree).await.unwrap()
+    find_existing(&session.sftp, HOME, &tree, known)
+        .await
+        .unwrap()
 }
 
 /// The places with a file and the places with a folder, each in the order of the alphabet.
@@ -140,6 +143,92 @@ async fn a_link_on_the_server_counts_as_what_it_points_to() {
     }
 }
 
+/// Gives every entry of a listing the mode `mode`.
+fn set_modes(names: &mut [SftpFile], mode: Option<u32>) {
+    for name in names {
+        name.attrs.permissions = mode;
+    }
+}
+
+#[rstest]
+#[case::no_mode(|names: &mut Vec<_>| set_modes(names, None))]
+#[case::mode_without_a_type(|names: &mut Vec<_>| set_modes(names, Some(0o755)))]
+#[tokio::test]
+async fn the_tool_asks_for_an_entry_that_comes_without_a_type(
+    #[case] change_listing: fn(&mut Vec<SftpFile>),
+) {
+    let setup = Setup {
+        change_listing,
+        ..Setup::default()
+    };
+    let session = Session::start(setup).await;
+    session.machine.write_file("docs/deep/a.txt", "");
+    fs::create_dir_all(session.server.local_path("docs/deep")).unwrap();
+    fs::write(session.server.local_path("docs/deep/a.txt"), "").unwrap();
+
+    let existing = find(&session, &["docs"]).await;
+
+    let expected = (vec!["docs/deep/a.txt"], vec!["", "docs", "docs/deep"]);
+    assert_eq!(places(&existing), expected);
+}
+
+#[tokio::test]
+async fn the_server_hears_nothing_about_what_is_known() {
+    let session = Session::start(Setup::default()).await;
+    session.machine.write_file("a.txt", "");
+    session.machine.write_file("docs/deep/b.txt", "");
+    fs::write(session.server.local_path("a.txt"), "").unwrap();
+    fs::create_dir_all(session.server.local_path("docs/deep")).unwrap();
+    let known = ["a.txt", "docs/deep"].map(|place| (place.to_owned(), Err(anyhow!("known"))));
+
+    let mut existing = find_more(&session, &["a.txt", "docs"], known.into()).await;
+
+    for place in ["a.txt", "docs/deep"] {
+        let error = existing.remove(place).unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "known");
+    }
+    assert_eq!(places(&existing), (vec![], vec!["", "docs"]));
+    assert_eq!(listed(&session), [FOLDER]);
+    let look = Request::Stat(format!("{HOME}/a.txt"));
+    assert!(!session.server.requests().contains(&look));
+}
+
+#[rstest]
+#[case::backslash(r"docs/..\..\b.txt", r"one\two", r"the name contains `\`")]
+#[case::colon("docs/10:30.log", "one:two", "the name contains `:`")]
+fn a_name_with_a_meaning_on_windows_is_impossible_there(
+    #[case] bad_file: &str,
+    #[case] bad_folder: &str,
+    #[case] reason: &str,
+) {
+    let file = |place: &str| LocalFile {
+        path: PathBuf::new(),
+        place: place.to_owned(),
+        size: 0,
+        modified: None,
+        mode: None,
+    };
+    let folder = |place: &str| LocalFolder {
+        path: None,
+        place: place.to_owned(),
+    };
+    let tree = LocalTree {
+        files: vec![file("docs/a.txt"), file(bad_file)],
+        folders: vec![folder(""), folder("docs"), folder(bad_folder)],
+        ..LocalTree::default()
+    };
+
+    let impossible = impossible_on_windows(&tree);
+
+    let mut places: Vec<_> = impossible.keys().collect();
+    places.sort_unstable();
+    assert_eq!(places, [bad_file, bad_folder]);
+    for error in impossible.into_values() {
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
 #[tokio::test]
 async fn more_folders_than_the_limit_are_all_listed() {
     let session = Session::start(Setup::default()).await;
@@ -181,7 +270,7 @@ async fn create_folder_gives_the_refusal_of_the_creation(#[case] look: Option<Fa
     }
     let session = Session::start(setup).await;
 
-    let error = refusal(create_folder(&session.sftp, FOLDER).await);
+    let error = step_error(create_folder(&session.sftp, FOLDER).await);
 
     assert_eq!(
         error,
@@ -194,7 +283,7 @@ async fn create_folder_fails_where_a_file_is() {
     let session = Session::start(Setup::default()).await;
     fs::write(session.server.local_path(FOLDER), "old").unwrap();
 
-    let error = refusal(create_folder(&session.sftp, FOLDER).await);
+    let error = step_error(create_folder(&session.sftp, FOLDER).await);
 
     assert!(error.contains("cannot create the folder"), "{error}");
 }

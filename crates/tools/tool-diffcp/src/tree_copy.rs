@@ -1,7 +1,7 @@
 //! Copies a tree to a folder on the server, after the look at what is there.
 
 use crate::connection::Failure;
-use crate::destination::{folder_of, remote_path};
+use crate::destination::{folders_above, remote_path};
 use crate::local_scan::LocalTree;
 use crate::models::{
     CopyReason, FileCopy, LocalFile, LocalFolder, RemoteEntry, from_to, shown_path,
@@ -24,9 +24,10 @@ pub struct TreeCopy<'a, W: Write> {
     destination: String,
     preserve_timestamp: bool,
     report: &'a mut Report<W>,
-    /// How many files each folder has, with the files of the folders in it.
-    files_in: HashMap<String, u64>,
-    /// The places of the folders that failed. Nothing in them is copied.
+    /// How many files without a result each folder has, with the files of the folders in it. It is right
+    /// until the first copy starts.
+    waiting_in: HashMap<String, u64>,
+    /// The places of the folders that failed. Nothing below them is copied.
     failed_folders: HashSet<String>,
 }
 
@@ -42,7 +43,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
             destination,
             preserve_timestamp,
             report,
-            files_in: HashMap::new(),
+            waiting_in: HashMap::new(),
             failed_folders: HashSet::new(),
         }
     }
@@ -54,22 +55,16 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     /// Only [`Failure::Connection`].
     pub async fn run(mut self, tree: LocalTree, mut existing: Existing) -> Result<(), Failure> {
         self.report.decided(tree.files.len() as u64);
-        self.count_files_in_folders(&tree.files);
+        for file in &tree.files {
+            for folder in folders_above(&file.place) {
+                *self.waiting_in.entry(folder.to_owned()).or_default() += 1;
+            }
+        }
         let new_folders = self.decide_folders(tree.folders, &mut existing);
         let copies = self.decide_files(tree.files, &mut existing);
 
         self.create_folders(new_folders).await?;
         self.copy_files(copies).await
-    }
-
-    fn count_files_in_folders(&mut self, files: &[LocalFile]) {
-        for file in files {
-            let mut place = &*file.place;
-            while !place.is_empty() {
-                place = folder_of(place);
-                *self.files_in.entry(place.to_owned()).or_default() += 1;
-            }
-        }
     }
 
     /// Returns the folders that the server does not have.
@@ -81,7 +76,6 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         let mut missing = Vec::new();
         for folder in folders {
             if self.is_in_failed_folder(&folder.place) {
-                self.failed_folders.insert(folder.place);
                 continue;
             }
             match take_entry(existing, &folder.place) {
@@ -126,6 +120,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
                 Err(error) => {
                     let paths = from_to(&file.shown_path(), &remote);
                     self.report.failed(1, &cannot_copy(&paths, error));
+                    self.stop_waiting(&file.place, 1);
                 }
             }
         }
@@ -141,7 +136,6 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         );
         for folder in folders {
             if self.is_in_failed_folder(&folder.place) {
-                self.failed_folders.insert(folder.place);
                 continue;
             }
             let path = remote_path(&self.destination, &folder.place);
@@ -205,18 +199,28 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     }
 
     fn is_in_failed_folder(&self, place: &str) -> bool {
-        self.failed_folders.contains(folder_of(place))
+        folders_above(place).any(|folder| self.failed_folders.contains(folder))
     }
 
-    /// Reports `folder` as failed, together with everything in it.
+    /// Takes `files` that have a result now out of the counts of the folders that `place` is in.
+    fn stop_waiting(&mut self, place: &str, files: u64) {
+        for folder in folders_above(place) {
+            if let Some(waiting) = self.waiting_in.get_mut(folder) {
+                *waiting -= files;
+            }
+        }
+    }
+
+    /// Reports `folder` as failed, together with every file in it that has no result yet.
     fn fail_folder(&mut self, folder: LocalFolder, error: Error) {
-        let files = self.files_in.get(&folder.place).copied().unwrap_or(0);
+        let files = self.waiting_in.get(&folder.place).copied().unwrap_or(0);
         let from = match &folder.path {
             Some(path) => format!("{} ({})", shown_path(path), count_files(files)),
             None => count_files(files),
         };
         let paths = from_to(&from, &remote_path(&self.destination, &folder.place));
         self.report.failed(files, &cannot_copy(&paths, error));
+        self.stop_waiting(&folder.place, files);
         self.failed_folders.insert(folder.place);
     }
 }

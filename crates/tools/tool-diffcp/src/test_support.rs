@@ -1,7 +1,7 @@
 //! The machine that a test copies from: its folders, keys, and terminal.
 
 use crate::connection::login::KeyFile;
-use crate::connection::{Answer, Connection, Environment, Limits, Prompt};
+use crate::connection::{Answer, Connection, Environment, Failure, Limits, Prompt};
 use crate::local_scan::scan;
 use crate::models::LocalFile;
 use crate::test_server::{Setup, TestServer};
@@ -13,6 +13,7 @@ use russh::keys::ssh_key::private::RsaKeypair;
 use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
 use russh_sftp::client::SftpSession;
 use std::collections::VecDeque;
+use std::fmt::Debug;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -268,6 +269,21 @@ impl Session {
 pub fn read_source(path: &Path) -> Result<LocalFile> {
     let mut tree = scan(&[path.to_owned()], false)?;
     Ok(tree.files.remove(0))
+}
+
+/// The permission bits of `path`, with the setuid, setgid, and sticky bits.
+#[cfg(unix)]
+pub fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+/// The text of a [`Failure::Step`] that must have happened.
+pub fn step_error<T: Debug>(result: Result<T, Failure>) -> String {
+    match result {
+        Err(Failure::Step(error)) => format!("{error:#}"),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// The text of an error that must have happened.

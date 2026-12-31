@@ -5,6 +5,7 @@ use crate::test_support::{Machine, PASSWORD, start};
 use common_cli::stream_run::RunOutcome;
 use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
+use common_file_utils::file_system::list_all_files_recursively;
 use rstest::rstest;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ mod failures;
 mod folders;
 mod interruptions;
 mod timestamps;
+#[cfg(unix)]
+mod windows_server;
 
 /// What the user sees of a run.
 struct Seen {
@@ -91,6 +94,32 @@ async fn copy_all(
     run_and_watch(&config_for(server, machine, sources, destination), machine).await
 }
 
+/// The path on the server of the second file of [`three_files`].
+const C: &str = "/home/tester/c.txt";
+
+/// The settings of a run that copies `b.txt`, `c.txt`, and `d.txt` to the home folder, in this order.
+/// They have one, two, and three bytes.
+fn three_files(server: &TestServer, machine: &Machine) -> CopyConfig {
+    for (name, content) in [("b.txt", "b"), ("c.txt", "cc"), ("d.txt", "ddd")] {
+        machine.write_file(name, content);
+    }
+    config_for(server, machine, &["b.txt", "c.txt", "d.txt"], "")
+}
+
+/// The files in the home folder on the server, with `/` between the names, in the order of the
+/// alphabet.
+fn files_on(server: &TestServer) -> Vec<String> {
+    let home = server.local_path(HOME);
+    let mut files: Vec<String> = list_all_files_recursively(&home)
+        .map(|path| {
+            let names: Vec<_> = path.strip_prefix(&home).unwrap().iter().collect();
+            names.join("/".as_ref()).into_string().unwrap()
+        })
+        .collect();
+    files.sort_unstable();
+    files
+}
+
 /// Copies a local file `a.txt` with the text `hello` to `destination`.
 async fn copy_hello(server: &TestServer, machine: &Machine, destination: &str) -> Seen {
     let source = machine.write_file("a.txt", "hello");
@@ -158,31 +187,6 @@ async fn a_closed_stdout_does_not_stop_the_copy() {
 
     assert!(result.all_ok);
     assert_eq!(fs::read(server.local_path("a.txt")).unwrap(), b"hello");
-}
-
-#[rstest]
-#[case::no_folder_above("/home/tester/typo/deep/", "there is no folder /home/tester/typo,")]
-#[case::file_above(
-    "/home/tester/old.txt/deep/",
-    "there is no folder /home/tester/old.txt,"
-)]
-#[case::file_with_a_slash("/home/tester/old.txt/", "is a file")]
-#[tokio::test]
-async fn a_destination_that_is_no_folder_stops_the_run(
-    #[case] destination: &str,
-    #[case] expected: &str,
-) {
-    let (server, machine) = start(Setup::default()).await;
-    fs::write(server.local_path("old.txt"), "old").unwrap();
-
-    let seen = copy_hello(&server, &machine, destination).await;
-
-    assert!(!seen.all_ok);
-    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
-    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
-    assert!(seen.errors[0].contains(expected), "{:?}", seen.errors);
-    assert_eq!(fs::read(server.local_path("old.txt")).unwrap(), b"old");
-    assert!(!server.local_path("typo").exists());
 }
 
 #[tokio::test]

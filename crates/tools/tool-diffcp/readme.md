@@ -80,7 +80,7 @@ With more than one source, the destination is always a folder.
   that one is missing too, the tool stops before it copies a file. This finds a typing error in the path.
 - The tool creates all folders below the destination that it needs, and the empty ones too.
 - Folders of different sources with the same path on the server become one folder.
-- If two files have the same path on the server, the tool stops before it connects.
+- If two files, or a file and a folder, have the same path on the server, the tool stops before it connects.
 
 ### What the tool copies
 
@@ -89,6 +89,11 @@ With more than one source, the destination is always a folder.
 - A link that points to nothing and a link that leads into a loop are errors.
 - The tool skips sockets, pipes, and devices in a folder, with a warning. It counts them as skipped.
 - A file or folder with a name that is not valid UTF-8 is an error.
+- Windows uses `\` between the names of folders, and `:` before the name of a hidden part of a file. When the
+  server runs Windows, a file or folder that keeps a name with one of them is an error. The tool copies
+  nothing from such a folder. Other servers get these names as they are.
+- The tool knows a Windows server by the name that the server gives to its software. That name contains
+  `Windows`.
 - A read-only file arrives as a read-only file. A later run cannot overwrite it, except for the user `root`.
 
 ### The time of a file

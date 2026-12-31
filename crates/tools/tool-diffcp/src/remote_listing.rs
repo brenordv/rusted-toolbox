@@ -67,8 +67,31 @@ pub async fn create_folder(sftp: &SftpSession, path: &str) -> Result<(), Failure
     }
 }
 
+/// The places of `tree` that a Windows server cannot have, each with the reason. Windows reads a `\` in
+/// a name as the end of a folder name, so the file would go to another folder. It stores `a.txt:b` as a
+/// stream of the file `a.txt`, which no listing shows.
+pub fn impossible_on_windows(tree: &LocalTree) -> Existing {
+    let files = tree.files.iter().map(|file| &file.place);
+    let folders = tree.folders.iter().map(|folder| &folder.place);
+    files
+        .chain(folders)
+        .filter_map(|place| {
+            let part = if place.contains('\\') {
+                r"`\`, which separates folders"
+            } else if place.contains(':') {
+                "`:`, which starts the name of a hidden part of a file"
+            } else {
+                return None;
+            };
+            let reason = anyhow!("the name contains {part} on a Windows server");
+            Some((place.clone(), Err(reason)))
+        })
+        .collect()
+}
+
 /// Looks for the files and folders of `tree` in the folder `destination`, which must exist. Lists only
-/// the folders that both sides have, and keeps only what `tree` has too.
+/// the folders that both sides have, and keeps only what `tree` has too. The result has everything
+/// that is in `known`, and the server gets no request about it.
 ///
 /// # Errors
 /// Only [`Failure::Connection`].
@@ -76,13 +99,19 @@ pub async fn find_existing(
     sftp: &SftpSession,
     destination: &str,
     tree: &LocalTree,
+    known: Existing,
 ) -> Result<Existing, Failure> {
     let files = tree.files.iter().map(|file| (&*file.place, false));
     let folders = tree.folders.iter().map(|folder| (&*folder.place, true));
     let is_folder: HashMap<&str, bool> = files.chain(folders).collect();
 
-    let mut existing = Existing::from([(String::new(), Ok(RemoteEntry::Folder))]);
-    let mut to_look_up: Vec<String> = tree.named_sources.iter().cloned().collect();
+    let mut existing = known;
+    existing.insert(String::new(), Ok(RemoteEntry::Folder));
+    let named_sources = tree.named_sources.iter();
+    let mut to_look_up: Vec<String> = named_sources
+        .filter(|place| !existing.contains_key(*place))
+        .cloned()
+        .collect();
     let mut to_list = Vec::new();
     if tree.fills_destination {
         to_list.push(String::new());
@@ -127,8 +156,8 @@ pub async fn find_existing(
     Ok(existing)
 }
 
-/// The entries of `folder` whose place is in `wanted`. The server lists a link without its target, so
-/// a link is `None`.
+/// The entries of `folder` whose place is in `wanted`. An entry is `None` when the listing does not tell
+/// whether it is a file or a folder: a link, which comes without its target, or an entry without a type.
 async fn list_folder(
     sftp: &SftpSession,
     destination: &str,
@@ -141,9 +170,15 @@ async fn list_folder(
         refused(&operation, error)
     })?;
     let entries = listing.filter_map(|entry| {
-        let place = place_in(folder, &entry.file_name());
+        let name = entry.file_name();
+        // No server can have such a name. It would stand for an entry of another folder.
+        if name.contains('/') {
+            return None;
+        }
+        let place = place_in(folder, &name);
         let attributes = entry.metadata();
-        let is_known = !attributes.is_symlink();
+        let kind = attributes.file_type();
+        let is_known = kind.is_dir() || kind.is_file();
         wanted
             .contains_key(&*place)
             .then(|| (place, is_known.then(|| entry_of(&attributes))))

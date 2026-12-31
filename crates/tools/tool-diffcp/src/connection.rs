@@ -300,6 +300,12 @@ impl Connection {
         })
     }
 
+    /// Whether the server gives its software a name with `Windows`, such as `OpenSSH_for_Windows_9.5`.
+    pub fn is_windows_server(&self) -> bool {
+        let software = self.facts.software.get();
+        software.is_some_and(|name| name.contains("Windows"))
+    }
+
     /// Starts SFTP on a channel of its own.
     ///
     /// # Errors

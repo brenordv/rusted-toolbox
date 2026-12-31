@@ -1,21 +1,6 @@
 //! Folders, several sources, and the places where they go.
 
 use super::*;
-use common_file_utils::file_system::list_all_files_recursively;
-
-/// The files in the home folder on the server, with `/` between the names, in the order of the
-/// alphabet.
-fn files_on(server: &TestServer) -> Vec<String> {
-    let home = server.local_path(HOME);
-    let mut files: Vec<String> = list_all_files_recursively(&home)
-        .map(|path| {
-            let names: Vec<_> = path.strip_prefix(&home).unwrap().iter().collect();
-            names.join("/".as_ref()).into_string().unwrap()
-        })
-        .collect();
-    files.sort_unstable();
-    files
-}
 
 /// Local: `a.txt` and the folder `docs` with `b.txt` and `deep/c.txt`. On the server: the empty folder
 /// `srv`.
@@ -90,21 +75,28 @@ async fn each_action_has_a_line() {
     );
 }
 
+/// For one file, only a slash at the end says that the destination is a folder.
 #[rstest]
-#[case::folder(&["docs"])]
-#[case::content(&["docs/"])]
-#[case::two_files(&["a.txt", "docs/b.txt"])]
+#[case::file(&["a.txt"], "/")]
+#[case::folder(&["docs"], "")]
+#[case::content(&["docs/"], "")]
+#[case::two_files(&["a.txt", "docs/b.txt"], "")]
 #[tokio::test]
 async fn a_destination_that_cannot_be_a_folder_stops_the_run(
     #[case] sources: &[&str],
-    #[values(("a-file", "is a file"), ("typo/deep", "there is no folder /home/tester/typo,"))]
+    #[case] end: &str,
+    #[values(
+        ("a-file", "is a file"),
+        ("a-file/deep", "there is no folder /home/tester/a-file,"),
+        ("typo/deep", "there is no folder /home/tester/typo,")
+    )]
     destination: (&str, &str),
 ) {
     let (path, expected) = destination;
     let (server, machine) = start_with_docs().await;
     fs::write(server.local_path("a-file"), "old").unwrap();
 
-    let seen = copy_all(&server, &machine, sources, path).await;
+    let seen = copy_all(&server, &machine, sources, &format!("{path}{end}")).await;
 
     assert!(!seen.all_ok);
     assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
@@ -197,12 +189,9 @@ async fn a_file_source_never_lists_the_folder_on_the_server(#[case] sources: &[&
 #[cfg(unix)]
 mod unix {
     use super::*;
+    use crate::test_support::mode_of;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
     use std::os::unix::net::UnixListener;
-
-    fn mode_of(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o7777
-    }
 
     #[tokio::test]
     async fn links_are_followed_and_each_bad_entry_counts() {

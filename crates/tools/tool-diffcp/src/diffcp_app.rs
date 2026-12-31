@@ -5,7 +5,7 @@ use crate::connection::{Connection, Environment, Failure};
 use crate::destination::{full_path, must_be_a_folder, split_last};
 use crate::local_scan::{LocalTree, scan};
 use crate::models::{CopyConfig, RemoteEntry};
-use crate::remote_listing::{Existing, find_existing, home_folder, look_up};
+use crate::remote_listing::{Existing, find_existing, home_folder, impossible_on_windows, look_up};
 use crate::report::Report;
 use crate::tree_copy::TreeCopy;
 use anyhow::{Error, Result, anyhow};
@@ -74,7 +74,8 @@ async fn copy<W: Write>(
     let ctrl_c = watch_for_ctrl_c();
     let work = async {
         let sftp = connection.open_sftp().await?;
-        match copy_tree(&sftp, config, tree, report).await {
+        let is_windows = connection.is_windows_server();
+        match copy_tree(&sftp, is_windows, config, tree, report).await {
             Ok(()) => Ok(End::Complete),
             Err(Failure::Step(error)) => Err(error),
             Err(Failure::Connection(error)) => Err(connection.lost(error).await),
@@ -111,12 +112,13 @@ fn scan_sources<W: Write>(config: &CopyConfig, report: &mut Report<W>) -> Result
     Ok(tree)
 }
 
-/// Copies `tree` to the destination of `config`.
+/// Copies `tree` to the destination of `config`. `is_windows` tells whether the server runs Windows.
 ///
 /// # Errors
 /// [`Failure::Step`] when nothing can be copied to this destination.
 async fn copy_tree<W: Write>(
     sftp: &SftpSession,
+    is_windows: bool,
     config: &CopyConfig,
     mut tree: LocalTree,
     report: &mut Report<W>,
@@ -125,11 +127,17 @@ async fn copy_tree<W: Write>(
     let mut destination = full_path(&home, &config.destination.path);
     debug!(path = %escape_for_terminal_display(&destination), "destination");
 
+    let known = if is_windows {
+        impossible_on_windows(&tree)
+    } else {
+        Existing::new()
+    };
     let needs_folder = !tree.is_one_file || must_be_a_folder(&config.destination.path);
     let existing = match find_target(sftp, &destination, needs_folder).await? {
-        Target::Folder => list_server(sftp, &destination, &tree).await?,
-        Target::NewFolder => Existing::new(),
+        Target::Folder => list_server(sftp, &destination, &tree, known).await?,
+        Target::NewFolder => known,
         Target::Unknown(error) => Existing::from([(String::new(), Err(error))]),
+        // The file does not keep its own name, so that name does not matter.
         Target::OnlyFile(entry) => {
             let (folder, name) = split_last(&destination);
             let (folder, name) = (folder.to_owned(), name.to_owned());
@@ -194,11 +202,13 @@ async fn find_target(
     }
 }
 
-/// Looks for the files and folders of `tree` in `destination`, a folder on the server.
+/// Looks for the files and folders of `tree` in `destination`, a folder on the server. It asks nothing
+/// about what is in `known`.
 async fn list_server(
     sftp: &SftpSession,
     destination: &str,
     tree: &LocalTree,
+    known: Existing,
 ) -> Result<Existing, Failure> {
     let started = Instant::now();
     debug!(
@@ -207,7 +217,7 @@ async fn list_server(
         bytes = tree.bytes(),
         "step started"
     );
-    let existing = find_existing(sftp, destination, tree).await?;
+    let existing = find_existing(sftp, destination, tree, known).await?;
     debug!(
         step = "list",
         elapsed_ms = started.elapsed().as_millis() as u64,

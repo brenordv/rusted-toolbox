@@ -6,7 +6,7 @@ use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{
     self, Auth, ChannelOpenHandle, Msg, PublicKeyOffer, Response, Session, VerifiedPublicKey,
 };
-use russh::{Channel, ChannelId, ChannelOpenFailure, Disconnect, MethodKind, MethodSet};
+use russh::{Channel, ChannelId, ChannelOpenFailure, Disconnect, MethodKind, MethodSet, SshId};
 use russh_sftp::protocol::{
     Attrs, File as SftpFile, FileAttributes, Handle, Name, OpenFlags, SftpHandle, SftpString,
     Status, StatusCode, Version,
@@ -27,6 +27,9 @@ use tokio::task::{JoinHandle, JoinSet};
 
 /// The folder where a login starts.
 pub const HOME: &str = "/home/tester";
+
+/// The name that the server of a Windows machine gives to its software.
+pub const WINDOWS_SOFTWARE: &str = "SSH-2.0-OpenSSH_for_Windows_9.5";
 
 /// A request that a [`Fault`] can hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -105,6 +108,10 @@ pub struct Setup {
     pub questions: Vec<(&'static str, bool)>,
     /// What each fault hits: one operation, and only one full path when there is one.
     pub faults: HashMap<(Operation, Option<&'static str>), Fault>,
+    /// The name that the server gives to its software.
+    pub software: &'static str,
+    /// Changes the content of each listed folder.
+    pub change_listing: fn(&mut Vec<SftpFile>),
 }
 
 impl Default for Setup {
@@ -118,6 +125,8 @@ impl Default for Setup {
             password_needs_answers: false,
             questions: vec![("Password: ", false)],
             faults: HashMap::new(),
+            software: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13",
+            change_listing: |_| {},
         }
     }
 }
@@ -203,6 +212,7 @@ impl TestServer {
         fs::create_dir_all(shared.local_path(HOME)).unwrap();
 
         let mut config = server::Config::default();
+        config.server_id = SshId::Standard(shared.setup.software.into());
         config.keys = shared.setup.host_keys.clone();
         config.auth_rejection_time = Duration::ZERO;
         config.auth_rejection_time_initial = Some(Duration::ZERO);
@@ -589,6 +599,7 @@ impl russh_sftp::server::Handler for SftpSession {
             let name = path.file_name().unwrap().to_str().unwrap();
             names.push(SftpFile::new(name, FileAttributes::from(&metadata)));
         }
+        (self.shared.setup.change_listing)(&mut names);
         let handle = self.new_handle();
         self.listings.insert(handle.clone(), names);
         Ok(Handle {

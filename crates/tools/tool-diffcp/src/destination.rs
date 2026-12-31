@@ -25,8 +25,21 @@ pub fn place_in(folder: &str, name: &str) -> String {
 }
 
 /// The place of the folder that `place` is in.
-pub fn folder_of(place: &str) -> &str {
+fn folder_of(place: &str) -> &str {
     place.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// The places of all folders that `place` is in, the closest one first. The destination folder is in
+/// none.
+pub fn folders_above(place: &str) -> impl Iterator<Item = &str> {
+    let mut below = place;
+    std::iter::from_fn(move || {
+        if below.is_empty() {
+            return None;
+        }
+        below = folder_of(below);
+        Some(below)
+    })
 }
 
 /// The full path of `place` on the server, below the folder `destination`.
@@ -154,6 +167,14 @@ mod tests {
     #[case::destination("", "")]
     fn folder_of_goes_up_one_folder(#[case] place: &str, #[case] expected: &str) {
         assert_eq!(folder_of(place), expected);
+    }
+
+    #[rstest]
+    #[case::deep("docs/deep/a.txt", &["docs/deep", "docs", ""])]
+    #[case::in_the_destination("a.txt", &[""])]
+    #[case::destination("", &[])]
+    fn folders_above_goes_up_to_the_destination(#[case] place: &str, #[case] expected: &[&str]) {
+        assert_eq!(folders_above(place).collect::<Vec<_>>(), expected);
     }
 
     #[rstest]

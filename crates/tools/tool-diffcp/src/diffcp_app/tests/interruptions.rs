@@ -5,31 +5,25 @@ use std::pin::pin;
 use std::sync::atomic::Ordering;
 
 const B: &str = "/home/tester/b.txt";
-const C: &str = "/home/tester/c.txt";
 
-/// Copies `b.txt`, `c.txt`, and `d.txt`, in this order. Ctrl+C comes when the server has all the
-/// requests that `is_time` looks for, or never when the run ends before that.
-async fn interrupt(setup: Setup, is_time: impl Fn(&[Request]) -> bool) -> (TestServer, Seen) {
-    let (server, machine) = start(setup).await;
-    let config = three_files(&server, &machine);
+/// Runs. Ctrl+C comes when the server has all the requests that `is_time` looks for, or never when the
+/// run ends before that.
+async fn interrupt(
+    server: &TestServer,
+    machine: &Machine,
+    config: &CopyConfig,
+    is_time: impl Fn(&[Request]) -> bool,
+) -> Seen {
     let ctrl_c = Arc::new(AtomicBool::new(false));
 
-    let mut run = pin!(run_with(&config, &machine, || Arc::clone(&ctrl_c)));
-    let seen = tokio::select! {
+    let mut run = pin!(run_with(config, machine, || Arc::clone(&ctrl_c)));
+    tokio::select! {
         seen = &mut run => seen,
         () = server.wait_for(is_time) => {
             ctrl_c.store(true, Ordering::Relaxed);
             run.await
         }
-    };
-    (server, seen)
-}
-
-fn three_files(server: &TestServer, machine: &Machine) -> CopyConfig {
-    for (name, content) in [("b.txt", "b"), ("c.txt", "cc"), ("d.txt", "ddd")] {
-        machine.write_file(name, content);
     }
-    config_for(server, machine, &["b.txt", "c.txt", "d.txt"], "")
 }
 
 fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
@@ -55,8 +49,10 @@ fn incomplete(seen: &Seen, path: &str) -> usize {
 #[tokio::test]
 async fn ctrl_c_names_the_incomplete_file_and_counts_the_rest(#[case] operation: Operation) {
     let setup = Setup::default().and_fault_at(operation, C, Fault::Silence);
+    let (server, machine) = start(setup).await;
+    let config = three_files(&server, &machine);
 
-    let (_server, seen) = interrupt(setup, opens(C)).await;
+    let seen = interrupt(&server, &machine, &config, opens(C)).await;
 
     assert_eq!(seen.outcome, RunOutcome::Interrupted);
     assert_eq!(
@@ -74,8 +70,10 @@ async fn ctrl_c_after_a_refused_write_names_each_file_once() {
     let setup = Setup::default()
         .and_fault_at(Operation::Write, B, Fault::Refuse("Failure"))
         .and_fault_at(Operation::Write, C, Fault::Silence);
+    let (server, machine) = start(setup).await;
+    let config = three_files(&server, &machine);
 
-    let (_server, seen) = interrupt(setup, opens(C)).await;
+    let seen = interrupt(&server, &machine, &config, opens(C)).await;
 
     assert_eq!(seen.outcome, RunOutcome::Interrupted);
     assert_eq!(
@@ -90,19 +88,65 @@ async fn ctrl_c_after_a_refused_write_names_each_file_once() {
 #[rstest]
 #[case::start_of_sftp(Operation::StartSftp, Request::StartSftp)]
 #[case::look_at_the_destination(Operation::Stat, Request::Stat(HOME.to_owned()))]
+#[case::list(Operation::OpenFolder, Request::OpenFolder(HOME.to_owned()))]
 #[tokio::test]
 async fn ctrl_c_before_the_decisions_leaves_no_file(
     #[case] operation: Operation,
     #[case] last: Request,
 ) {
-    let setup = Setup::with_fault(operation, Fault::Silence);
+    let (server, machine) = start(Setup::with_fault(operation, Fault::Silence)).await;
+    machine.write_file("docs/b.txt", "b");
+    let config = config_for(&server, &machine, &["docs/"], "");
 
-    let (server, seen) = interrupt(setup, |requests| requests.contains(&last)).await;
+    let is_time = |requests: &[Request]| requests.contains(&last);
+    let seen = interrupt(&server, &machine, &config, is_time).await;
 
     assert_eq!(seen.outcome, RunOutcome::Interrupted);
     assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
     assert!(seen.errors.is_empty(), "{:?}", seen.errors);
     assert!(!server.local_path("b.txt").exists());
+}
+
+#[tokio::test]
+async fn ctrl_c_during_the_creation_of_a_folder_leaves_every_file_out() {
+    let setup = Setup::with_fault(Operation::MakeFolder, Fault::Silence);
+    let (server, machine) = start(setup).await;
+    machine.write_file("docs/b.txt", "b");
+    let config = config_for(&server, &machine, &["docs"], "");
+
+    let folder = Request::MakeFolder(format!("{HOME}/docs"));
+    let is_time = |requests: &[Request]| requests.contains(&folder);
+    let seen = interrupt(&server, &machine, &config, is_time).await;
+
+    assert_eq!(seen.outcome, RunOutcome::Interrupted);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 0 files (0 bytes), skipped 0, failed 0, not reached 1."
+    );
+    assert!(seen.errors.is_empty(), "{:?}", seen.errors);
+}
+
+#[tokio::test]
+async fn ctrl_c_while_the_time_is_set_leaves_a_copied_file() {
+    let setup = Setup::default().and_fault_at(Operation::SetTimes, C, Fault::Silence);
+    let (server, machine) = start(setup).await;
+    let config = CopyConfig {
+        preserve_timestamp: true,
+        ..three_files(&server, &machine)
+    };
+
+    let sets_the_time =
+        |request: &Request| matches!(request, Request::SetTimes { path, .. } if path == C);
+    let is_time = |requests: &[Request]| requests.iter().any(sets_the_time);
+    let seen = interrupt(&server, &machine, &config, is_time).await;
+
+    assert_eq!(seen.outcome, RunOutcome::Interrupted);
+    assert_eq!(
+        seen.summary(),
+        "Stopped early. Copied 2 files (3 bytes), skipped 0, failed 0, not reached 1."
+    );
+    assert!(seen.errors.is_empty(), "{:?}", seen.errors);
+    assert_eq!(fs::read(server.local_path("c.txt")).unwrap(), b"cc");
 }
 
 #[tokio::test]

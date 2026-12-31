@@ -1,7 +1,7 @@
 use super::*;
-use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
+use crate::test_server::{Fault, Operation, Request, Setup, TestServer, WINDOWS_SOFTWARE};
 use crate::test_support::{
-    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key,
+    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key, start,
 };
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
@@ -268,6 +268,25 @@ async fn sftp_that_does_not_start_in_time_is_an_error() {
     .await;
 
     assert_eq!(error, "the server did not start SFTP in 1s");
+}
+
+#[rstest]
+#[case::windows(WINDOWS_SOFTWARE, true)]
+#[case::linux(Setup::default().software, false)]
+#[tokio::test]
+async fn the_name_of_the_software_tells_a_windows_server(
+    #[case] software: &'static str,
+    #[case] expected: bool,
+) {
+    let setup = Setup {
+        software,
+        ..Setup::default()
+    };
+    let (server, machine) = start(setup).await;
+
+    let connection = machine.connect(&server).await.unwrap();
+
+    assert_eq!(connection.is_windows_server(), expected);
 }
 
 #[tokio::test]
