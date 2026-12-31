@@ -7,12 +7,18 @@ use crate::notifiers::Notifier;
 use crate::persistence::db;
 use crate::runtime_state;
 use anyhow::{Context, Result};
-use common_signal_monitor::setup_graceful_shutdown::setup_graceful_shutdown;
-use std::sync::atomic::Ordering;
+use common_cli::stream_run::RunOutcome;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tracing::{info, trace};
 
-pub async fn run_app(config: &NetQualityConfig) -> Result<()> {
+/// Runs the checks until Ctrl+C sets `shutdown`. Nothing else ends a run that does not fail, so
+/// the outcome is always `Interrupted`.
+///
+/// # Errors
+/// Fails when the notification channels or the database cannot be set up, when a check cannot
+/// run, or when its result cannot be stored.
+pub async fn run_app(config: &NetQualityConfig, shutdown: &AtomicBool) -> Result<RunOutcome> {
     if config.notifications.telegram.is_none() {
         info!("Telegram notifications disabled.");
     }
@@ -31,7 +37,6 @@ pub async fn run_app(config: &NetQualityConfig) -> Result<()> {
         None
     };
 
-    let shutdown = setup_graceful_shutdown(false);
     let mut state = runtime_state::LoopState::new(config);
 
     while !shutdown.load(Ordering::Relaxed) {
@@ -89,5 +94,23 @@ pub async fn run_app(config: &NetQualityConfig) -> Result<()> {
 
     notifier.shutdown();
     info!("NetQuality shutdown complete.");
-    Ok(())
+    Ok(RunOutcome::Interrupted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime_state::test_config;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn ctrl_c_ends_the_run_as_interrupted() {
+        let dir = tempdir().unwrap();
+        let mut config = test_config(60, 10, 3_600);
+        config.storage.db_path = dir.path().join("netquality.db");
+
+        let outcome = run_app(&config, &AtomicBool::new(true)).await.unwrap();
+
+        assert_eq!(outcome, RunOutcome::Interrupted);
+    }
 }

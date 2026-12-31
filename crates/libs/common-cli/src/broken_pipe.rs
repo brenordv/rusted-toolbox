@@ -36,6 +36,15 @@ pub fn write_out<W: Write>(out: &mut W, bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// Writes one line with its newline and flushes it, so the reader has it at once.
+///
+/// # Errors
+/// Fails like [`write_out`] and [`flush_out`].
+pub fn write_line<W: Write>(out: &mut W, line: &str) -> Result<()> {
+    write_out(out, format!("{line}\n").as_bytes())?;
+    flush_out(out)
+}
+
 /// Flushes the writer, turning a closed pipe into the [`BrokenPipe`] marker.
 ///
 /// # Errors
@@ -52,7 +61,7 @@ pub fn flush_out<W: Write>(out: &mut W) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_writers::{ClosedPipe, FailingDisk};
+    use crate::test_writers::{ClosedPipe, FailingDisk, FailingFlush};
 
     #[test]
     fn closed_pipe_maps_to_the_marker_on_write_and_flush() {
@@ -78,5 +87,18 @@ mod tests {
         write_out(&mut out, b"data").unwrap();
         flush_out(&mut out).unwrap();
         assert_eq!(out, b"data");
+    }
+
+    #[test]
+    fn write_line_adds_the_newline_and_flushes() {
+        let mut out: Vec<u8> = Vec::new();
+        write_line(&mut out, "\n--- statistics ---").unwrap();
+        assert_eq!(out, b"\n--- statistics ---\n");
+
+        let err = write_line(&mut ClosedPipe, "x").unwrap_err();
+        assert!(err.is::<BrokenPipe>());
+
+        let err = write_line(&mut FailingFlush, "x").unwrap_err();
+        assert!(!err.is::<BrokenPipe>());
     }
 }

@@ -57,6 +57,11 @@ Notes:
 - --ipv4 and --ipv6 are mutually exclusive.
 - --count must be -1 (for infinite, although might be better to use `--continuous` in this case) or >= 1.
 
+## Exit codes
+- `0`: the run ended by itself, or the reader closed the output pipe. Lost packets do not change the code.
+- `1`: the run failed, for example because the host name has no address.
+- `130`: Ctrl+C stopped the run. pingx prints the final statistics first.
+
 ## Output Modes
 - default: Human readable per-packet lines and final summary
 - csv: Header line then one CSV line per packet; final CSV stats line

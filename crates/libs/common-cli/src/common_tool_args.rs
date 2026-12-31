@@ -1,10 +1,10 @@
 use crate::app_logger::{AppLogger, FileLogging};
-use crate::broken_pipe::{BrokenPipe, write_out};
+use crate::broken_pipe::write_out;
 use crate::header_format::{format_config_section, render_standard_header};
+use crate::status_output::log_lost_text;
 use crate::tool_log_level::ToolLogLevel;
 use clap::Args;
 use std::io::Write;
-use tracing::{debug, warn};
 
 /// The CLI flags shared by every tool: logging level and channels, the header
 /// toggle, and verbose mode. Flattened into each tool's argument parser with
@@ -116,11 +116,7 @@ impl CommonToolArgs {
 /// other write error skips it with one warning naming the error.
 fn print_header_block(header: &str, tool_header_printer: Option<impl FnOnce()>) {
     if let Err(error) = write_header_block(&mut std::io::stdout(), header, tool_header_printer) {
-        if error.is::<BrokenPipe>() {
-            debug!("--app-header block skipped: stdout closed by the consumer");
-        } else {
-            warn!("--app-header block not printed: {error:#}");
-        }
+        log_lost_text("--app-header block", &error);
     }
 }
 
@@ -130,7 +126,7 @@ fn print_header_block(header: &str, tool_header_printer: Option<impl FnOnce()>) 
 /// prints through its own means, which is the production arrangement too.
 ///
 /// # Errors
-/// Fails with the first write error, [`BrokenPipe`]-marked when the consumer
+/// Fails with the first write error, `BrokenPipe`-marked when the consumer
 /// closed the pipe; the remaining lines and the tool printer are skipped.
 fn write_header_block<W: Write>(
     out: &mut W,
@@ -246,6 +242,7 @@ impl CommonToolArgsNoVerbose {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broken_pipe::BrokenPipe;
     use crate::test_writers::{ClosedPipe, FailingDisk};
     use clap::Parser;
 

@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "csvn"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4305,7 +4305,7 @@ dependencies = [
 
 [[package]]
 name = "netquality"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "cfspeedtest",
@@ -5145,7 +5145,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pingx"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "anyhow",
  "chrono",
