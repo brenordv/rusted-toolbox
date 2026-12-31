@@ -64,7 +64,8 @@ jobs:
             echo "::error::Found no mutants in the crate '$PACKAGE'. Check its name and the branch."
             exit 1
           fi
-          cargo mutants "${selection[@]}" --shard "$SHARD" --all-features --cargo-arg=--locked --in-place
+          # The runner stops only this process, so cargo-mutants has to take the place of the shell.
+          exec cargo mutants "${selection[@]}" --shard "$SHARD" --all-features --cargo-arg=--locked --in-place
       - name: List the missed mutants in the summary of the run
         if: ${{ !cancelled() && hashFiles('mutants.out/outcomes.json') != '' }}
         run: |
