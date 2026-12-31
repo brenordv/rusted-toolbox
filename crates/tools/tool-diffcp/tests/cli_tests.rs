@@ -1,10 +1,13 @@
-use common_cli::test_process::{free_port, run_with_stdin};
+use common_cli::test_process::run_with_stdin;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::tempdir;
 
 const EXE: &str = env!("CARGO_BIN_EXE_diffcp");
+/// A port of this machine that nothing listens on. The system never gives it to the client side of a
+/// connection. A client that gets the port it connects to is connected to itself.
+const CLOSED_PORT: &str = "1";
 
 /// Runs diffcp with `home` as the home folder and without an SSH agent, so a run never uses the keys of
 /// the user who runs the tests. The pipes mean that there is no terminal.
@@ -56,18 +59,18 @@ fn a_port_that_nothing_listens_on_exits_with_1() {
     let home = tempdir().unwrap();
     let source = home.path().join("a.txt");
     fs::write(&source, "hello").unwrap();
-    let port = free_port().unwrap().to_string();
+    let source = source.to_str().unwrap();
 
     let output = diffcp(
         home.path(),
-        &["-P", &port, source.to_str().unwrap(), "ana@127.0.0.1:/x"],
+        &["-P", CLOSED_PORT, source, "ana@127.0.0.1:/x"],
     );
 
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(text(&output.stdout), "Stopped early. No file was copied.\n");
     let errors = text(&output.stderr);
     assert!(
-        errors.contains(&format!("cannot connect to 127.0.0.1 port {port}")),
+        errors.contains(&format!("cannot connect to 127.0.0.1 port {CLOSED_PORT}")),
         "{errors}"
     );
 }
@@ -169,8 +172,13 @@ fn a_local_destination_exits_with_2() {
 #[test]
 fn a_destination_without_a_user_uses_the_name_of_the_system() {
     let home = tempdir().unwrap();
-    let port = free_port().unwrap().to_string();
-    let args = ["--app-header", "-P", &port, "missing.txt", "127.0.0.1:/x"];
+    let args = [
+        "--app-header",
+        "-P",
+        CLOSED_PORT,
+        "missing.txt",
+        "127.0.0.1:/x",
+    ];
     let mut command = diffcp_command(home.path(), &args);
     command.env("USER", "ana").env("USERNAME", "ana");
 
