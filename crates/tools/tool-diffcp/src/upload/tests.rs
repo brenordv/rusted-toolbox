@@ -1,7 +1,7 @@
 use super::*;
 use crate::models::{CopyReason, LocalFile, RemoteFile};
 use crate::test_server::{Fault, Operation, Request, Setup};
-use crate::test_support::{Session, read_source, step_error};
+use crate::test_support::{Screen, Session, read_source, step_error};
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::fs;
@@ -23,10 +23,16 @@ fn to_remote(local: &LocalFile) -> FileCopy {
     }
 }
 
+/// For a copy whose progress does not matter.
+fn no_progress() -> FileProgress {
+    Progress::hidden().file(0)
+}
+
 impl Session {
     /// Copies `local` to [`REMOTE`].
     async fn copy(&self, local: &LocalFile) -> Result<u64, Failure> {
-        upload(&self.sftp, &to_remote(local), None, || {}).await
+        let copy = to_remote(local);
+        upload(&self.sftp, &copy, None, &mut no_progress(), || {}).await
     }
 
     /// Copies a local file with `content` to [`REMOTE`].
@@ -139,7 +145,9 @@ async fn a_file_that_must_be_new_arrives() {
         ..to_remote(&local)
     };
 
-    let sent = upload(&session.sftp, &copy, None, || {}).await.unwrap();
+    let sent = upload(&session.sftp, &copy, None, &mut no_progress(), || {})
+        .await
+        .unwrap();
 
     assert_eq!(sent, 5);
     assert_eq!(fs::read(session.remote_file()).unwrap(), b"hello");
@@ -155,7 +163,7 @@ async fn a_file_that_must_be_new_never_replaces_another_one() {
         ..to_remote(&local)
     };
 
-    let error = untouched(upload(&session.sftp, &copy, None, || {}).await);
+    let error = untouched(upload(&session.sftp, &copy, None, &mut no_progress(), || {}).await);
 
     let expected = "failed to open the file on the server: Failure. The server may have a file with that \
                     name already";
@@ -173,7 +181,7 @@ async fn a_local_file_that_cannot_be_opened_leaves_the_server_alone() {
     fs::remove_file(&path).unwrap();
 
     let copy = to_remote(&local);
-    let result = upload(&session.sftp, &copy, None, || {
+    let result = upload(&session.sftp, &copy, None, &mut no_progress(), || {
         panic!("it is open on the server")
     })
     .await;
@@ -221,7 +229,7 @@ async fn a_refused_open_speaks_of_a_read_only_file_only_when_the_mode_says_so(
         ..to_remote(&local)
     };
 
-    let error = untouched(upload(&session.sftp, &copy, None, || {}).await);
+    let error = untouched(upload(&session.sftp, &copy, None, &mut no_progress(), || {}).await);
 
     assert!(
         error.contains("failed to open the file on the server: Permission denied"),
@@ -289,9 +297,12 @@ async fn a_lost_connection_is_no_failure_of_the_file_and_gives_the_reason(
     let fault = Fault::HangUp("server is going down");
     let mut session = Session::start(Setup::with_fault(operation, fault)).await;
     let local = read_source(&session.machine.write_file("a.txt", bytes(size))).unwrap();
+    let copy = to_remote(&local);
+    let mut progress = no_progress();
     let mut is_open = false;
 
-    let lost = match upload(&session.sftp, &to_remote(&local), None, || is_open = true).await {
+    let result = upload(&session.sftp, &copy, None, &mut progress, || is_open = true).await;
+    let lost = match result {
         Err(Failure::Connection(lost)) => lost,
         other => panic!("{other:?}"),
     };
@@ -319,6 +330,49 @@ async fn a_file_that_changed_its_size_gives_a_warning() {
     assert!(warnings[0].contains("from 5 to 11 bytes"), "{warnings:?}");
 }
 
+#[tokio::test]
+async fn the_progress_bar_is_away_while_a_warning_is_printed() {
+    let session = Session::start(Setup::default()).await;
+    let path = session.machine.write_file("a.txt", "first");
+    let copy = to_remote(&LocalFile {
+        modified: Some(-1),
+        ..read_source(&path).unwrap()
+    });
+    session.machine.write_file("a.txt", "second text");
+    let screen = Screen::default();
+    let progress = Progress::hidden();
+    progress.draw_on(&screen);
+    progress.upload(1, 5).unwrap();
+
+    upload(&session.sftp, &copy, None, &mut progress.file(5), || {})
+        .await
+        .unwrap();
+    assert_eq!(screen.times_cleared(), 1);
+
+    set_time(&session.sftp, &copy, &progress).await.unwrap();
+    assert_eq!(screen.times_cleared(), 2);
+}
+
+/// OpenSSH takes 2 MiB on one channel before the client must wait.
+#[tokio::test]
+async fn a_large_file_does_not_wait_for_the_first_answers() {
+    let session = Session::start(Setup::with_fault(Operation::Write, Fault::Silence)).await;
+    let local = read_source(&session.machine.write_file("a.txt", bytes(LARGE))).unwrap();
+    let copy = to_remote(&local);
+    let progress = Progress::hidden();
+    let mut part = progress.file(local.size);
+    let most_is_sent = async {
+        while progress.bytes().0 < 1_500_000 {
+            tokio::task::yield_now().await;
+        }
+    };
+
+    tokio::select! {
+        result = upload(&session.sftp, &copy, None, &mut part, || {}) => panic!("{result:?}"),
+        () = most_is_sent => {}
+    }
+}
+
 /// The local file changed after the scan, and the server has what was sent.
 #[tokio::test]
 async fn the_hash_is_the_one_of_the_bytes_that_were_sent() {
@@ -327,11 +381,19 @@ async fn the_hash_is_the_one_of_the_bytes_that_were_sent() {
     let local = read_source(&path).unwrap();
     let content = bytes(LARGE);
     session.machine.write_file("a.txt", &content);
+    let copy = to_remote(&local);
+    let mut progress = no_progress();
     let mut hasher = Sha256::new();
 
-    upload(&session.sftp, &to_remote(&local), Some(&mut hasher), || {})
-        .await
-        .unwrap();
+    upload(
+        &session.sftp,
+        &copy,
+        Some(&mut hasher),
+        &mut progress,
+        || {},
+    )
+    .await
+    .unwrap();
 
     assert_eq!(hasher.finalize(), Sha256::digest(&content));
     assert!(fs::read(session.remote_file()).unwrap() == content);

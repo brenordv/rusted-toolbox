@@ -3,10 +3,14 @@
 use crate::connection::login::KeyFile;
 use crate::connection::{Answer, Connection, Environment, Failure, Limits, Prompt};
 use crate::local_scan::scan;
-use crate::models::LocalFile;
-use crate::test_server::{PASSWORD, Setup, TestServer, USER, ed25519_key, new_key};
+use crate::models::{CopyConfig, CopyReason, FileCopy, LocalFile};
+use crate::report::Report;
+use crate::test_server::{HOME, PASSWORD, Setup, TestServer, USER, ed25519_key, new_key};
+use crate::tree_copy::TreeCopy;
+use crate::workers::Workers;
 use anyhow::Result;
 use common_utils::string_utils::SecretString;
+use indicatif::TermLike;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::certificate::{Builder, CertType};
 use russh::keys::ssh_key::private::RsaKeypair;
@@ -15,7 +19,7 @@ use russh_sftp::client::SftpSession;
 use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -233,20 +237,124 @@ pub struct Session {
     pub server: TestServer,
     pub machine: Machine,
     pub connection: Connection,
-    pub sftp: SftpSession,
+    pub sftp: Arc<SftpSession>,
 }
 
 impl Session {
     pub async fn start(setup: Setup) -> Self {
         let (server, machine) = start(setup).await;
         let mut connection = machine.connect(&server).await.unwrap();
-        let sftp = connection.open_sftp().await.unwrap();
+        let sftp = Arc::new(connection.open_sftp().await.unwrap());
         Self {
             server,
             machine,
             connection,
             sftp,
         }
+    }
+
+    /// The copy of a tree to the home folder on the server.
+    pub fn tree_copy<'a, W: Write>(
+        &'a self,
+        config: &'a CopyConfig,
+        report: &'a mut Report<W>,
+        workers: &'a mut Workers,
+    ) -> TreeCopy<'a, W> {
+        let destination = HOME.to_owned();
+        TreeCopy::new(
+            &self.connection,
+            &self.sftp,
+            destination,
+            config,
+            report,
+            workers,
+        )
+    }
+}
+
+/// A terminal that shows one line, the progress bar. Its clones are the same terminal.
+#[derive(Debug, Clone, Default)]
+pub struct Screen {
+    /// The line after each change of the terminal, oldest first.
+    frames: Arc<Mutex<Vec<String>>>,
+    line: Arc<Mutex<String>>,
+}
+
+impl Screen {
+    /// The line without the spaces at its end.
+    pub fn text(&self) -> String {
+        self.line.lock().unwrap().trim_end().to_owned()
+    }
+
+    /// Whether the line had `part` at some time.
+    pub fn has_shown(&self, part: &str) -> bool {
+        let frames = self.frames.lock().unwrap();
+        frames.iter().any(|frame| frame.contains(part))
+    }
+
+    /// How many times the line went away.
+    pub fn times_cleared(&self) -> usize {
+        let frames = self.frames.lock().unwrap();
+        frames.iter().filter(|frame| frame.is_empty()).count()
+    }
+}
+
+impl TermLike for Screen {
+    fn width(&self) -> u16 {
+        120
+    }
+
+    fn move_cursor_up(&self, lines: usize) -> io::Result<()> {
+        assert_eq!(lines, 0, "the bar has more than one line");
+        Ok(())
+    }
+
+    fn move_cursor_down(&self, _: usize) -> io::Result<()> {
+        unreachable!("the bar has one line")
+    }
+
+    fn move_cursor_right(&self, _: usize) -> io::Result<()> {
+        unreachable!("the bar has one line")
+    }
+
+    fn move_cursor_left(&self, _: usize) -> io::Result<()> {
+        unreachable!("the bar has one line")
+    }
+
+    fn write_line(&self, _: &str) -> io::Result<()> {
+        unreachable!("the bar has one line")
+    }
+
+    fn write_str(&self, text: &str) -> io::Result<()> {
+        self.line.lock().unwrap().push_str(text);
+        Ok(())
+    }
+
+    fn clear_line(&self) -> io::Result<()> {
+        self.line.lock().unwrap().clear();
+        Ok(())
+    }
+
+    fn flush(&self) -> io::Result<()> {
+        self.frames.lock().unwrap().push(self.text());
+        Ok(())
+    }
+}
+
+/// The copy of an empty file `path`, which does not have to exist, to the folder `/srv`.
+pub fn file_copy(path: &str, reason: CopyReason) -> FileCopy {
+    FileCopy {
+        local: LocalFile {
+            path: PathBuf::from(path),
+            place: path.to_owned(),
+            size: 0,
+            modified: None,
+            mode: None,
+        },
+        remote: format!("/srv/{path}"),
+        existing: None,
+        reason,
+        must_be_new: false,
     }
 }
 

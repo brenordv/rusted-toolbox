@@ -1,6 +1,7 @@
 //! The lines that a run prints, and its counts.
 
 use crate::models::FileCopy;
+use crate::progress::Progress;
 use anyhow::{Error, anyhow};
 use common_cli::status_output::StatusOutput;
 use common_utils::string_utils::{
@@ -29,6 +30,7 @@ pub struct Report<W: Write> {
     verified: Option<u64>,
     skipped: u64,
     failed: u64,
+    progress: Progress,
 }
 
 impl<W: Write> Report<W> {
@@ -44,7 +46,14 @@ impl<W: Write> Report<W> {
             verified: None,
             skipped: 0,
             failed: 0,
+            progress: Progress::hidden(),
         }
+    }
+
+    /// The progress bar of the run. A line that is printed while it shows must go through its
+    /// [`print`](Progress::print).
+    pub fn progress(&self) -> &Progress {
+        &self.progress
     }
 
     /// Makes the summary tell how many copied files passed the check on the server.
@@ -87,11 +96,18 @@ impl<W: Write> Report<W> {
 
     /// Prints a line about one action, when each action gets one.
     fn action(&mut self, text: &str) {
-        if self.dry_run {
-            self.out.show(&format!("would {text}\n"));
+        let line = if self.dry_run {
+            format!("would {text}\n")
         } else if self.verbose {
-            self.out.show(&format!("{text}\n"));
-        }
+            format!("{text}\n")
+        } else {
+            return;
+        };
+        self.progress.print(|| self.out.show(&line));
+    }
+
+    fn log(&self, error: &Error) {
+        self.progress.print(|| error!("{error:#}"));
     }
 
     /// Records that the file of `copy` is open on the server. Until it has a result, it is incomplete
@@ -126,7 +142,7 @@ impl<W: Write> Report<W> {
         self.copied -= files;
         self.copied_bytes -= bytes;
         self.failed += files;
-        error!("{error:#}");
+        self.log(error);
     }
 
     /// Counts a file or folder that cannot be copied, with the `files` in it that wait, and logs why.
@@ -134,7 +150,7 @@ impl<W: Write> Report<W> {
     pub fn failed(&mut self, files: u64, error: &Error) {
         self.settle(files);
         self.failed += files.max(1);
-        error!("{error:#}");
+        self.log(error);
     }
 
     fn settle(&mut self, files: u64) {
@@ -205,27 +221,11 @@ pub fn count_files(count: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{CopyReason, LocalFile};
+    use crate::models::CopyReason;
+    use crate::test_support::{Screen, file_copy};
     use common_cli::test_log::LogCapture;
     use common_cli::test_writers::ClosedPipe;
     use rstest::rstest;
-    use std::path::PathBuf;
-
-    fn copy(path: &str, reason: CopyReason) -> FileCopy {
-        FileCopy {
-            local: LocalFile {
-                path: PathBuf::from(path),
-                place: path.to_owned(),
-                size: 0,
-                modified: None,
-                mode: None,
-            },
-            remote: format!("/srv/{path}"),
-            existing: None,
-            reason,
-            must_be_new: false,
-        }
-    }
 
     fn printed(verbose: bool, use_report: impl FnOnce(&mut Report<&mut Vec<u8>>)) -> String {
         let mut out = Vec::new();
@@ -238,7 +238,7 @@ mod tests {
         let text = printed(false, |report| {
             report.decided(1_205);
             for _ in 0..1_204 {
-                report.copied(&copy("a.txt", CopyReason::New), 1024);
+                report.copied(&file_copy("a.txt", CopyReason::New), 1024);
             }
             report.failed(1, &anyhow!("refused"));
             report.finish();
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn finish_says_file_for_one_file() {
         let text = printed(false, |report| {
-            report.copied(&copy("a.txt", CopyReason::New), 5);
+            report.copied(&file_copy("a.txt", CopyReason::New), 5);
             report.finish();
         });
 
@@ -268,7 +268,7 @@ mod tests {
     fn stopped_early_counts_the_files_that_were_not_reached() {
         let text = printed(false, |report| {
             report.decided(5_000);
-            report.copied(&copy("a.txt", CopyReason::New), 1);
+            report.copied(&file_copy("a.txt", CopyReason::New), 1);
             report.failed(1, &anyhow!("refused"));
             report.stopped_early();
         });
@@ -316,8 +316,8 @@ mod tests {
     fn a_failure_after_the_copy_moves_the_file_from_copied_to_failed() {
         let text = printed(false, |report| {
             report.decided(2);
-            report.copied(&copy("a.txt", CopyReason::New), 5);
-            report.copied(&copy("b.txt", CopyReason::New), 7);
+            report.copied(&file_copy("a.txt", CopyReason::New), 5);
+            report.copied(&file_copy("b.txt", CopyReason::New), 7);
             report.failed_after_the_copy(1, 7, &anyhow!("the time was refused"));
             report.finish();
         });
@@ -331,7 +331,7 @@ mod tests {
             report.count_checks();
             report.decided(4);
             for bytes in [1, 2, 4] {
-                report.copied(&copy("a.txt", CopyReason::New), bytes);
+                report.copied(&file_copy("a.txt", CopyReason::New), bytes);
             }
             use_report(report);
         })
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn only_a_file_that_is_still_open_is_incomplete() {
         let copies =
-            ["copied.txt", "refused.txt", "open.txt"].map(|name| copy(name, CopyReason::New));
+            ["copied.txt", "refused.txt", "open.txt"].map(|name| file_copy(name, CopyReason::New));
         let log = LogCapture::start_with_log_records();
 
         let text = printed(false, |report| {
@@ -428,8 +428,8 @@ mod tests {
     fn each_action_prints_a_line_only_when_verbose() {
         let act = |report: &mut Report<&mut Vec<u8>>| {
             report.creating("/srv/new\u{1b}[2J");
-            report.copying(&copy("a.txt", CopyReason::New));
-            report.copying(&copy("b\u{1b}[2J.txt", CopyReason::Overwrites));
+            report.copying(&file_copy("a.txt", CopyReason::New));
+            report.copying(&file_copy("b\u{1b}[2J.txt", CopyReason::Overwrites));
         };
 
         assert_eq!(printed(false, act), "");
@@ -443,7 +443,7 @@ mod tests {
 
     #[rstest]
     fn a_dry_run_says_what_it_would_do(#[values(true, false)] verbose: bool) {
-        let copy = copy("a.txt", CopyReason::SizeDiffers);
+        let copy = file_copy("a.txt", CopyReason::SizeDiffers);
         let mut out = Vec::new();
         let mut report = Report::new(&mut out, verbose, true);
 
@@ -461,8 +461,27 @@ mod tests {
     }
 
     #[test]
+    fn the_progress_bar_is_away_while_a_line_is_printed() {
+        let copy = file_copy("a.txt", CopyReason::New);
+        let screen = Screen::default();
+        let mut report = Report::new(std::io::sink(), true, false);
+        report.progress().draw_on(&screen);
+        report.progress().step("Creating folders");
+
+        report.creating("/srv/new");
+        assert_eq!(screen.times_cleared(), 1);
+        report.copying(&copy);
+        assert_eq!(screen.times_cleared(), 2);
+        report.failed(1, &anyhow!("refused"));
+        assert_eq!(screen.times_cleared(), 3);
+        report.copied(&copy, 5);
+        report.failed_after_the_copy(1, 5, &anyhow!("the time was refused"));
+        assert_eq!(screen.times_cleared(), 4);
+    }
+
+    #[test]
     fn a_closed_stdout_does_not_change_the_counts() {
-        let copy = copy("a.txt", CopyReason::New);
+        let copy = file_copy("a.txt", CopyReason::New);
         let mut report = Report::new(ClosedPipe, true, false);
 
         report.copying(&copy);

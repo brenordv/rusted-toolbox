@@ -9,6 +9,7 @@ use crate::remote_hash::RemoteHasher;
 use crate::remote_listing::{Existing, find_existing, home_folder, impossible_on_windows, look_up};
 use crate::report::Report;
 use crate::tree_copy::TreeCopy;
+use crate::workers::Workers;
 use anyhow::{Error, Result, anyhow};
 use common_capture::cancel::flag_set;
 use common_cli::stream_run::{Interrupted, RunResult};
@@ -37,21 +38,36 @@ pub async fn run<W: Write>(
     watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
 ) -> RunResult {
     let mut report = Report::new(out, config.verbose, config.dry_run);
+    run_with_report(config, environment, &mut report, watch_for_ctrl_c).await
+}
+
+/// Like [`run`], with a `report` that has no counts yet.
+async fn run_with_report<W: Write>(
+    config: &CopyConfig,
+    environment: &Environment,
+    report: &mut Report<W>,
+    watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
+) -> RunResult {
     if config.verify && !config.dry_run {
         report.count_checks();
     }
-    match copy(config, environment, &mut report, watch_for_ctrl_c).await {
+    let mut workers = Workers::default();
+    let result = copy(config, environment, report, &mut workers, watch_for_ctrl_c).await;
+    report.progress().end();
+    match result {
         Ok(End::Complete) => {
             report.finish();
             RunResult::completed(report.all_ok())
         }
         Ok(End::Interrupted) => {
             warn!("Stopping");
+            workers.stop(report).await;
             report.close_incomplete_files();
             report.stopped_early();
             RunResult::interrupted()
         }
         Err(error) => {
+            workers.stop(report).await;
             report.close_incomplete_files();
             error!("{error:#}");
             report.stopped_early();
@@ -60,7 +76,8 @@ pub async fn run<W: Write>(
     }
 }
 
-/// Does the work of [`run`]. An error of a file or folder goes to `report`.
+/// Does the work of [`run`]. An error of a file or folder goes to `report`. When the run ends before its
+/// last file, the `workers` can still be at work.
 ///
 /// # Errors
 /// With the error that ends the run.
@@ -68,6 +85,7 @@ async fn copy<W: Write>(
     config: &CopyConfig,
     environment: &Environment,
     report: &mut Report<W>,
+    workers: &mut Workers,
     watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
 ) -> Result<End> {
     let tree = scan_sources(config, report)?;
@@ -76,9 +94,14 @@ async fn copy<W: Write>(
     let mut connection =
         Connection::open(&config.destination, config.port, identity, environment).await?;
     let ctrl_c = watch_for_ctrl_c();
+    if config.progress {
+        report.progress().show();
+    }
     let work = async {
-        let sftp = connection.open_sftp().await?;
-        match copy_tree(&sftp, &connection, config, tree, report, &ctrl_c).await {
+        report.progress().step("Starting SFTP");
+        let sftp = Arc::new(connection.open_sftp().await?);
+        let copied = copy_tree(&sftp, &connection, config, tree, report, workers, &ctrl_c);
+        match copied.await {
             Ok(()) => Ok(End::Complete),
             // The hashing of local files can notice Ctrl+C first.
             Err(Failure::Step(error)) if error.is::<Interrupted>() => Ok(End::Interrupted),
@@ -117,24 +140,27 @@ fn scan_sources<W: Write>(config: &CopyConfig, report: &mut Report<W>) -> Result
     Ok(tree)
 }
 
-/// Copies `tree` to the destination of `config`, through `sftp` on `connection`.
+/// Copies `tree` to the destination of `config`. `sftp` is the first SFTP session of `connection`.
 ///
 /// # Errors
 /// [`Failure::Step`] when nothing can be copied to this destination, when the server cannot hash files
 /// and the run needs it, and with the [`Interrupted`] marker after `ctrl_c` is set.
 async fn copy_tree<W: Write>(
-    sftp: &SftpSession,
+    sftp: &Arc<SftpSession>,
     connection: &Connection,
     config: &CopyConfig,
     mut tree: LocalTree,
     report: &mut Report<W>,
+    workers: &mut Workers,
     ctrl_c: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
     let hasher = if config.verify || config.compare == CompareMode::Hashes {
+        report.progress().step("Checking the hash command");
         Some(RemoteHasher::find(connection).await?)
     } else {
         None
     };
+    report.progress().step("Looking at the server");
     let home = home_folder(sftp).await?;
     let mut destination = full_path(&home, &config.destination.path);
     debug!(path = %escape_for_terminal_display(&destination), "destination");
@@ -163,7 +189,7 @@ async fn copy_tree<W: Write>(
         }
     };
 
-    let mut copy = TreeCopy::new(sftp, destination, config, report);
+    let mut copy = TreeCopy::new(connection, sftp, destination, config, report, workers);
     if let Some(hasher) = hasher {
         copy = copy.with_hasher(hasher, Arc::clone(ctrl_c));
     }

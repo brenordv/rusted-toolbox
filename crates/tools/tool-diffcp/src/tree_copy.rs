@@ -1,7 +1,7 @@
 //! Copies a tree to a folder on the server, after the look at what is there.
 
 use crate::compare::{Decision, compare};
-use crate::connection::Failure;
+use crate::connection::{Connection, Failure};
 use crate::destination::{folders_above, remote_path};
 use crate::local_hash::{Hash, hash_files};
 use crate::local_scan::LocalTree;
@@ -12,13 +12,13 @@ use crate::models::{
 use crate::remote_hash::{Answers, RemoteHasher};
 use crate::remote_listing::{Existing, create_folder};
 use crate::report::{Report, count_files};
-use crate::upload::{set_time, upload};
+use crate::workers::{SentFile, Workers};
 use anyhow::{Error, Result, anyhow};
 use common_utils::string_utils::escape_for_terminal_display;
+use futures_util::future::try_join_all;
 use russh::Channel;
 use russh::client::Msg;
 use russh_sftp::client::SftpSession;
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -28,11 +28,14 @@ use tracing::{debug, field, warn};
 
 /// The copy of one tree.
 pub struct TreeCopy<'a, W: Write> {
-    sftp: &'a SftpSession,
+    connection: &'a Connection,
+    /// The first SFTP session of `connection`.
+    sftp: &'a Arc<SftpSession>,
     /// The full path of the folder on the server that gets the tree.
     destination: String,
     config: &'a CopyConfig,
     report: &'a mut Report<W>,
+    workers: &'a mut Workers,
     /// Hashes files on the server, when the run needs it.
     hasher: Option<RemoteHasher<'a>>,
     /// Ends the hashing of local files.
@@ -44,26 +47,30 @@ pub struct TreeCopy<'a, W: Write> {
     failed_folders: HashSet<String>,
 }
 
-/// A file that arrived and whose hash is not checked yet.
-struct SentFile {
-    copy: FileCopy,
-    bytes: u64,
-    /// The hash of the bytes that were sent.
-    hash: Hash,
+/// What the copy needs of the connection.
+struct Channels {
+    /// One SFTP session for each worker.
+    sessions: Vec<Arc<SftpSession>>,
+    /// For the command that checks the copies.
+    for_check: Option<Channel<Msg>>,
 }
 
 impl<'a, W: Write> TreeCopy<'a, W> {
     pub fn new(
-        sftp: &'a SftpSession,
+        connection: &'a Connection,
+        sftp: &'a Arc<SftpSession>,
         destination: String,
         config: &'a CopyConfig,
         report: &'a mut Report<W>,
+        workers: &'a mut Workers,
     ) -> Self {
         Self {
+            connection,
             sftp,
             destination,
             config,
             report,
+            workers,
             hasher: None,
             ctrl_c: Arc::default(),
             waiting_in: HashMap::new(),
@@ -83,7 +90,8 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     /// changes on the server.
     ///
     /// # Errors
-    /// [`Failure::Step`] when the hash command does not run, and [`Failure::Connection`].
+    /// [`Failure::Step`] when the server refuses a channel or the hash command does not run, and
+    /// [`Failure::Connection`].
     pub async fn run(mut self, tree: LocalTree, mut existing: Existing) -> Result<(), Failure> {
         self.report.decided(tree.files.len() as u64);
         for file in &tree.files {
@@ -102,17 +110,38 @@ impl<'a, W: Write> TreeCopy<'a, W> {
             return Ok(());
         }
         // The server can refuse one more channel, and then nothing has changed there yet.
-        let for_check = if self.config.verify && !copies.is_empty() {
-            Some(self.hasher()?.open_channel().await?)
-        } else {
-            None
-        };
+        let channels = self.open_channels(copies.len()).await?;
         self.create_folders(new_folders).await?;
-        let sent = self.copy_files(copies).await?;
-        match for_check {
+        let sent = self.copy_files(channels.sessions, copies).await?;
+        match channels.for_check {
             Some(channel) if !sent.is_empty() => self.verify(channel, sent).await,
             _ => Ok(()),
         }
+    }
+
+    /// Opens the channels that the copy of so many `files` needs.
+    async fn open_channels(&self, files: usize) -> Result<Channels, Failure> {
+        self.report.progress().step("Starting the workers");
+        let workers = self.config.workers.min(files);
+        let open = async {
+            let others = (1..workers).map(|_| self.connection.start_sftp());
+            let others = try_join_all(others).await?.into_iter().map(Arc::new);
+            let for_check = if self.config.verify && files > 0 {
+                Some(self.hasher()?.open_channel().await?)
+            } else {
+                None
+            };
+            Ok(Channels {
+                sessions: others.chain([Arc::clone(self.sftp)]).collect(),
+                for_check,
+            })
+        };
+        open.await.map_err(|failure| match failure {
+            Failure::Step(error) if workers > 1 => {
+                Failure::Step(anyhow!("{error:#}. Use a lower --workers"))
+            }
+            failure => failure,
+        })
     }
 
     fn hasher(&self) -> Result<&RemoteHasher<'a>, Failure> {
@@ -198,6 +227,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     /// Compares the content of the `files` with the files of the same size on the server, and returns the
     /// ones to copy. The others have their result in the report.
     async fn compare_hashes(&mut self, files: Vec<FileCopy>) -> Result<Vec<FileCopy>, Failure> {
+        self.report.progress().step("Comparing hashes");
         let started = Instant::now();
         debug!(
             step = "compare hashes",
@@ -225,7 +255,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         );
         let Answers { hashes, end } = answers;
         let server_hashes = hashes.unwrap_or_else(|| vec![None; files.len()]);
-        warn_without_hash(&server_hashes, &end);
+        self.warn_without_hash(&server_hashes, &end);
 
         let mut copies = Vec::new();
         for ((mut file, local), on_server) in files.into_iter().zip(local_hashes).zip(server_hashes)
@@ -268,6 +298,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     }
 
     async fn create_folders(&mut self, folders: Vec<LocalFolder>) -> Result<(), Failure> {
+        self.report.progress().step("Creating folders");
         let started = Instant::now();
         debug!(
             step = "create folders",
@@ -294,64 +325,41 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         Ok(())
     }
 
-    /// Copies the files, and returns the ones to check.
-    async fn copy_files(&mut self, mut copies: Vec<FileCopy>) -> Result<Vec<SentFile>, Failure> {
+    /// Copies the files with one worker for each of the `sessions`, and returns the ones to check.
+    async fn copy_files(
+        &mut self,
+        sessions: Vec<Arc<SftpSession>>,
+        mut copies: Vec<FileCopy>,
+    ) -> Result<Vec<SentFile>, Failure> {
         copies.retain(|copy| !self.is_in_failed_folder(&copy.local.place));
+        let bytes = copies.iter().map(|copy| copy.local.size).sum::<u64>();
         let started = Instant::now();
         debug!(
             step = "upload",
             files = copies.len(),
-            bytes = copies.iter().map(|copy| copy.local.size).sum::<u64>(),
+            bytes,
+            workers = sessions.len(),
             "step started"
         );
-        let mut to_check = Vec::new();
-        for copy in copies {
-            to_check.extend(self.copy_file(copy).await?);
-        }
+        self.report
+            .progress()
+            .upload(copies.len() as u64, bytes)
+            .map_err(Failure::Step)?;
+        let sent = self
+            .workers
+            .run(sessions, copies, self.config, self.report)
+            .await?;
         debug!(
             step = "upload",
             elapsed_ms = started.elapsed().as_millis() as u64,
             "step ended"
         );
-        Ok(to_check)
-    }
-
-    /// Copies one file. Returns it when it arrived and the run checks the copies.
-    async fn copy_file(&mut self, copy: FileCopy) -> Result<Option<SentFile>, Failure> {
-        self.report.copying(&copy);
-        let mut hasher = self.config.verify.then(Sha256::new);
-        let opening = || self.report.opening(&copy);
-        let bytes = match upload(self.sftp, &copy, hasher.as_mut(), opening).await {
-            Ok(bytes) => bytes,
-            Err(Failure::Step(error)) => {
-                self.report.copy_failed(&copy, &error);
-                return Ok(None);
-            }
-            Err(lost) => return Err(lost),
-        };
-        // No wait for the server may come between the end of the upload and this line. A run that
-        // stops there would call a complete file incomplete.
-        self.report.copied(&copy, bytes);
-
-        if self.config.preserve_timestamp {
-            match set_time(self.sftp, &copy).await {
-                Ok(()) => {}
-                Err(Failure::Step(error)) => {
-                    self.report.failed_after_the_copy(1, bytes, &error);
-                    return Ok(None);
-                }
-                Err(lost) => return Err(lost),
-            }
-        }
-        Ok(hasher.map(|hasher| SentFile {
-            copy,
-            bytes,
-            hash: hasher.finalize().into(),
-        }))
+        Ok(sent)
     }
 
     /// Compares the hashes of the `files` on the server with what was sent. `channel` is for the command.
     async fn verify(&mut self, channel: Channel<Msg>, files: Vec<SentFile>) -> Result<(), Failure> {
+        self.report.progress().step("Checking the copies");
         let started = Instant::now();
         let bytes = files.iter().map(|file| file.bytes).sum::<u64>();
         debug!(step = "verify", files = files.len(), bytes, "step started");
@@ -374,7 +382,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
             self.report.failed_after_the_copy(count, bytes, &error);
             return Ok(());
         };
-        warn_without_hash(&hashes, &end);
+        self.warn_without_hash(&hashes, &end);
         for (file, hash) in files.iter().zip(hashes) {
             let problem = match hash {
                 Some(hash) if hash == file.hash => {
@@ -389,6 +397,16 @@ impl<'a, W: Write> TreeCopy<'a, W> {
             self.report.failed_after_the_copy(1, file.bytes, &error);
         }
         Ok(())
+    }
+
+    /// Warns when the server gave no hash for some files. `end` is how the hash command ended.
+    fn warn_without_hash(&self, hashes: &[Option<Hash>], end: &str) {
+        let count = hashes.iter().filter(|hash| hash.is_none()).count();
+        if count > 0 {
+            let files = count_files(count as u64);
+            let progress = self.report.progress();
+            progress.print(|| warn!("the server gave no hash for {files} {end}"));
+        }
     }
 
     /// Reports the file at `place` as skipped.
@@ -431,15 +449,6 @@ fn take_entry(existing: &mut Existing, place: &str) -> Result<RemoteEntry> {
 
 fn cannot_copy(paths: &str, error: Error) -> Error {
     error.context(format!("cannot copy {paths}"))
-}
-
-/// Warns when the server gave no hash for some files. `end` is how the hash command ended.
-fn warn_without_hash(hashes: &[Option<Hash>], end: &str) {
-    let count = hashes.iter().filter(|hash| hash.is_none()).count();
-    if count > 0 {
-        let files = count_files(count as u64);
-        warn!("the server gave no hash for {files} {end}");
-    }
 }
 
 /// Logs that `file` is copied to `remote` for `reason`, or that it is not copied.

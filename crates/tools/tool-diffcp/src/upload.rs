@@ -2,6 +2,7 @@
 
 use crate::connection::Failure;
 use crate::models::FileCopy;
+use crate::progress::{FileProgress, Progress};
 use anyhow::{Error, anyhow};
 use common_utils::string_utils::{escape_for_terminal_display, non_blank};
 use russh_sftp::client::SftpSession;
@@ -23,6 +24,7 @@ const PIECE_SIZE: usize = 256 * 1024;
 ///
 /// Calls `opening` right before the first request that can change the file on the server. Every byte that
 /// is sent also goes to `hasher`, so it has the hash of the file on the server when the copy works.
+/// `progress` is the one of this file, and it counts the bytes that are sent.
 ///
 /// # Errors
 /// The error of [`Failure::Step`] names the operation, both paths, and the answer of the server. It
@@ -32,6 +34,7 @@ pub async fn upload(
     sftp: &SftpSession,
     copy: &FileCopy,
     mut hasher: Option<&mut Sha256>,
+    progress: &mut FileProgress,
     opening: impl FnOnce(),
 ) -> Result<u64, Failure> {
     let local = &copy.local;
@@ -83,6 +86,7 @@ pub async fn upload(
             hasher.update(&piece[..count]);
         }
         sent += count as u64;
+        progress.sent(count as u64);
     }
     // The server confirms the writes in the background. Only this call returns the errors of the
     // last ones.
@@ -101,11 +105,13 @@ pub async fn upload(
         return Err(Failure::Step(error));
     }
     if sent > local.size {
-        warn!(
-            "the size of {} changed from {} to {sent} bytes during the copy",
-            local.shown_path(),
-            local.size
-        );
+        progress.print(|| {
+            warn!(
+                "the size of {} changed from {} to {sent} bytes during the copy",
+                local.shown_path(),
+                local.size
+            );
+        });
     }
     Ok(sent)
 }
@@ -115,16 +121,22 @@ pub async fn upload(
 ///
 /// # Errors
 /// The error of [`Failure::Step`] names both paths and the answer of the server.
-pub async fn set_time(sftp: &SftpSession, copy: &FileCopy) -> Result<(), Failure> {
+pub async fn set_time(
+    sftp: &SftpSession,
+    copy: &FileCopy,
+    progress: &Progress,
+) -> Result<(), Failure> {
     let Some(time) = copy
         .local
         .modified
         .and_then(|time| u32::try_from(time).ok())
     else {
-        warn!(
-            "the time of {} was not set on the server: SFTP has only times from 1970 to 2106",
-            copy.local.shown_path()
-        );
+        progress.print(|| {
+            warn!(
+                "the time of {} was not set on the server: SFTP has only times from 1970 to 2106",
+                copy.local.shown_path()
+            );
+        });
         return Ok(());
     };
     // SFTP sets both times or none.

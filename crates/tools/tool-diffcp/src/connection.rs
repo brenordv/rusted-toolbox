@@ -30,6 +30,11 @@ const KEEPALIVE_TRIES: usize = 3;
 /// moment earlier.
 const REASON_WAIT: Duration = Duration::from_secs(1);
 
+/// How many writes of one SFTP session wait for their answers at the same time. OpenSSH takes 2 MiB on
+/// one channel before the client must wait, and this many writes of 32 KiB fill that. With fewer, a
+/// connection with a long delay stands still while the answers are on their way.
+const WAITING_WRITES: usize = 64;
+
 /// How long the tool waits for a server.
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -306,16 +311,22 @@ impl Connection {
         software.is_some_and(|name| name.contains("Windows"))
     }
 
-    /// Starts SFTP on a channel of its own.
-    ///
-    /// # Errors
-    /// When the server refuses the channel or SFTP, or does not answer in time.
+    /// Like [`start_sftp`](Self::start_sftp), for the first session of a run. The error is the one that
+    /// ends the run.
     pub async fn open_sftp(&mut self) -> Result<SftpSession> {
-        match self.in_time("start SFTP", self.request_sftp()).await {
+        match self.start_sftp().await {
             Ok(sftp) => Ok(sftp),
             Err(Failure::Step(error)) => Err(error),
             Err(Failure::Connection(error)) => Err(self.lost(error).await),
         }
+    }
+
+    /// Starts SFTP on a channel of its own.
+    ///
+    /// # Errors
+    /// [`Failure::Step`] when the server refuses the channel or SFTP, or does not answer in time.
+    pub async fn start_sftp(&self) -> Result<SftpSession, Failure> {
+        self.in_time("start SFTP", self.request_sftp()).await
     }
 
     async fn request_sftp(&self) -> Result<SftpSession, Failure> {
@@ -325,6 +336,7 @@ impl Connection {
             return Err(Failure::Step(anyhow!("the server does not offer SFTP")));
         }
         let config = russh_sftp::client::Config {
+            max_concurrent_writes: WAITING_WRITES,
             request_timeout_secs: self.request_seconds,
             ..Default::default()
         };

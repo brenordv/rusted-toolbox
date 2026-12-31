@@ -2037,6 +2037,7 @@ dependencies = [
  "common-signal-monitor",
  "common-utils",
  "futures-util",
+ "indicatif",
  "rayon",
  "rpassword",
  "rstest",

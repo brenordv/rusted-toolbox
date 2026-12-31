@@ -38,6 +38,8 @@ The tool does not expand patterns such as `*.txt`. Most Unix shells do that befo
 | `-p, --preserve-timestamp` | Sets the modification time of each copied file to the local one.                 |
 | `-i, --ignore-existing`    | Copies only files that are missing on the server.                                |
 | `-d, --dry-run`            | Prints what a run would do, and changes nothing on the server.                   |
+| `-w, --workers <N>`        | Uploads up to this many files at the same time, from 1 to 8. The default is 1.   |
+| `--progress`               | Shows a progress bar in the terminal.                                            |
 | `-P, --port <PORT>`        | SSH port of the server. The default is 22.                                       |
 | `--identity <FILE>`        | Private key file to log in with. The tool then tries no other key.               |
 | `--verbose`                | Prints one line for each new folder and each copied file, with the reason.       |
@@ -195,6 +197,29 @@ modification time of the local file, in whole seconds. The tool sets the access 
 has only times from 1970 to 2106. For another time, the tool prints a warning and does not set it. Each run
 with `--sync` and without `--checksum` copies such a file again.
 
+### Several files at the same time
+
+The server must answer several requests for each file. With one worker, the next file waits for these answers.
+With more workers, other files continue during that time. This helps when you copy many small files.
+
+- All workers use the same connection, so you log in only once.
+- The server starts one SFTP session for each worker. With `--test`, the hash command needs one more session.
+  When the server refuses a session, the tool stops before it changes anything. Use a lower number then.
+- On a very slow connection, use fewer workers. The workers share the connection, so each answer of the server
+  takes longer. The tool ends when the server does not answer a request in 300 seconds.
+- When there are fewer files to copy than workers, the tool uses one worker for each file.
+
+### The progress bar
+
+`--progress` shows one line on stderr. During the upload, the line has a bar, the size of the part that is done,
+the speed, and the time that is left. It also has the number of files that are done. Before and after the
+upload, the line has the name of the current step.
+
+- The line appears after the login, and it goes away at the end of the run.
+- The tool shows the line only in a terminal. When stderr goes to a file or to another program, there is no line.
+- A file that fails also fills its part of the bar.
+- With a log level such as `debug`, log messages can appear in the same line as the bar.
+
 ## Examples
 
 Copy a file to a folder on the server:
@@ -253,6 +278,12 @@ diffcp -r -s -c -t docs ana@example.com:/srv/
 Copied 2 files (4.20 KB), skipped 400, failed 0. Verified 2.
 ```
 
+Copy four files at the same time, and show the progress:
+
+```bash
+diffcp -r -w 4 --progress photos ana@example.com:/srv/
+```
+
 Use another port and one specific key, and keep the time of the file:
 
 ```bash
@@ -305,9 +336,9 @@ and reports an error.
 
 The tool writes each file in place. If a copy stops in the middle, the server has only a part of that file.
 The error then says that the file is incomplete on the server. A local file that gets shorter during the copy
-gives the same error.
+gives the same error. When the run stops early, each worker can leave one incomplete file.
 
-Run the same command again to copy the incomplete file. With `--ignore-existing`, first delete that file on
+Run the same command again to copy an incomplete file. With `--ignore-existing`, first delete that file on
 the server, because the option skips it. Do not leave the option out instead: the run then overwrites the files
 that the option protected.
 
@@ -316,7 +347,7 @@ the server gave no hash. To compare it again and copy it when it differs, run th
 `--sync --checksum`. If you used `--ignore-existing`, delete that file on the server, and run the same command
 again. Do not use `--sync --checksum` instead: the run then overwrites the files that the option protected.
 
-Press Ctrl+C to stop a run. After the login, the tool then names the file that is incomplete on the server,
+Press Ctrl+C to stop a run. After the login, the tool then names each file that is incomplete on the server,
 and it prints how many files it did not reach. With `--test`, it also prints how many copied files it did not
 check. Before the login, the tool ends without a message, and nothing changed on the server.
 

@@ -17,7 +17,8 @@ pub(super) fn docs_config(
     }
 }
 
-fn opened_files(server: &TestServer) -> usize {
+/// How many times a file was opened on the server.
+pub(super) fn opened_files(server: &TestServer) -> usize {
     let requests = server.requests().into_iter();
     requests
         .filter(|request| matches!(request, Request::Open { .. }))
@@ -323,7 +324,8 @@ async fn a_skipped_file_in_a_folder_that_fails_counts_once() {
     let mut stdout = Vec::new();
     let mut report = Report::new(&mut stdout, false, false);
 
-    TreeCopy::new(&session.sftp, HOME.to_owned(), &config, &mut report)
+    session
+        .tree_copy(&config, &mut report, &mut Workers::default())
         .run(tree, existing)
         .await
         .unwrap();
