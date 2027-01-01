@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 - Dev-only demo mode (`--features demo`, binary `dep-check-gui-demo`): the window with services
   that make no request and answer every check with a canned report for made-up packages, and
   Rune's agent flags in debug builds. Release builds leave it out. `cargo run -p dep-check-gui`

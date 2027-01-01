@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0
 - New `file_system::brief_walkdir_error`: the reason why `walkdir` could not read an entry, without
   the path when the system gives a reason. It moved here from `lookup`, with its test, because
   `diffcp` needs it too.

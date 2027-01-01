@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 - The text of a package count comes from the shared `common_utils::string_utils::count_phrase`. The output is
   the same.
 

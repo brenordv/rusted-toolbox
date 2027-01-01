@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 - New module `test_log`: `LogCapture` gives a test the log lines of its own thread. The code comes
   from `common-gui-capture` and `mqtt-core`. `start_with_log_records` also captures the records that
   dependencies write through the `log` crate.

@@ -7,13 +7,14 @@
 - New direct dependencies: `russh` 0.67.1 and `russh-sftp` 4.0.0 for SSH and SFTP, `rpassword` 8.0.0 for
   the password question, and `sha2` 0.11.3 for the hashes. On Windows, `diffcp` also names `aws-lc-rs`
   1.20.0, so that a build of `diffcp` alone does not need the NASM assembler.
-- `common-utils` has `string_utils::count_phrase`, the text of a count with its noun. It comes from
-  `dep-check-core`. `dep-check`, `dep-check-gui`, and `diffcp` use it, and no output changes.
-- `common-file-utils` has the text for a file or folder that cannot be read. It comes from `lookup`, and
-  `diffcp` uses it too. The output of `lookup` does not change.
-- `common-cli` has the test helpers `LogCapture`, `free_port`, `CLOSED_PORT`, and `send_ctrl_c` in place of
-  the copies in other crates. The tests of `common-gui-capture`, `mqtt-core`, `eh`, `eh-gui`, `https`, and
-  `mqtt` use them.
+- `common-utils` 3.2.0 has `string_utils::count_phrase`, the text of a count with its noun. It comes from
+  `dep-check-core`, which is 2.0.0 because this public function is gone there. `dep-check` 1.1.1,
+  `dep-check-gui` 1.0.1, and `diffcp` use it, and no output changes.
+- `common-file-utils` 2.5.0 has the text for a file or folder that cannot be read. It comes from `lookup`,
+  and `diffcp` uses it too. The output of `lookup` 3.3.1 does not change.
+- `common-cli` 1.11.0 has the test helpers `LogCapture`, `free_port`, `CLOSED_PORT`, and `send_ctrl_c` in
+  place of the copies in other crates. The tests of `common-gui-capture` 1.0.1, `mqtt-core`, `eh`, `eh-gui`,
+  `https`, and `mqtt` use them.
 
 ## v14
 - New tool `wc` 1.0.0, a port of GNU wc: it counts the lines, words, characters, and bytes of files.

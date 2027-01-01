@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 - Breaking: `render::count_phrase` moved to `common_utils::string_utils::count_phrase`. The report text is the
   same.
 

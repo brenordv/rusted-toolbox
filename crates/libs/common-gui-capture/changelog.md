@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 - The log capture of the tests is now `test_log::LogCapture` of `common-cli`. The feature
   `test-harness` does not have it.
 
