@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.10.0
 - With `--host 0.0.0.0` or `--host ::`, the startup banner lists the addresses of the machine,
   one `Reachable at http://<ip>:<port>` line for each. The list holds the addresses of the
   network interfaces that are up, without loopback and link-local addresses. `--host 0.0.0.0` lists IPv4 addresses only, and

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 - The errors for a key that does not parse name the kind of key to use, and say that the older X25519
   kind is refused. The error for a recipient also shows the expected `age1pq1...` form.
 - The readme and the comments describe the post-quantum keys. They still described X25519 keys.

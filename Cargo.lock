@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "alert"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "eh"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "eh-gui"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3262,7 +3262,7 @@ checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
 name = "https"
-version = "2.9.0"
+version = "2.10.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4408,7 +4408,7 @@ dependencies = [
 
 [[package]]
 name = "mock"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4441,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "mqtt"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7565,7 +7565,7 @@ dependencies = [
 
 [[package]]
 name = "seal-crypto"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "age",
  "anyhow",
@@ -7577,7 +7577,7 @@ dependencies = [
 
 [[package]]
 name = "seal-gui"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -7993,7 +7993,7 @@ dependencies = [
 
 [[package]]
 name = "speak"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "clap",

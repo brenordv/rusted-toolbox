@@ -5,6 +5,28 @@
   its message now says how far the test server got. The message gives the bytes of the list that the
   test server read and the files that it hashed. It also gives the paths whose lines the test server
   wrote to its output. The behavior of the tool does not change.
+- Nine crates get a version for entries that their changelogs listed without a version. Earlier builds
+  already have these entries, and each line below names the first workspace version.
+- `seal-crypto` 2.0.1: the errors for a key that does not parse name the kind of key to use. Key files
+  in UTF-16 or with a byte order mark load. The entries are in the builds since v13.
+- `alert` 1.1.1 exits with code 1 when Rune cannot create the window. It also has a demo mode for
+  development only. Each entry is in the builds since v11 or v13.
+- `eh` 2.0.1 has fixes for `--save-config`, for output to a file or a pipe, and for Ctrl+C in
+  `eh send --dry-run`. Each entry is in the builds since v13 or v14.
+- `mock` 2.3.1 has fixes: `--min` and `--max` accept a negative number after a space, and a closed
+  output pipe gives exit code 0. The entries are in the builds since v13.
+- `mqtt` 3.0.1: Ctrl+C stops `mqtt publish --dry-run` also with `--log-to-console`. The exit code is 130
+  also when the output pipe is already closed. The entries are in the builds since v14.
+- `speak` 2.0.1 has a demo mode for development only, and fixes for the window and for the message
+  about a missing speech server. Each entry is in the builds since v11, v13, or v14.
+- `eh-gui` 2.1.0: the forms scroll in a short window, and the inspector shows a JSON body with line
+  breaks and indentation. Many log lines carry `common_gui_capture::...` targets. Each entry is in the
+  builds since v11 or v13.
+- `https` 2.10.0: with `--host 0.0.0.0` or `--host ::`, the startup banner lists the addresses of the
+  machine. The server logs one line for each request at the default log level. The entries are in the
+  builds since v13.
+- `seal-gui` 3.1.0 takes dropped files on Linux with Wayland, and the form fills the window. When you
+  close the window during a job, `seal-gui` finishes the job. The entries are in the builds since v13.
 
 ## v15
 - New tool `diffcp` 1.0.0: it copies files and folders from this machine to a remote machine over SSH.

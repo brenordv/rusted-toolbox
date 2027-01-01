@@ -1,6 +1,6 @@
 [package]
 name = "seal-gui"
-version = "3.0.0"
+version = "3.1.0"
 description = "Desktop GUI for seal: key-based file encryption over the age format"
 edition.workspace = true
 authors.workspace = true

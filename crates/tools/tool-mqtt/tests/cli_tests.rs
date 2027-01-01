@@ -145,7 +145,7 @@ fn the_version_is_3_0_0() {
     let output = mqtt(root.path(), &["--version"]);
 
     assert!(output.status.success());
-    assert_eq!(stdout_of(&output).trim(), "mqtt 3.0.0");
+    assert_eq!(stdout_of(&output).trim(), "mqtt 3.0.1");
 }
 
 #[test]

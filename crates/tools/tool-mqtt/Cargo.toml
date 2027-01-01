@@ -1,6 +1,6 @@
 [package]
 name = "mqtt"
-version = "3.0.0"
+version = "3.0.1"
 description = "MQTT CLI: reads a broker's topics into a local archive, exports what was read to txt, csv, or json, and publishes messages, with saved connection profiles"
 edition.workspace = true
 authors.workspace = true

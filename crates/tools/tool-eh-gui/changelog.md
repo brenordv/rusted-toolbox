@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 - `cargo run -p eh-gui` starts eh-gui again (`default-run`); with the `eh-gui-demo` binary
   beside it, cargo could not tell which one to run.
 - Internal: design parts, toasts, the details sheet, the bridge, the archive slot, the quit rule,

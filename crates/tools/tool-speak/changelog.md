@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 - Dev-only demo mode (`--features demo`, binary `speak-demo`): the window over a settings file
   in a temporary folder, with services that call no server and play nothing; scenarios chosen
   with `SPEAK_DEMO` (`first-run`, `configured`), and Rune's agent flags in debug builds. Release

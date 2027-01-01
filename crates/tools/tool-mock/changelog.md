@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.1
 - `--min` and `--max` accept a negative number after a space (`--min -5`).
 - mock exits with code 0 when the reader of its output closes the pipe. It stopped with a panic.
 - `person.birthday --age N` gives a person who is N years old today.

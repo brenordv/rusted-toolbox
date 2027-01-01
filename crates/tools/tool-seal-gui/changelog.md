@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0
 - Internal: `breakable` now comes from common-gui-rune.
 - The file list takes dropped files on Linux with Wayland too.
 - When Rune cannot create the window, seal-gui logs the reason and exits with code 1. It exited with
