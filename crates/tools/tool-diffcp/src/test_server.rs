@@ -79,6 +79,8 @@ pub enum Request {
     MakeFolder(String),
     Open {
         path: String,
+        /// The bits of the [`OpenFlags`].
+        flags: u32,
         mode: Option<u32>,
     },
     Write(usize),
@@ -660,6 +662,7 @@ impl russh_sftp::server::Handler for SftpSession {
         let path = path.to_string();
         let request = Request::Open {
             path: path.clone(),
+            flags: flags.bits(),
             mode: attributes.permissions,
         };
         self.begin(Operation::Open, &path, request).await?;

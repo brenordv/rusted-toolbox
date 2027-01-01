@@ -1,10 +1,12 @@
 //! Copies a tree to a folder on the server, after the look at what is there.
 
+use crate::compare::compare;
 use crate::connection::Failure;
 use crate::destination::{folders_above, remote_path};
 use crate::local_scan::LocalTree;
 use crate::models::{
-    CopyReason, FileCopy, LocalFile, LocalFolder, RemoteEntry, from_to, shown_path,
+    CompareMode, CopyConfig, CopyReason, FileCopy, LocalFile, LocalFolder, RemoteEntry, RemoteFile,
+    from_to, shown_path,
 };
 use crate::remote_listing::{Existing, create_folder};
 use crate::report::{Report, count_files};
@@ -15,14 +17,14 @@ use russh_sftp::client::SftpSession;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::time::Instant;
-use tracing::debug;
+use tracing::{debug, field};
 
 /// The copy of one tree.
 pub struct TreeCopy<'a, W: Write> {
     sftp: &'a SftpSession,
     /// The full path of the folder on the server that gets the tree.
     destination: String,
-    preserve_timestamp: bool,
+    config: &'a CopyConfig,
     report: &'a mut Report<W>,
     /// How many files without a result each folder has, with the files of the folders in it. It is right
     /// until the first copy starts.
@@ -35,21 +37,22 @@ impl<'a, W: Write> TreeCopy<'a, W> {
     pub fn new(
         sftp: &'a SftpSession,
         destination: String,
-        preserve_timestamp: bool,
+        config: &'a CopyConfig,
         report: &'a mut Report<W>,
     ) -> Self {
         Self {
             sftp,
             destination,
-            preserve_timestamp,
+            config,
             report,
             waiting_in: HashMap::new(),
             failed_folders: HashSet::new(),
         }
     }
 
-    /// Copies `tree`. `existing` is what the server has at the places of the tree. A file or folder
-    /// that fails goes to the report.
+    /// Copies what the server needs of `tree`. `existing` is what it has at the places of the tree. A
+    /// file or folder that fails goes to the report. A dry run ends after the decisions, and the server
+    /// gets no request.
     ///
     /// # Errors
     /// Only [`Failure::Connection`].
@@ -63,6 +66,10 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         let new_folders = self.decide_folders(tree.folders, &mut existing);
         let copies = self.decide_files(tree.files, &mut existing);
 
+        if self.config.dry_run {
+            self.show(&new_folders, &copies);
+            return Ok(());
+        }
         self.create_folders(new_folders).await?;
         self.copy_files(copies).await
     }
@@ -90,7 +97,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         missing
     }
 
-    /// Returns the files to copy.
+    /// Returns the files to copy. The others have their result in the report.
     fn decide_files(&mut self, files: Vec<LocalFile>, existing: &mut Existing) -> Vec<FileCopy> {
         let mut copies = Vec::new();
         for file in files {
@@ -103,28 +110,43 @@ impl<'a, W: Write> TreeCopy<'a, W> {
                 RemoteEntry::File(found) => Ok(Some(found)),
                 RemoteEntry::Folder => Err(anyhow!("there is a folder with that name")),
             });
-            match found {
-                Ok(existing) => {
-                    let copy = FileCopy {
-                        local: file,
-                        remote,
-                        reason: match existing {
-                            None => CopyReason::New,
-                            Some(_) => CopyReason::Overwrites,
-                        },
-                        existing,
-                    };
-                    log_decision(&copy);
-                    copies.push(copy);
-                }
+            let existing = match found {
+                Ok(existing) => existing,
                 Err(error) => {
                     let paths = from_to(&file.shown_path(), &remote);
                     self.report.failed(1, &cannot_copy(&paths, error));
                     self.stop_waiting(&file.place, 1);
+                    continue;
                 }
-            }
+            };
+            let reason = compare(self.config.compare, &file, existing.as_ref());
+            log_decision(&file, &remote, existing.as_ref(), reason);
+            let Some(reason) = reason else {
+                self.report.left_alone();
+                self.stop_waiting(&file.place, 1);
+                continue;
+            };
+            copies.push(FileCopy {
+                local: file,
+                remote,
+                existing,
+                reason,
+                must_be_new: self.config.compare == CompareMode::Missing,
+            });
         }
         copies
+    }
+
+    /// Reports what a run would do with the `folders` that are missing and with the `copies`.
+    fn show(&mut self, folders: &[LocalFolder], copies: &[FileCopy]) {
+        for folder in folders {
+            self.report
+                .creating(&remote_path(&self.destination, &folder.place));
+        }
+        for copy in copies {
+            self.report.copying(copy);
+            self.report.copied(copy, copy.local.size);
+        }
     }
 
     async fn create_folders(&mut self, folders: Vec<LocalFolder>) -> Result<(), Failure> {
@@ -188,7 +210,7 @@ impl<'a, W: Write> TreeCopy<'a, W> {
         // stops there would call a complete file incomplete.
         self.report.copied(copy, bytes);
 
-        if self.preserve_timestamp {
+        if self.config.preserve_timestamp {
             match set_time(self.sftp, copy).await {
                 Ok(()) => {}
                 Err(Failure::Step(error)) => self.report.failed_after_the_copy(bytes, &error),
@@ -234,15 +256,20 @@ fn cannot_copy(paths: &str, error: Error) -> Error {
     error.context(format!("cannot copy {paths}"))
 }
 
-fn log_decision(copy: &FileCopy) {
-    let existing = copy.existing.as_ref();
+/// Logs that `file` is copied to `remote` for `reason`, or that it is not copied.
+fn log_decision(
+    file: &LocalFile,
+    remote: &str,
+    existing: Option<&RemoteFile>,
+    reason: Option<CopyReason>,
+) {
     debug!(
-        file = %copy.local.shown_path(),
-        path = escape_for_terminal_display(&copy.remote),
-        decision = "copy",
-        reason = %copy.reason,
-        local_size = copy.local.size,
-        local_time = copy.local.modified,
+        file = %file.shown_path(),
+        path = escape_for_terminal_display(remote),
+        decision = if reason.is_some() { "copy" } else { "skip" },
+        reason = reason.map(field::display),
+        local_size = file.size,
+        local_time = file.modified,
         server_size = existing.and_then(|file| file.size),
         server_time = existing.and_then(|file| file.modified),
         "file decided"

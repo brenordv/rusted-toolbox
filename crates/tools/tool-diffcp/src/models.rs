@@ -13,10 +13,35 @@ pub struct CopyConfig {
     pub identity: Option<PathBuf>,
     /// Whether a folder can be a source.
     pub recursive: bool,
+    /// Which files are copied.
+    pub compare: CompareMode,
     /// Whether each copied file gets the modification time of the local file.
     pub preserve_timestamp: bool,
+    /// Whether the run only says what it would do.
+    pub dry_run: bool,
     /// Whether to print one line for each file and folder.
     pub verbose: bool,
+}
+
+/// Which files are copied, after a look at what the server has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompareMode {
+    /// Every file.
+    All,
+    /// The files that the server does not have.
+    Missing,
+    /// The files that the server does not have, or has with another size or modification time.
+    Times,
+}
+
+impl Display for CompareMode {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            CompareMode::All => "all",
+            CompareMode::Missing => "missing on the server",
+            CompareMode::Times => "missing on the server, or with another size or time",
+        })
+    }
 }
 
 /// A file on this machine.
@@ -72,6 +97,8 @@ pub enum RemoteEntry {
 pub enum CopyReason {
     New,
     Overwrites,
+    SizeDiffers,
+    TimeDiffers,
 }
 
 impl Display for CopyReason {
@@ -79,6 +106,8 @@ impl Display for CopyReason {
         f.write_str(match self {
             CopyReason::New => "new",
             CopyReason::Overwrites => "overwrites",
+            CopyReason::SizeDiffers => "size differs",
+            CopyReason::TimeDiffers => "time differs",
         })
     }
 }
@@ -92,6 +121,8 @@ pub struct FileCopy {
     /// The file that the server has there.
     pub existing: Option<RemoteFile>,
     pub reason: CopyReason,
+    /// Whether the server must refuse the copy when it has a file at that path after all.
+    pub must_be_new: bool,
 }
 
 impl FileCopy {

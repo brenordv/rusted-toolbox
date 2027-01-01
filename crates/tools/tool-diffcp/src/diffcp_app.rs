@@ -35,7 +35,7 @@ pub async fn run<W: Write>(
     out: W,
     watch_for_ctrl_c: impl FnOnce() -> Arc<AtomicBool>,
 ) -> RunResult {
-    let mut report = Report::new(out, config.verbose);
+    let mut report = Report::new(out, config.verbose, config.dry_run);
     match copy(config, environment, &mut report, watch_for_ctrl_c).await {
         Ok(End::Complete) => {
             report.finish();
@@ -143,11 +143,15 @@ async fn copy_tree<W: Write>(
             let (folder, name) = (folder.to_owned(), name.to_owned());
             tree.files[0].place.clone_from(&name);
             destination = folder;
-            Existing::from([(String::new(), Ok(RemoteEntry::Folder)), (name, Ok(entry))])
+            let entry = match entry {
+                RemoteEntry::Missing if config.dry_run => new_file_in(sftp, &destination).await?,
+                entry => Ok(entry),
+            };
+            Existing::from([(String::new(), Ok(RemoteEntry::Folder)), (name, entry)])
         }
     };
 
-    TreeCopy::new(sftp, destination, config.preserve_timestamp, report)
+    TreeCopy::new(sftp, destination, config, report)
         .run(tree, existing)
         .await
 }
@@ -198,6 +202,20 @@ async fn find_target(
             escape_for_terminal_display(parent)
         ))),
         Err(Failure::Step(error)) => Ok(Target::Unknown(error)),
+        Err(lost) => Err(lost),
+    }
+}
+
+/// What a dry run finds at the path of a new file in `folder`. The error is the reason why the server
+/// would refuse to create the file. Without a dry run, the request that opens the file tells it.
+async fn new_file_in(sftp: &SftpSession, folder: &str) -> Result<Result<RemoteEntry>, Failure> {
+    match look_up(sftp, folder).await {
+        Ok(RemoteEntry::Folder) => Ok(Ok(RemoteEntry::Missing)),
+        Ok(_) => Ok(Err(anyhow!(
+            "there is no folder {}",
+            escape_for_terminal_display(folder)
+        ))),
+        Err(Failure::Step(error)) => Ok(Err(error)),
         Err(lost) => Err(lost),
     }
 }

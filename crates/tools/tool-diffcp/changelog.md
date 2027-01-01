@@ -6,6 +6,10 @@
 - Copies folders with `--recursive`. The end of the source decides whether a folder keeps its name: `docs` or
   `docs/`.
 - Sets the modification time of each copied file to the local one with `--preserve-timestamp`.
+- With `--sync`, copies only files that are missing on the server, or that have another size or modification
+  time there.
+- With `--ignore-existing`, copies only files that are missing on the server.
+- With `--dry-run`, prints what a run would do, and changes nothing on the server.
 - One failed file does not stop the others. After an error or Ctrl+C, the tool names each file that is
   incomplete on the server.
 - Checks the key of the server against the `known_hosts` file. It asks about a server that is not known, and

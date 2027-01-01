@@ -1,4 +1,4 @@
-use crate::models::{CopyConfig, shown_path};
+use crate::models::{CompareMode, CopyConfig, shown_path};
 use crate::remote_target::RemoteTarget;
 use anyhow::Context;
 use clap::error::ErrorKind;
@@ -19,8 +19,8 @@ const USAGE: &str = "diffcp [OPTIONS] <SOURCE>... <DESTINATION>";
 
 /// Copy files and folders to a remote machine over SSH.
 ///
-/// Each file is written in place. A file that exists on the server is overwritten. The tool never
-/// deletes or renames a file on the server.
+/// Each file is written in place. A file that exists on the server is overwritten, unless `--sync` or
+/// `--ignore-existing` skips it. The tool never deletes or renames a file on the server.
 #[derive(Parser, Debug)]
 #[command(
     author,
@@ -50,9 +50,24 @@ struct CliArgs {
     #[arg(short, long)]
     recursive: bool,
 
+    /// Copy only files that are missing on the server, or whose size or modification time differs.
+    /// Without --preserve-timestamp, a copied file gets the time of the copy, so the next --sync copies
+    /// it again.
+    #[arg(short, long)]
+    sync: bool,
+
     /// Set the modification time of each copied file to the local one
     #[arg(short, long)]
     preserve_timestamp: bool,
+
+    /// Copy only files that are missing on the server. Existing files are never compared. This option
+    /// wins over --sync
+    #[arg(short, long)]
+    ignore_existing: bool,
+
+    /// Show what a run would do, and change nothing on the server
+    #[arg(short, long)]
+    dry_run: bool,
 
     /// SSH port of the server
     #[arg(
@@ -95,6 +110,13 @@ fn parse(
         let text = format!("invalid value '{shown}' for '<DESTINATION>': {error}");
         wrong(ErrorKind::ValueValidation, &text)
     })?;
+    let compare = if args.ignore_existing {
+        CompareMode::Missing
+    } else if args.sync {
+        CompareMode::Times
+    } else {
+        CompareMode::All
+    };
 
     let config = CopyConfig {
         sources,
@@ -102,7 +124,9 @@ fn parse(
         port: args.port,
         identity: args.identity,
         recursive: args.recursive,
+        compare,
         preserve_timestamp: args.preserve_timestamp,
+        dry_run: args.dry_run,
         verbose: args.common.verbose,
     };
     Ok((config, args.common))
@@ -146,10 +170,12 @@ fn print_header(config: &CopyConfig) {
         format_config_item("Identity", identity.as_deref().unwrap_or("(default keys)"))
     );
     println!("{}", format_config_item("Recursive", config.recursive));
+    println!("{}", format_config_item("Files to copy", config.compare));
     println!(
         "{}",
         format_config_item("Preserve timestamp", config.preserve_timestamp)
     );
+    println!("{}", format_config_item("Dry run", config.dry_run));
 }
 
 #[cfg(test)]
@@ -176,7 +202,28 @@ mod tests {
         assert_eq!(config.identity, None);
         assert!(!config.recursive);
         assert!(!config.preserve_timestamp);
+        assert!(!config.dry_run);
         assert!(!config.verbose);
+    }
+
+    #[rstest]
+    #[case::no_flag(&[], CompareMode::All)]
+    #[case::sync(&["-s"], CompareMode::Times)]
+    #[case::long_sync(&["--sync"], CompareMode::Times)]
+    #[case::ignore_existing(&["-i"], CompareMode::Missing)]
+    #[case::long_ignore_existing(&["--ignore-existing"], CompareMode::Missing)]
+    #[case::ignore_existing_wins(&["-s", "-i"], CompareMode::Missing)]
+    fn the_flags_say_which_files_are_copied(#[case] flags: &[&str], #[case] expected: CompareMode) {
+        let line = [&["diffcp"], flags, &["a.txt", "ana@host:"]].concat();
+
+        assert_eq!(config(&line).compare, expected);
+    }
+
+    #[rstest]
+    #[case::short("-d")]
+    #[case::long("--dry-run")]
+    fn a_dry_run_has_a_flag(#[case] flag: &str) {
+        assert!(config(&["diffcp", flag, "a.txt", "ana@host:"]).dry_run);
     }
 
     #[rstest]

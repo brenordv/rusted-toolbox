@@ -1,6 +1,7 @@
 //! Copies files and folders from this machine to a remote machine over SSH.
 
 pub mod cli_utils;
+pub mod compare;
 pub mod connection;
 pub mod destination;
 pub mod diffcp_app;

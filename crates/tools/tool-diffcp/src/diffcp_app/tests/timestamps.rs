@@ -1,20 +1,11 @@
 //! The time of a copied file.
 
 use super::*;
-use std::fs::File;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-const A_TIME: u64 = 1_000_000_000;
-
-fn set_local_time(path: &Path, time: SystemTime) {
-    let file = File::options().write(true).open(path).unwrap();
-    file.set_modified(time).unwrap();
-}
 
 /// Copies `a.txt` with the text `hello` and the modification time `time`, and preserves the time.
 async fn copy_with_time(server: &TestServer, machine: &Machine, time: SystemTime) -> Seen {
     let source = machine.write_file("a.txt", "hello");
-    set_local_time(&source, time);
+    set_modified(&source, time);
     let config = CopyConfig {
         preserve_timestamp: true,
         ..config(server, &source, "")
@@ -55,7 +46,7 @@ async fn a_preserved_time_is_right_to_the_second() {
 async fn without_the_flag_the_file_has_the_time_of_the_copy() {
     let (server, machine) = start(Setup::default()).await;
     let source = machine.write_file("a.txt", "hello");
-    set_local_time(&source, UNIX_EPOCH + Duration::from_secs(A_TIME));
+    set_modified(&source, UNIX_EPOCH + Duration::from_secs(A_TIME));
 
     let seen = run_and_watch(&config(&server, &source, ""), &machine).await;
 
