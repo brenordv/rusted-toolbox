@@ -6,6 +6,8 @@ use russh::keys::Algorithm;
 use russh::keys::ssh_key::LineEnding;
 use std::process::Stdio;
 use tempfile::TempDir;
+#[cfg(unix)]
+use {russh::MethodKind, tokio::net::UnixListener};
 
 /// A server, and a home folder with `a.txt`, a key that logs in, and the key of the server.
 async fn start(setup: Setup) -> (TestServer, TempDir) {
@@ -23,11 +25,20 @@ async fn start(setup: Setup) -> (TestServer, TempDir) {
     (server, home)
 }
 
-/// Copies `a.txt` to the home folder on the server.
+/// Copies `a.txt` to the home folder on the server, with the key that logs in.
 fn copy_command(server: &TestServer, home: &Path) -> tokio::process::Command {
+    copy_command_with(server, home, &["--identity", "key"])
+}
+
+/// Copies `a.txt` to the home folder on the server, with `options`.
+fn copy_command_with(
+    server: &TestServer,
+    home: &Path,
+    options: &[&str],
+) -> tokio::process::Command {
     let port = server.port().to_string();
     let destination = format!("{USER}@127.0.0.1:");
-    let args = ["-P", &port, "--identity", "key", "a.txt", &destination];
+    let args = [options, &["-P", &port, "a.txt", &destination]].concat();
     let mut command = diffcp_command(home, &args);
     command.current_dir(home).stdin(Stdio::null());
     command.into()
@@ -46,6 +57,47 @@ async fn a_key_login_copies_the_file_and_exits_with_0() {
     );
     let copy = fs::read_to_string(server.local_path("a.txt")).unwrap();
     assert_eq!(copy, "hello");
+}
+
+#[tokio::test]
+async fn an_unknown_server_without_a_terminal_gets_no_login_and_exits_with_1() {
+    let (server, home) = start(Setup::default()).await;
+    fs::remove_file(home.path().join(".ssh/known_hosts")).unwrap();
+
+    let output = copy_command(&server, home.path()).output().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let errors = text(&output.stderr);
+    assert!(
+        errors.contains("there is no terminal to ask you about its key"),
+        "{errors}"
+    );
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+/// Windows has one fixed address for the agent, so the test exists on Unix only.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_agent_at_ssh_auth_sock_is_asked_for_its_keys() {
+    let setup = Setup {
+        methods: vec![MethodKind::PublicKey],
+        ..Setup::default()
+    };
+    let (server, home) = start(setup).await;
+    let address = home.path().join("agent");
+    let agent = UnixListener::bind(&address).unwrap();
+    tokio::spawn(async move { agent.accept().await.map(drop) });
+    let mut command = copy_command_with(&server, home.path(), &[]);
+    command.env("SSH_AUTH_SOCK", &address);
+
+    let output = command.output().await.unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let errors = text(&output.stderr);
+    assert!(
+        errors.contains("SSH agent: does not list its keys"),
+        "{errors}"
+    );
 }
 
 /// Ctrl+C is SIGINT here, so the test exists on Unix only.
