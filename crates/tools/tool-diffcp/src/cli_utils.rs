@@ -56,12 +56,21 @@ struct CliArgs {
     #[arg(short, long)]
     sync: bool,
 
+    /// With --sync: compare SHA-256 hashes instead of times. The hashes of the files on the server come
+    /// from a program there
+    #[arg(short, long, requires = "sync")]
+    checksum: bool,
+
+    /// After the copy, check the hash of each copied file on the server
+    #[arg(short, long)]
+    test: bool,
+
     /// Set the modification time of each copied file to the local one
     #[arg(short, long)]
     preserve_timestamp: bool,
 
     /// Copy only files that are missing on the server. Existing files are never compared. This option
-    /// wins over --sync
+    /// wins over --sync and --checksum
     #[arg(short, long)]
     ignore_existing: bool,
 
@@ -112,6 +121,8 @@ fn parse(
     })?;
     let compare = if args.ignore_existing {
         CompareMode::Missing
+    } else if args.checksum {
+        CompareMode::Hashes
     } else if args.sync {
         CompareMode::Times
     } else {
@@ -125,6 +136,7 @@ fn parse(
         identity: args.identity,
         recursive: args.recursive,
         compare,
+        verify: args.test,
         preserve_timestamp: args.preserve_timestamp,
         dry_run: args.dry_run,
         verbose: args.common.verbose,
@@ -171,6 +183,7 @@ fn print_header(config: &CopyConfig) {
     );
     println!("{}", format_config_item("Recursive", config.recursive));
     println!("{}", format_config_item("Files to copy", config.compare));
+    println!("{}", format_config_item("Check the copies", config.verify));
     println!(
         "{}",
         format_config_item("Preserve timestamp", config.preserve_timestamp)
@@ -202,6 +215,7 @@ mod tests {
         assert_eq!(config.identity, None);
         assert!(!config.recursive);
         assert!(!config.preserve_timestamp);
+        assert!(!config.verify);
         assert!(!config.dry_run);
         assert!(!config.verbose);
     }
@@ -213,6 +227,9 @@ mod tests {
     #[case::ignore_existing(&["-i"], CompareMode::Missing)]
     #[case::long_ignore_existing(&["--ignore-existing"], CompareMode::Missing)]
     #[case::ignore_existing_wins(&["-s", "-i"], CompareMode::Missing)]
+    #[case::checksum(&["-s", "-c"], CompareMode::Hashes)]
+    #[case::long_checksum(&["--checksum", "--sync"], CompareMode::Hashes)]
+    #[case::ignore_existing_wins_over_all(&["-s", "-c", "-i"], CompareMode::Missing)]
     fn the_flags_say_which_files_are_copied(#[case] flags: &[&str], #[case] expected: CompareMode) {
         let line = [&["diffcp"], flags, &["a.txt", "ana@host:"]].concat();
 
@@ -224,6 +241,13 @@ mod tests {
     #[case::long("--dry-run")]
     fn a_dry_run_has_a_flag(#[case] flag: &str) {
         assert!(config(&["diffcp", flag, "a.txt", "ana@host:"]).dry_run);
+    }
+
+    #[rstest]
+    #[case::short("-t")]
+    #[case::long("--test")]
+    fn the_check_of_the_copies_has_a_flag(#[case] flag: &str) {
+        assert!(config(&["diffcp", flag, "a.txt", "ana@host:"]).verify);
     }
 
     #[rstest]
@@ -264,6 +288,14 @@ mod tests {
     #[case::only_a_destination(&["diffcp", "ana@host:"], ErrorKind::MissingRequiredArgument)]
     #[case::local_destination(&["diffcp", "a.txt", "some/folder"], ErrorKind::ValueValidation)]
     #[case::port_zero(&["diffcp", "-P", "0", "a.txt", "ana@host:"], ErrorKind::ValueValidation)]
+    #[case::checksum_without_sync(
+        &["diffcp", "-c", "a.txt", "ana@host:"],
+        ErrorKind::MissingRequiredArgument
+    )]
+    #[case::checksum_with_ignore_existing_only(
+        &["diffcp", "-c", "-i", "a.txt", "ana@host:"],
+        ErrorKind::MissingRequiredArgument
+    )]
     fn a_wrong_command_line_is_a_usage_error(#[case] line: &[&str], #[case] kind: ErrorKind) {
         let error = parse(line).unwrap_err();
 

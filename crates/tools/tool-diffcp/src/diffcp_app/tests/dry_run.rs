@@ -3,7 +3,7 @@
 use super::*;
 
 /// The requests that change something on the server.
-fn changes(server: &TestServer) -> Vec<Request> {
+pub(super) fn changes(server: &TestServer) -> Vec<Request> {
     let mut requests = server.requests();
     requests.retain(|request| {
         matches!(
@@ -66,6 +66,11 @@ async fn start_with_everything() -> (TestServer, Machine) {
     CompareMode::Missing,
     "",
     "Would copy 2 files (10 bytes), skipped 2, failed 2."
+)]
+#[case::checksum(
+    CompareMode::Hashes,
+    "",
+    "Would copy 4 files (20 bytes), skipped 0, failed 2."
 )]
 #[case::new_destination(
     CompareMode::Times,

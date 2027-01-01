@@ -15,6 +15,8 @@ pub struct CopyConfig {
     pub recursive: bool,
     /// Which files are copied.
     pub compare: CompareMode,
+    /// Whether the hash of each copied file is checked on the server.
+    pub verify: bool,
     /// Whether each copied file gets the modification time of the local file.
     pub preserve_timestamp: bool,
     /// Whether the run only says what it would do.
@@ -32,6 +34,8 @@ pub enum CompareMode {
     Missing,
     /// The files that the server does not have, or has with another size or modification time.
     Times,
+    /// The files that the server does not have, or has with another size or content.
+    Hashes,
 }
 
 impl Display for CompareMode {
@@ -40,6 +44,7 @@ impl Display for CompareMode {
             CompareMode::All => "all",
             CompareMode::Missing => "missing on the server",
             CompareMode::Times => "missing on the server, or with another size or time",
+            CompareMode::Hashes => "missing on the server, or with another size or content",
         })
     }
 }
@@ -99,6 +104,9 @@ pub enum CopyReason {
     Overwrites,
     SizeDiffers,
     TimeDiffers,
+    ContentDiffers,
+    /// The server gave no hash of its file, so the content can differ.
+    NoHash,
 }
 
 impl Display for CopyReason {
@@ -108,6 +116,8 @@ impl Display for CopyReason {
             CopyReason::Overwrites => "overwrites",
             CopyReason::SizeDiffers => "size differs",
             CopyReason::TimeDiffers => "time differs",
+            CopyReason::ContentDiffers => "content differs",
+            CopyReason::NoHash => "no hash",
         })
     }
 }

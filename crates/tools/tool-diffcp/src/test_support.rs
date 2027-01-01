@@ -4,7 +4,7 @@ use crate::connection::login::KeyFile;
 use crate::connection::{Answer, Connection, Environment, Failure, Limits, Prompt};
 use crate::local_scan::scan;
 use crate::models::LocalFile;
-use crate::test_server::{Setup, TestServer};
+use crate::test_server::{PASSWORD, Setup, TestServer, USER, ed25519_key, new_key};
 use anyhow::Result;
 use common_utils::string_utils::SecretString;
 use russh::keys::ssh_key::LineEnding;
@@ -20,17 +20,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
-
-pub const USER: &str = "tester";
-
-/// The password of [`USER`] on every test server.
-pub const PASSWORD: &str = "correct horse";
-
-/// A key that the whole test process shares, so that no test waits for a new one.
-pub fn ed25519_key() -> &'static PrivateKey {
-    static KEY: LazyLock<PrivateKey> = LazyLock::new(|| new_key(Algorithm::Ed25519));
-    &KEY
-}
 
 /// Like [`ed25519_key`].
 pub fn ecdsa_key() -> &'static PrivateKey {
@@ -49,10 +38,6 @@ pub fn rsa_key() -> &'static PrivateKey {
         PrivateKey::from(RsaKeypair::random(&mut random, 2048).unwrap())
     });
     &KEY
-}
-
-pub fn new_key(algorithm: Algorithm) -> PrivateKey {
-    PrivateKey::random(&mut russh::keys::key::safe_rng(), algorithm).unwrap()
 }
 
 /// A certificate for `key` that is valid now, signed by `key` itself.

@@ -40,7 +40,7 @@ pub struct Limits {
     pub without_terminal: Duration,
     /// After this much silence, a message asks the server for an answer.
     pub keepalive: Duration,
-    /// For one SFTP request, in seconds. A slow connection can need minutes for the writes that wait.
+    /// For one request, in seconds. A slow connection can need minutes for the writes of SFTP that wait.
     pub request_seconds: u64,
 }
 
@@ -311,33 +311,57 @@ impl Connection {
     /// # Errors
     /// When the server refuses the channel or SFTP, or does not answer in time.
     pub async fn open_sftp(&mut self) -> Result<SftpSession> {
-        let limit = Duration::from_secs(self.request_seconds);
-        timeout(limit, self.request_sftp())
-            .await
-            .map_err(|_| anyhow!("the server did not start SFTP in {limit:?}"))?
+        match self.in_time("start SFTP", self.request_sftp()).await {
+            Ok(sftp) => Ok(sftp),
+            Err(Failure::Step(error)) => Err(error),
+            Err(Failure::Connection(error)) => Err(self.lost(error).await),
+        }
     }
 
-    async fn request_sftp(&mut self) -> Result<SftpSession> {
-        let mut channel = match self.handle.channel_open_session().await {
-            Ok(channel) => channel,
-            Err(russh::Error::ChannelOpenFailure(reason)) => {
-                bail!("the server did not open a channel for SFTP: {reason:?}")
-            }
-            Err(error) => return Err(self.lost(error.into()).await),
-        };
-        match ask_for_sftp(&mut channel).await {
-            Ok(true) => {}
-            Ok(false) => bail!("the server does not offer SFTP"),
-            Err(error) => return Err(self.lost(error).await),
+    async fn request_sftp(&self) -> Result<SftpSession, Failure> {
+        let mut channel = self.open_channel("SFTP").await?;
+        let request = channel.request_subsystem(true, "sftp").await;
+        if !is_accepted(&mut channel, request).await? {
+            return Err(Failure::Step(anyhow!("the server does not offer SFTP")));
         }
         let config = russh_sftp::client::Config {
             request_timeout_secs: self.request_seconds,
             ..Default::default()
         };
-        match SftpSession::new_with_config(channel.into_stream(), config).await {
-            Ok(sftp) => Ok(sftp),
-            Err(error) => Err(self.lost(error.into()).await),
-        }
+        SftpSession::new_with_config(channel.into_stream(), config)
+            .await
+            .map_err(|error| Failure::Connection(error.into()))
+    }
+
+    /// Opens a channel. The error says that it is for `purpose`.
+    ///
+    /// # Errors
+    /// [`Failure::Step`] when the server refuses.
+    pub async fn open_channel(&self, purpose: &str) -> Result<Channel<client::Msg>, Failure> {
+        let opened = self.handle.channel_open_session().await;
+        opened.map_err(|error| match error {
+            russh::Error::ChannelOpenFailure(reason) => Failure::Step(anyhow!(
+                "the server did not open a channel for {purpose}: {reason:?}"
+            )),
+            lost => Failure::Connection(lost.into()),
+        })
+    }
+
+    /// Waits for `step`, and gives up after the limit for one request. The error then says that the server
+    /// did not do `what`.
+    ///
+    /// # Errors
+    /// Those of `step`, and [`Failure::Step`] after the limit.
+    pub async fn in_time<T>(
+        &self,
+        what: &str,
+        step: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        let limit = Duration::from_secs(self.request_seconds);
+        timeout(limit, step).await.unwrap_or_else(|_| {
+            let error = anyhow!("the server did not {what} in {limit:?}");
+            Err(Failure::Step(error))
+        })
     }
 
     /// The error of a run that ends because the connection is gone. It has the reason of the SSH session,
@@ -379,7 +403,7 @@ async fn wait_for_tcp(
 pub enum Failure {
     /// The step cannot be done. The connection works.
     Step(Error),
-    /// The connection is gone, with what the SFTP client says about it.
+    /// The connection is gone, with what the client says about it.
     Connection(Error),
 }
 
@@ -404,16 +428,24 @@ fn server_text(error: &SftpError) -> String {
     }
 }
 
-/// Asks for SFTP on `channel`, and returns whether the server agrees. The answer must be read here: it
-/// gets lost when the channel turns into a stream.
-async fn ask_for_sftp(channel: &mut Channel<client::Msg>) -> Result<bool> {
-    channel.request_subsystem(true, "sftp").await?;
+/// Waits for the answer to a request on `channel`, and returns whether the server agrees. `sent` is the
+/// result of sending the request. The answer must be read here: it gets lost when the channel turns into
+/// a stream.
+///
+/// # Errors
+/// Only [`Failure::Connection`].
+pub async fn is_accepted(
+    channel: &mut Channel<client::Msg>,
+    sent: Result<(), russh::Error>,
+) -> Result<bool, Failure> {
+    sent.map_err(|error| Failure::Connection(error.into()))?;
     loop {
         match channel.wait().await {
             Some(ChannelMsg::Success) => return Ok(true),
-            Some(ChannelMsg::Failure) => return Ok(false),
+            Some(ChannelMsg::Failure | ChannelMsg::Close) => return Ok(false),
             Some(_) => {}
-            None => bail!("no answer to the request for SFTP"),
+            // The end of the channel comes without a message only when the connection is gone.
+            None => return Err(Failure::Connection(anyhow!("no answer to a request"))),
         }
     }
 }

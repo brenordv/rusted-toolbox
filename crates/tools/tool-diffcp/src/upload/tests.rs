@@ -26,7 +26,7 @@ fn to_remote(local: &LocalFile) -> FileCopy {
 impl Session {
     /// Copies `local` to [`REMOTE`].
     async fn copy(&self, local: &LocalFile) -> Result<u64, Failure> {
-        upload(&self.sftp, &to_remote(local), || {}).await
+        upload(&self.sftp, &to_remote(local), None, || {}).await
     }
 
     /// Copies a local file with `content` to [`REMOTE`].
@@ -139,7 +139,7 @@ async fn a_file_that_must_be_new_arrives() {
         ..to_remote(&local)
     };
 
-    let sent = upload(&session.sftp, &copy, || {}).await.unwrap();
+    let sent = upload(&session.sftp, &copy, None, || {}).await.unwrap();
 
     assert_eq!(sent, 5);
     assert_eq!(fs::read(session.remote_file()).unwrap(), b"hello");
@@ -155,7 +155,7 @@ async fn a_file_that_must_be_new_never_replaces_another_one() {
         ..to_remote(&local)
     };
 
-    let error = untouched(upload(&session.sftp, &copy, || {}).await);
+    let error = untouched(upload(&session.sftp, &copy, None, || {}).await);
 
     let expected = "failed to open the file on the server: Failure. The server may have a file with that \
                     name already";
@@ -173,7 +173,10 @@ async fn a_local_file_that_cannot_be_opened_leaves_the_server_alone() {
     fs::remove_file(&path).unwrap();
 
     let copy = to_remote(&local);
-    let result = upload(&session.sftp, &copy, || panic!("it is open on the server")).await;
+    let result = upload(&session.sftp, &copy, None, || {
+        panic!("it is open on the server")
+    })
+    .await;
     let error = untouched(result);
 
     assert!(error.contains("failed to open the local file"), "{error}");
@@ -218,7 +221,7 @@ async fn a_refused_open_speaks_of_a_read_only_file_only_when_the_mode_says_so(
         ..to_remote(&local)
     };
 
-    let error = untouched(upload(&session.sftp, &copy, || {}).await);
+    let error = untouched(upload(&session.sftp, &copy, None, || {}).await);
 
     assert!(
         error.contains("failed to open the file on the server: Permission denied"),
@@ -288,7 +291,7 @@ async fn a_lost_connection_is_no_failure_of_the_file_and_gives_the_reason(
     let local = read_source(&session.machine.write_file("a.txt", bytes(size))).unwrap();
     let mut is_open = false;
 
-    let lost = match upload(&session.sftp, &to_remote(&local), || is_open = true).await {
+    let lost = match upload(&session.sftp, &to_remote(&local), None, || is_open = true).await {
         Err(Failure::Connection(lost)) => lost,
         other => panic!("{other:?}"),
     };
@@ -314,6 +317,24 @@ async fn a_file_that_changed_its_size_gives_a_warning() {
     let warnings = log.at("WARN", "");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("from 5 to 11 bytes"), "{warnings:?}");
+}
+
+/// The local file changed after the scan, and the server has what was sent.
+#[tokio::test]
+async fn the_hash_is_the_one_of_the_bytes_that_were_sent() {
+    let session = Session::start(Setup::default()).await;
+    let path = session.machine.write_file("a.txt", "first");
+    let local = read_source(&path).unwrap();
+    let content = bytes(LARGE);
+    session.machine.write_file("a.txt", &content);
+    let mut hasher = Sha256::new();
+
+    upload(&session.sftp, &to_remote(&local), Some(&mut hasher), || {})
+        .await
+        .unwrap();
+
+    assert_eq!(hasher.finalize(), Sha256::digest(&content));
+    assert!(fs::read(session.remote_file()).unwrap() == content);
 }
 
 #[tokio::test]

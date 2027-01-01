@@ -4,7 +4,8 @@
 - New module `test_log`: `LogCapture` gives a test the log lines of its own thread. The code comes
   from `common-gui-capture` and `mqtt-core`. `start_with_log_records` also captures the records that
   dependencies write through the `log` crate.
-- `test_process` has `free_port`, a port of 127.0.0.1 that nothing listens on.
+- `test_process` has `free_port`, a port of 127.0.0.1 for a program that listens, and `CLOSED_PORT`, a port
+  that refuses each connection.
 
 ## 1.10.0
 - Log lines on stdout or stderr have color only when that stream is a terminal and `NO_COLOR` is

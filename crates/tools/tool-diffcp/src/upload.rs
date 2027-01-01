@@ -7,6 +7,7 @@ use common_utils::string_utils::{escape_for_terminal_display, non_blank};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
+use sha2::{Digest, Sha256};
 use std::fmt::Display;
 use std::io;
 use tokio::fs::File;
@@ -20,7 +21,8 @@ const PIECE_SIZE: usize = 256 * 1024;
 /// bytes that the server confirmed. A file that exists there is overwritten in place and keeps its
 /// mode. When the file must be new, the server refuses instead and keeps the file that it has.
 ///
-/// Calls `opening` right before the first request that can change the file on the server.
+/// Calls `opening` right before the first request that can change the file on the server. Every byte that
+/// is sent also goes to `hasher`, so it has the hash of the file on the server when the copy works.
 ///
 /// # Errors
 /// The error of [`Failure::Step`] names the operation, both paths, and the answer of the server. It
@@ -29,6 +31,7 @@ const PIECE_SIZE: usize = 256 * 1024;
 pub async fn upload(
     sftp: &SftpSession,
     copy: &FileCopy,
+    mut hasher: Option<&mut Sha256>,
     opening: impl FnOnce(),
 ) -> Result<u64, Failure> {
     let local = &copy.local;
@@ -76,6 +79,9 @@ pub async fn upload(
             .write_all(&piece[..count])
             .await
             .map_err(|error| write_failure("write", &paths, error))?;
+        if let Some(hasher) = &mut hasher {
+            hasher.update(&piece[..count]);
+        }
         sent += count as u64;
     }
     // The server confirms the writes in the background. Only this call returns the errors of the

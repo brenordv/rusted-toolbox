@@ -1,7 +1,7 @@
 use super::*;
 use crate::models::{CompareMode, shown_path};
-use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
-use crate::test_support::{Machine, PASSWORD, start};
+use crate::test_server::{Fault, HOME, Operation, PASSWORD, Request, Setup, TestServer};
+use crate::test_support::{Machine, start};
 use common_cli::stream_run::RunOutcome;
 use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
@@ -11,12 +11,14 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod checksum;
 mod dry_run;
 mod failures;
 mod folders;
 mod interruptions;
 mod sync;
 mod timestamps;
+mod verify;
 #[cfg(unix)]
 mod windows_server;
 
@@ -45,6 +47,7 @@ fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
         identity: None,
         recursive: false,
         compare: CompareMode::All,
+        verify: false,
         preserve_timestamp: false,
         dry_run: false,
         verbose: true,
@@ -98,7 +101,8 @@ async fn copy_all(
     run_and_watch(&config_for(server, machine, sources, destination), machine).await
 }
 
-/// The path on the server of the second file of [`three_files`].
+/// The paths on the server of the first and the second file of [`three_files`].
+const B: &str = "/home/tester/b.txt";
 const C: &str = "/home/tester/c.txt";
 
 /// The settings of a run that copies `b.txt`, `c.txt`, and `d.txt` to the home folder, in this order.

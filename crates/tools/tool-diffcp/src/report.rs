@@ -25,6 +25,8 @@ pub struct Report<W: Write> {
     open: BTreeMap<String, String>,
     copied: u64,
     copied_bytes: u64,
+    /// How many of the copied files passed the check on the server. `None` when the run checks none.
+    verified: Option<u64>,
     skipped: u64,
     failed: u64,
 }
@@ -39,9 +41,15 @@ impl<W: Write> Report<W> {
             open: BTreeMap::new(),
             copied: 0,
             copied_bytes: 0,
+            verified: None,
             skipped: 0,
             failed: 0,
         }
+    }
+
+    /// Makes the summary tell how many copied files passed the check on the server.
+    pub fn count_checks(&mut self) {
+        self.verified = Some(0);
     }
 
     /// Records that the tool knows what the server has of the `files`. They wait for their result.
@@ -106,11 +114,18 @@ impl<W: Write> Report<W> {
         self.failed(1, error);
     }
 
-    /// Turns a file that was counted as copied, with its `bytes`, into a failed one, and logs why.
-    pub fn failed_after_the_copy(&mut self, bytes: u64, error: &Error) {
-        self.copied -= 1;
+    /// Counts a copied file that passed the check on the server.
+    pub fn verified(&mut self) {
+        if let Some(verified) = &mut self.verified {
+            *verified += 1;
+        }
+    }
+
+    /// Turns `files` that were counted as copied, with their `bytes`, into failed ones, and logs why.
+    pub fn failed_after_the_copy(&mut self, files: u64, bytes: u64, error: &Error) {
+        self.copied -= files;
         self.copied_bytes -= bytes;
-        self.failed += 1;
+        self.failed += files;
         error!("{error:#}");
     }
 
@@ -134,8 +149,11 @@ impl<W: Write> Report<W> {
 
     /// Prints the summary of a run that reached its end.
     pub fn finish(&mut self) {
-        let line = format!("{}.\n", self.counts());
-        self.out.show(&line);
+        let mut line = format!("{}.", self.counts());
+        if let Some(verified) = self.verified {
+            line += &format!(" Verified {}.", format_thousands(verified));
+        }
+        self.out.show(&format!("{line}\n"));
     }
 
     /// Counts each file that is still open on the server as failed, and logs that it is incomplete.
@@ -146,17 +164,24 @@ impl<W: Write> Report<W> {
         }
     }
 
-    /// Prints the summary of a run that ended before its last file.
+    /// Prints the summary of a run that ended before its last file. A dry run that ends there does not
+    /// know yet what it would copy.
     pub fn stopped_early(&mut self) {
-        let line = match self.waiting {
-            None => "Stopped early. No file was copied.\n".to_owned(),
-            Some(waiting) => format!(
-                "Stopped early. {}, not reached {}.\n",
-                self.counts(),
-                format_thousands(waiting)
-            ),
+        let waiting = self.waiting.filter(|_| !self.dry_run);
+        let Some(waiting) = waiting else {
+            self.out.show("Stopped early. No file was copied.\n");
+            return;
         };
-        self.out.show(&line);
+        let mut line = format!(
+            "Stopped early. {}, not reached {}.",
+            self.counts(),
+            format_thousands(waiting)
+        );
+        if let Some(verified) = self.verified {
+            let unknown = self.copied - verified;
+            line += &format!(" Not verified {}.", format_thousands(unknown));
+        }
+        self.out.show(&format!("{line}\n"));
     }
 
     fn counts(&self) -> String {
@@ -293,11 +318,80 @@ mod tests {
             report.decided(2);
             report.copied(&copy("a.txt", CopyReason::New), 5);
             report.copied(&copy("b.txt", CopyReason::New), 7);
-            report.failed_after_the_copy(7, &anyhow!("the time was refused"));
+            report.failed_after_the_copy(1, 7, &anyhow!("the time was refused"));
             report.finish();
         });
 
         assert_eq!(text, "Copied 1 file (5 bytes), skipped 0, failed 1.\n");
+    }
+
+    /// Copies three files with 1, 2, and 4 bytes, and checks them.
+    fn checked(use_report: impl FnOnce(&mut Report<&mut Vec<u8>>)) -> String {
+        printed(false, |report| {
+            report.count_checks();
+            report.decided(4);
+            for bytes in [1, 2, 4] {
+                report.copied(&copy("a.txt", CopyReason::New), bytes);
+            }
+            use_report(report);
+        })
+    }
+
+    #[test]
+    fn finish_tells_how_many_files_passed_the_check() {
+        let text = checked(|report| {
+            report.verified();
+            report.failed_after_the_copy(1, 2, &anyhow!("another hash"));
+            report.verified();
+            report.finish();
+            assert!(!report.all_ok());
+        });
+
+        assert_eq!(
+            text,
+            "Copied 2 files (5 bytes), skipped 0, failed 1. Verified 2.\n"
+        );
+    }
+
+    #[test]
+    fn several_files_can_fail_together_after_the_copy() {
+        let text = checked(|report| {
+            report.failed_after_the_copy(3, 7, &anyhow!("no answer"));
+            report.finish();
+        });
+
+        assert_eq!(
+            text,
+            "Copied 0 files (0 bytes), skipped 0, failed 3. Verified 0.\n"
+        );
+    }
+
+    #[test]
+    fn stopped_early_tells_how_many_files_were_not_checked() {
+        let text = checked(|report| {
+            report.verified();
+            report.stopped_early();
+        });
+
+        assert_eq!(
+            text,
+            "Stopped early. Copied 3 files (7 bytes), skipped 0, failed 0, not reached 1. Not \
+             verified 2.\n"
+        );
+    }
+
+    #[test]
+    fn a_dry_run_that_stops_early_has_no_counts() {
+        let mut out = Vec::new();
+        let mut report = Report::new(&mut out, false, true);
+
+        report.decided(3);
+        report.stopped_early();
+
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Stopped early. No file was copied.\n"
+        );
     }
 
     #[test]

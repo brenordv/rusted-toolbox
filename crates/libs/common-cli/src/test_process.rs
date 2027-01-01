@@ -22,8 +22,13 @@ pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<Output> {
     child.wait_with_output()
 }
 
-/// A port of 127.0.0.1 that nothing listens on. Nothing reserves it, so another program can take it
-/// before the test uses it.
+/// A port of 127.0.0.1 that refuses each connection. Nothing listens on it, and the system never gives
+/// it to the client side of a connection. A client that gets the port it connects to is connected to
+/// itself.
+pub const CLOSED_PORT: &str = "1";
+
+/// A port of 127.0.0.1 for a program that listens. Nothing reserves it, so another program can take it
+/// before the test uses it. For a port that nothing listens on, use [`CLOSED_PORT`].
 ///
 /// # Errors
 /// Fails when the system has no free port.

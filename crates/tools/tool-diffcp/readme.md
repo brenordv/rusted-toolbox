@@ -6,7 +6,7 @@ Copies files and folders from this machine to a remote machine over SSH, like `s
 
 `diffcp` logs in to an SSH server and copies files to it with SFTP. It uses the keys, the SSH agent, and the
 `known_hosts` file that `ssh` uses. It does not need the `ssh` program. The server needs only an SSH server
-with SFTP.
+with SFTP. For `--checksum` and `--test`, the server also needs a program that calculates hashes.
 
 - A file that exists on the server is overwritten in place. It keeps its permissions and its owner.
 - With `--sync` or `--ignore-existing`, the tool skips files that the server has already.
@@ -33,6 +33,8 @@ The tool does not expand patterns such as `*.txt`. Most Unix shells do that befo
 |----------------------------|----------------------------------------------------------------------------------|
 | `-r, --recursive`          | Copies folders with everything in them.                                          |
 | `-s, --sync`               | Copies only files that are missing on the server, or differ in size or time.     |
+| `-c, --checksum`           | With `--sync`, compares the content of the files and not their times.            |
+| `-t, --test`               | Checks the content of each copied file on the server after the copy.             |
 | `-p, --preserve-timestamp` | Sets the modification time of each copied file to the local one.                 |
 | `-i, --ignore-existing`    | Copies only files that are missing on the server.                                |
 | `-d, --dry-run`            | Prints what a run would do, and changes nothing on the server.                   |
@@ -108,20 +110,22 @@ With more than one source, the destination is always a folder.
 
 ### Files that the server has already
 
-| Options                      | What the tool copies                                                      |
-|------------------------------|---------------------------------------------------------------------------|
-| Neither option               | Every file.                                                               |
-| `--sync`                     | Files that are missing on the server, or have another size or time there. |
-| `--ignore-existing`          | Files that are missing on the server.                                     |
-| `--sync --ignore-existing`   | The same as with `--ignore-existing` alone.                               |
+| Options               | What the tool copies                                                         |
+|-----------------------|------------------------------------------------------------------------------|
+| None of these options | Every file.                                                                  |
+| `--sync`              | Files that are missing on the server, or have another size or time there.    |
+| `--sync --checksum`   | Files that are missing on the server, or have another size or content there. |
+| `--ignore-existing`   | Files that are missing on the server.                                        |
 
-The tool counts the other files as skipped.
+The tool counts the other files as skipped. `--ignore-existing` wins over `--sync` and `--checksum`.
 
-- Use `--sync` together with `--preserve-timestamp`. Without it, a copied file gets the time of the copy, so
-  the next `--sync` copies it again.
+- Use `--sync` together with `--preserve-timestamp` or `--checksum`. Without them, a copied file gets the time
+  of the copy, so the next `--sync` copies it again.
 - `--sync` compares the modification times in whole seconds. It also overwrites a file that is newer on the
   server.
-- `--sync` does not compare the content. It skips a changed file when the size and the time are the same.
+- `--sync` alone does not compare the content. It skips a changed file when the size and the time are the same.
+- `--checksum` works only together with `--sync`. It does not look at the times, and it does not correct them. A
+  skipped file keeps its time on the server.
 - `--ignore-existing` skips a file that an earlier run left incomplete. `--sync` copies such a file again.
 - With `--ignore-existing`, the tool never overwrites a file, also when that file appears on the server during
   the run. The local file then counts as failed.
@@ -129,10 +133,57 @@ The tool counts the other files as skipped.
   both forms as one name, and the tool does not. When such a server lists a file in the other form, `--sync`
   copies it again, and `--ignore-existing` reports an error.
 
+### The content of a file
+
+`--checksum` and `--test` compare the SHA-256 hash of a file on this machine with the hash of the file on the
+server. A program on the server calculates the second hash, so the tool does not download the file.
+
+- `--checksum` runs before the copy. When a file has the same size on both sides, this machine and the server
+  each read the full file. A file with another size needs no hash, because the tool copies it. The tool skips
+  an empty file when the file on the server is also empty.
+- `--test` runs after the last copy. The tool compares what it sent with what the server has now. The last line
+  of the output then has the number of good copies. The tool does not check the files that it skipped.
+
+You can use one of the two options, or both.
+
+The server needs the program `xargs`, and also `sha256sum`, `shasum`, or `sha256`. The tool tries these commands
+in this order, and uses the first one that works:
+
+```bash
+xargs -0 sha256sum
+xargs -0 shasum -a 256
+xargs -0 sha256 -r
+```
+
+The tool runs no other command on the server. It writes the paths of the files to the input of the command, so
+the shell of the server does not see them.
+
+- The server must allow the account to run commands. The start files of its shell must print nothing.
+- A server that runs Windows does not work with these options. The tool then stops with an error and copies
+  nothing.
+- The tool tries the commands on `/dev/null` before it changes anything. When no command works, the tool stops
+  and copies nothing. This is also so when no file needs a hash.
+- The tool waits 300 seconds at most until a command starts. After that, the hash command has no time limit,
+  because large files need a long time.
+
+The server gives no hash for a file that the account cannot read. The tool then prints one warning with the
+number of these files, and the option decides what happens:
+
+| Option       | A file without a hash from the server |
+|--------------|---------------------------------------|
+| `--checksum` | The tool copies the file.             |
+| `--test`     | The file counts as failed.            |
+
+With `--preserve-timestamp`, a file counts as failed when the server refuses its time. `--test` does not check
+such a file.
+
 ### The dry run
 
 With `--dry-run`, the tool logs in, looks at the server, and prints what a run would do. It creates no folder,
 copies no file, and sets no time on the server. It prints one line for each action, also without `--verbose`.
+
+With `--checksum`, the dry run compares the content of the files like a real run. With `--test`, it only looks for
+a hash command that works.
 
 An error that the tool finds before the first change is also an error of the dry run. The dry run cannot see a
 local file that the tool is not able to open, or a server that refuses a write.
@@ -142,7 +193,7 @@ local file that the tool is not able to open, or a server that refuses a write.
 Without `--preserve-timestamp`, a copied file has the time of the copy. With the option, the file has the
 modification time of the local file, in whole seconds. The tool sets the access time to the same value. SFTP
 has only times from 1970 to 2106. For another time, the tool prints a warning and does not set it. Each run
-with `--sync` copies such a file again.
+with `--sync` and without `--checksum` copies such a file again.
 
 ## Examples
 
@@ -190,6 +241,16 @@ diffcp -r -s -p docs ana@example.com:/srv/
 
 ```text
 Copied 2 files (4.20 KB), skipped 400, failed 0.
+```
+
+Compare the content of the files and not their times, and check the copied files:
+
+```bash
+diffcp -r -s -c -t docs ana@example.com:/srv/
+```
+
+```text
+Copied 2 files (4.20 KB), skipped 400, failed 0. Verified 2.
 ```
 
 Use another port and one specific key, and keep the time of the file:
@@ -250,9 +311,14 @@ Run the same command again to copy the incomplete file. With `--ignore-existing`
 the server, because the option skips it. Do not leave the option out instead: the run then overwrites the files
 that the option protected.
 
+A file that fails the check of `--test` stays on the server. The error says that the hash is different, or that
+the server gave no hash. To compare it again and copy it when it differs, run the command with
+`--sync --checksum`. If you used `--ignore-existing`, delete that file on the server, and run the same command
+again. Do not use `--sync --checksum` instead: the run then overwrites the files that the option protected.
+
 Press Ctrl+C to stop a run. After the login, the tool then names the file that is incomplete on the server,
-and it prints how many files it did not reach. Before the login, the tool ends without a message, and nothing
-changed on the server.
+and it prints how many files it did not reach. With `--test`, it also prints how many copied files it did not
+check. Before the login, the tool ends without a message, and nothing changed on the server.
 
 Do not copy a file onto itself, for example over SSH to the same machine. The tool empties the destination
 first, so the content of the file is lost.
@@ -273,6 +339,7 @@ Do not publish the log of `--log-level debug` or `--log-level trace`. It also sh
 ## Exit codes
 
 - `0`: no file or folder failed. Skipped files, sockets, pipes, and devices do not change this code.
-- `1`: the run stopped with an error, or at least one file or folder failed. This is also so in a dry run.
+- `1`: the run stopped with an error, or at least one file or folder failed. This is also so in a dry run. A
+  file that fails the check of `--test` counts as failed.
 - `2`: the command line is wrong.
 - `130`: you pressed Ctrl+C after the login. Before the login, the system decides the code.

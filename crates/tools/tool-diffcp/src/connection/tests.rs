@@ -1,8 +1,8 @@
 use super::*;
-use crate::test_server::{Fault, Operation, Request, Setup, TestServer, WINDOWS_SOFTWARE};
-use crate::test_support::{
-    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key, start,
+use crate::test_server::{
+    Fault, Operation, PASSWORD, Request, Setup, TestServer, WINDOWS_SOFTWARE, ed25519_key,
 };
+use crate::test_support::{Machine, certificate, ecdsa_key, error_text, rsa_key, start};
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use russh::client::Handler;
@@ -207,6 +207,38 @@ async fn a_server_that_refuses_sftp_is_an_error(
     let error = sftp_error(operation, Fault::Refuse(""), |_| {}).await;
 
     assert_eq!(error, expected);
+}
+
+#[tokio::test]
+async fn a_server_that_closes_the_channel_does_not_offer_sftp() {
+    let setup = Setup {
+        closes_channel_at: Some(Operation::StartSftp),
+        ..Setup::default()
+    };
+    let (server, machine) = start(setup).await;
+    let mut connection = machine.connect(&server).await.unwrap();
+
+    let error = error_text(connection.open_sftp().await);
+
+    assert_eq!(error, "the server does not offer SFTP");
+}
+
+#[tokio::test]
+async fn a_request_after_the_end_of_the_connection_is_a_lost_connection() {
+    let (server, machine) = start(Setup::default()).await;
+    let mut connection = machine.connect(&server).await.unwrap();
+    let mut channel = connection.open_channel("a test").await.unwrap();
+    drop(server);
+    connection.wait_for_end().await;
+
+    let sent = channel.exec(true, "a command").await;
+    let result = is_accepted(&mut channel, sent).await;
+
+    let error = match result {
+        Err(Failure::Connection(error)) => error.to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(error, russh::Error::SendError.to_string());
 }
 
 #[tokio::test]

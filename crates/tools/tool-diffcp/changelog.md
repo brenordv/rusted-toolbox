@@ -8,6 +8,9 @@
 - Sets the modification time of each copied file to the local one with `--preserve-timestamp`.
 - With `--sync`, copies only files that are missing on the server, or that have another size or modification
   time there.
+- With `--sync --checksum`, compares SHA-256 hashes of the content and not the times. A program on the server
+  calculates the hashes there.
+- With `--test`, checks the hash of each copied file on the server after the copy.
 - With `--ignore-existing`, copies only files that are missing on the server.
 - With `--dry-run`, prints what a run would do, and changes nothing on the server.
 - One failed file does not stop the others. After an error or Ctrl+C, the tool names each file that is

@@ -1,4 +1,4 @@
-use common_cli::test_process::{free_port, run_with_stdin};
+use common_cli::test_process::{CLOSED_PORT, run_with_stdin};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -39,6 +39,8 @@ fn no_arguments_print_the_help_and_exit_with_2() {
         "Usage: diffcp [OPTIONS] <SOURCE>... <DESTINATION>",
         "-r, --recursive",
         "-s, --sync",
+        "-c, --checksum",
+        "-t, --test",
         "-p, --preserve-timestamp",
         "-i, --ignore-existing",
         "-d, --dry-run",
@@ -54,18 +56,18 @@ fn a_port_that_nothing_listens_on_exits_with_1() {
     let home = tempdir().unwrap();
     let source = home.path().join("a.txt");
     fs::write(&source, "hello").unwrap();
-    let port = free_port().unwrap().to_string();
+    let source = source.to_str().unwrap();
 
     let output = diffcp(
         home.path(),
-        &["-P", &port, source.to_str().unwrap(), "ana@127.0.0.1:/x"],
+        &["-P", CLOSED_PORT, source, "ana@127.0.0.1:/x"],
     );
 
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(text(&output.stdout), "Stopped early. No file was copied.\n");
     let errors = text(&output.stderr);
     assert!(
-        errors.contains(&format!("cannot connect to 127.0.0.1 port {port}")),
+        errors.contains(&format!("cannot connect to 127.0.0.1 port {CLOSED_PORT}")),
         "{errors}"
     );
 }
@@ -118,14 +120,21 @@ fn the_header_has_every_source_and_both_flags() {
 fn the_header_says_which_files_are_copied() {
     let home = tempdir().unwrap();
 
-    for (flags, files, dry_run) in [
-        (&[][..], "all", false),
+    for (flags, files, check, dry_run) in [
+        (&[][..], "all", false, false),
         (
             &["-s"],
             "missing on the server, or with another size or time",
             false,
+            false,
         ),
-        (&["-i", "-s", "-d"], "missing on the server", true),
+        (
+            &["-s", "-c", "-t"],
+            "missing on the server, or with another size or content",
+            true,
+            false,
+        ),
+        (&["-i", "-s", "-d"], "missing on the server", false, true),
     ] {
         let args = [&["--app-header", "missing.txt", "ana@127.0.0.1:/x"], flags].concat();
 
@@ -134,6 +143,7 @@ fn the_header_says_which_files_are_copied() {
         let header = text(&output.stdout);
         for line in [
             format!("  - Files to copy: {files}"),
+            format!("  - Check the copies: {check}"),
             format!("  - Dry run: {dry_run}"),
         ] {
             assert!(
@@ -159,8 +169,13 @@ fn a_local_destination_exits_with_2() {
 #[test]
 fn a_destination_without_a_user_uses_the_name_of_the_system() {
     let home = tempdir().unwrap();
-    let port = free_port().unwrap().to_string();
-    let args = ["--app-header", "-P", &port, "missing.txt", "127.0.0.1:/x"];
+    let args = [
+        "--app-header",
+        "-P",
+        CLOSED_PORT,
+        "missing.txt",
+        "127.0.0.1:/x",
+    ];
     let mut command = diffcp_command(home.path(), &args);
     command.env("USER", "ana").env("USERNAME", "ana");
 

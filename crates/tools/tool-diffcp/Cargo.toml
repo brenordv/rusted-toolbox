@@ -19,9 +19,11 @@ common-utils = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
+rayon = { workspace = true }
 rpassword = { workspace = true }
 russh = { workspace = true }
 russh-sftp = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 walkdir = { workspace = true }

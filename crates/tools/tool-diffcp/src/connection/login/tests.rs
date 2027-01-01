@@ -1,8 +1,8 @@
 use super::*;
-use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
-use crate::test_support::{
-    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, new_key, rsa_key,
+use crate::test_server::{
+    Fault, Operation, PASSWORD, Request, Setup, TestServer, ed25519_key, new_key,
 };
+use crate::test_support::{Machine, certificate, ecdsa_key, error_text, rsa_key};
 use common_cli::test_log::LogCapture;
 use futures_util::{Stream, StreamExt, stream};
 use rstest::rstest;
