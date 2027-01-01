@@ -1,12 +1,12 @@
 use super::*;
 use crate::connection::TlsMode;
 use crate::storage::archive::MQTT_TOOL;
-use crate::test_log::LogCapture;
 use common_capture::filters::TextFilter;
 use common_capture_store::export::{DiskWriteMode, ExportFormat};
 use common_capture_store::names::ToolNames;
 use common_capture_store::test_support::{failing_secrets, secret_names};
 use common_capture_store::workspace::{ConfigHome, ProfileName, Workspace};
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::sync::atomic::Ordering;
 

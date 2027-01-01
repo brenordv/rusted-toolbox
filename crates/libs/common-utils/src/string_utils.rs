@@ -207,6 +207,12 @@ pub fn format_thousands(value: u64) -> String {
     group_thousands(&value.to_string())
 }
 
+/// `count` with thousands separators and the noun that fits it: "1 package", "1,000 packages".
+pub fn count_phrase(count: u64, singular: &str, plural: &str) -> String {
+    let noun = if count == 1 { singular } else { plural };
+    format!("{} {noun}", format_thousands(count))
+}
+
 /// `text` with the whitespace around it removed, or `None` when nothing is left.
 pub fn non_blank(text: &str) -> Option<String> {
     let text = text.trim();
@@ -450,6 +456,16 @@ mod tests {
     #[case::largest(u64::MAX, "18,446,744,073,709,551,615")]
     fn format_thousands_cases(#[case] value: u64, #[case] expected: &str) {
         assert_eq!(format_thousands(value), expected);
+    }
+
+    #[rstest]
+    #[case::zero(0, "0 packages")]
+    #[case::one(1, "1 package")]
+    #[case::two(2, "2 packages")]
+    #[case::thousand(1000, "1,000 packages")]
+    #[case::many(12345, "12,345 packages")]
+    fn count_phrase_groups_thousands_and_picks_the_noun(#[case] count: u64, #[case] text: &str) {
+        assert_eq!(count_phrase(count, "package", "packages"), text);
     }
 
     #[rstest]

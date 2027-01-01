@@ -244,7 +244,7 @@ the name of a tool does not match them.
 
 | Feature | Adds |
 |---|---|
-| `test-harness` | `bridge::test_support`, `StoreSlot::seat`, `test_log`, and the same feature of `common-gui-rune`, for the tests of a tool |
+| `test-harness` | `bridge::test_support`, `StoreSlot::seat`, and the same feature of `common-gui-rune`, for the tests of a tool |
 | `demo` | `EngineSession::idle`, a session without an engine, for a demo binary |
 
 Enable `test-harness` in `[dev-dependencies]` or behind a dev-only feature of the tool. Release

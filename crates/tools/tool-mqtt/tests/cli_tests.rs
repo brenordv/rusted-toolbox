@@ -1,6 +1,7 @@
 use chrono::Utc;
 use common_capture::filters::CaptureFilters;
 use common_capture_store::paths::DataPaths;
+use common_cli::test_process::CLOSED_PORT;
 use mqtt_core::config::MqttConfig;
 use mqtt_core::connection::Qos;
 use mqtt_core::link::IncomingPublish;
@@ -23,8 +24,6 @@ mod profiles;
 
 const EXE: &str = env!("CARGO_BIN_EXE_mqtt");
 const PASSWORD: &str = "password-sentinel-never-printed";
-/// A loopback port nothing listens on, so a connection attempt is refused at once.
-const CLOSED_PORT: &str = "1";
 
 /// The command that runs mqtt in `cwd` with the workspace `<cwd>/profiles`, so no test reads
 /// or writes the real one.

@@ -40,7 +40,7 @@ pub fn log_connection_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_log::LogCapture;
+    use common_cli::test_log::LogCapture;
 
     #[test]
     fn log_connection_error_remembers_the_last_distinct_error() {

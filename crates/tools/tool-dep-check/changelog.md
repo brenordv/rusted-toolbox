@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+- The text of a package count comes from the shared `common_utils::string_utils::count_phrase`. The output is
+  the same.
+
 ## 1.1.0
 - `--file <PATH>` checks the packages of one lock or project file: `Cargo.lock`,
   `package-lock.json`, `uv.lock`, a pip requirements file, `pyproject.toml`, a `.csproj`, or a

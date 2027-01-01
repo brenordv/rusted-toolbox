@@ -1,0 +1,51 @@
+[package]
+name = "diffcp"
+version = "1.0.0"
+description = "Copies files and folders from this machine to a remote machine over SSH."
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+default-run = "diffcp"
+
+[features]
+# Dev-only demo server: the `diffcp-demo-server` binary, the SSH server of the tests with a temporary
+# folder as its file system. Release builds leave it out.
+demo = ["dep:tempfile"]
+
+[[bin]]
+name = "diffcp-demo-server"
+path = "src/bin/diffcp_demo_server.rs"
+required-features = ["demo"]
+
+[dependencies]
+# Internal
+common-capture = { workspace = true }
+common-cli = { workspace = true }
+common-file-utils = { workspace = true }
+common-signal-monitor = { workspace = true }
+common-utils = { workspace = true }
+
+# External
+anyhow = { workspace = true }
+clap = { workspace = true }
+futures-util = { workspace = true }
+indicatif = { workspace = true }
+rayon = { workspace = true }
+rpassword = { workspace = true }
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true, optional = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+walkdir = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Named for its feature only. russh does not turn it on, and without it a build of this package
+# alone needs the NASM assembler on Windows.
+aws-lc-rs = { workspace = true, features = ["prebuilt-nasm"] }
+
+[dev-dependencies]
+rstest = { workspace = true }
+tempfile = { workspace = true }

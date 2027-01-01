@@ -10,6 +10,3 @@ pub mod profiles;
 pub mod publisher;
 pub mod session;
 pub mod storage;
-
-#[cfg(test)]
-mod test_log;

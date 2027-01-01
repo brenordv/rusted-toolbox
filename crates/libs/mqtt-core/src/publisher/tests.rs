@@ -7,8 +7,8 @@ use crate::connection::{
 use crate::link::scripted::{Request, ScriptedLink, ScriptedRequests, Step};
 use crate::link::{LinkError, LinkEvent};
 use crate::session::STOP_GRACE;
-use crate::test_log::LogCapture;
 use common_capture::pacing::MAX_SEND_COUNT;
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

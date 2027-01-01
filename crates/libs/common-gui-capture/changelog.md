@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+- The log capture of the tests is now `test_log::LogCapture` of `common-cli`. The feature
+  `test-harness` does not have it.
+
 ## 1.0.0
 - Initial release. The lib holds the GUI shell that capture tools share. The code came from
   `tool-eh-gui`.

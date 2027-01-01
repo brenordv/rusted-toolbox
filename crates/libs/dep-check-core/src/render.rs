@@ -10,7 +10,7 @@ use crate::report::{
     Finding, PackageReport, PackageStatus, Report, SourceReport, SupplyChain, VersionFrom,
 };
 use chrono::{DateTime, Utc};
-use common_utils::string_utils::{display_line, error_preview, format_thousands};
+use common_utils::string_utils::{count_phrase, display_line, error_preview, format_thousands};
 
 /// The whole report as text: the header, the sources line, then each package's block, with a
 /// blank line between blocks and a final newline.
@@ -211,12 +211,6 @@ pub fn status_word(status: PackageStatus) -> &'static str {
         PackageStatus::NotFound => "not found",
         PackageStatus::NotChecked => "not checked",
     }
-}
-
-/// `count` with thousands separators and the noun that fits it: "1 package", "1,000 packages".
-pub fn count_phrase(count: u64, singular: &str, plural: &str) -> String {
-    let noun = if count == 1 { singular } else { plural };
-    format!("{} {noun}", format_thousands(count))
 }
 
 fn package_block(package: &PackageReport) -> Vec<String> {

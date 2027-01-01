@@ -4,10 +4,10 @@ use crate::archive::{ArchiveContext, ArchiveEffect, ArchiveInput, ArchiveState, 
 use crate::inspector::{ExportPicks, export_options};
 use crate::rules::RulesSpec;
 use crate::search::Matcher;
-use crate::test_log::LogCapture;
 use crate::test_records::{TestRecord, message};
 use common_capture_store::export::ExportFormat;
 use common_capture_store::search::SearchQuery;
+use common_cli::test_log::LogCapture;
 use rune::{App, AppSpec, Cx, El, col};
 use std::path::Path;
 use std::sync::Mutex;

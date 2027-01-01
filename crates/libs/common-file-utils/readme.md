@@ -4,6 +4,8 @@ File-system helpers for the toolbox:
 
 - `file_system::list_all_files_recursively(&Path)`: yields every file under
   the path as a lazy iterator (backed by `walkdir`).
+- `file_system::brief_walkdir_error(&walkdir::Error)`: the reason why `walkdir`
+  could not read an entry.
 - `binary_sniff::is_probably_binary(&Path)`: samples the first 8 KiB and
   reports binary when the sample contains a NUL byte.
 - `permissions::create_dir_all_owner_only(&Path)` and

@@ -20,6 +20,7 @@ each service has its own privacy policy.
 | Tool | Connects to | What it sends |
 |---|---|---|
 | `dep-check`, `dep-check-gui` | `api.osv.dev`, `api.deps.dev`, and `api.github.com`, on each check | The name, the version, and the ecosystem of each package that you check. `api.deps.dev` also gets the source repositories and the advisory ids from its own answers |
+| `diffcp` | The SSH server that you name | Your login, and the files that you copy |
 | `eh`, `eh-gui` | Your Azure Event Hubs namespace. Also Azure Key Vault and the Microsoft sign-in, when you choose them | Your credentials, and the events that you send |
 | `gitignore` | `raw.githubusercontent.com` | Requests for public `.gitignore` templates. Two of the templates are in a repo of mine on GitHub |
 | `https` | Nothing. It listens on `127.0.0.1` by default | The files of the folder that you serve, to the people that can reach the address |
@@ -43,6 +44,9 @@ Some details to know before you use them:
 Every tool keeps what it saves in a folder named after it under `~/.rusted-toolbox` in your home folder:
 `~/.rusted-toolbox/<tool>` (`%USERPROFILE%\.rusted-toolbox\<tool>` on Windows). On Linux and macOS, the
 tools create these folders so that only you can read them.
+
+`diffcp` also writes to a file outside that folder. When you accept the key of a new server, it adds the key to
+`~/.ssh/known_hosts`, the file that `ssh` uses too.
 
 | What | Where | To put it in a different place |
 |---|---|---|

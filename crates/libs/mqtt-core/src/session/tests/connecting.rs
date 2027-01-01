@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::link::scripted::Request;
-use crate::test_log::LogCapture;
 use common_capture::filters::TextFilter;
+use common_cli::test_log::LogCapture;
 use common_utils::string_utils::SecretString;
 use tokio::time::Instant;
 

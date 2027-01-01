@@ -1,9 +1,9 @@
 use super::*;
 use crate::list::RowSummary;
-use crate::test_log::LogCapture;
 use crate::test_records::{TestRecord, captured, message};
 use chrono::TimeDelta;
 use common_capture::record::CaptureRecord;
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 use serde::{Deserialize, Serialize, Serializer};
 use std::sync::Arc;

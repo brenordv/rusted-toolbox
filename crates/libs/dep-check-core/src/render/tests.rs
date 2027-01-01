@@ -153,16 +153,6 @@ fn a_three_package_report_reads_as_the_documented_layout() {
     assert_eq!(text, THREE_PACKAGES_TEXT);
 }
 
-#[rstest]
-#[case::zero(0, "0 packages")]
-#[case::one(1, "1 package")]
-#[case::two(2, "2 packages")]
-#[case::thousand(1000, "1,000 packages")]
-#[case::many(12345, "12,345 packages")]
-fn count_phrase_groups_thousands_and_picks_the_noun(#[case] count: u64, #[case] text: &str) {
-    assert_eq!(count_phrase(count, "package", "packages"), text);
-}
-
 #[test]
 fn a_malware_finding_says_to_remove_the_package() {
     let finding = Finding {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::inspector::InspectorState;
-use crate::test_log::LogCapture;
 use crate::test_records::{TestRecord, captured};
+use common_cli::test_log::LogCapture;
 use rstest::rstest;
 
 struct Fixture {

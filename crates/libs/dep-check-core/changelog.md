@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0
+- Breaking: `render::count_phrase` moved to `common_utils::string_utils::count_phrase`. The report text is the
+  same.
+
 ## 1.1.0
 - `project_files` reads lock and project files into packages: `read_file` reads one file by
   its name (`FileKind`), `scan` finds the files under a folder, and `group` joins the packages

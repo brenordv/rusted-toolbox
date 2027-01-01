@@ -1,6 +1,7 @@
 use crate::models::{FilesLookupConfig, PatternMode};
 use anyhow::{Result, anyhow};
 use common_cli::broken_pipe::write_out;
+use common_file_utils::file_system::brief_walkdir_error;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use std::fs;
@@ -239,37 +240,10 @@ fn absolute_path_str(p: &Path) -> String {
     clean_path_for_display(&abs)
 }
 
-/// The reason a walk entry could not be read, without its path: the I/O
-/// error's text, or walkdir's own text for an error with no I/O cause (a
-/// link loop).
-fn brief_walkdir_error(e: &walkdir::Error) -> String {
-    match e.io_error() {
-        Some(cause) => cause.to_string(),
-        None => e.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use common_cli::test_writers::ClosedPipe;
-
-    #[test]
-    fn brief_walkdir_error_missing_root_is_the_io_cause_without_the_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let missing = dir.path().join("not-there");
-        let error = walkdir::WalkDir::new(&missing)
-            .into_iter()
-            .next()
-            .unwrap()
-            .unwrap_err();
-        let cause = error.io_error().unwrap().to_string();
-
-        let brief = brief_walkdir_error(&error);
-
-        assert_eq!(brief, cause);
-        assert!(!brief.contains("not-there"));
-    }
 
     fn matcher(patterns: &[&str], mode: PatternMode, case_sensitive: bool) -> Matcher {
         let patterns: Vec<String> = patterns.iter().map(|p| p.to_string()).collect();

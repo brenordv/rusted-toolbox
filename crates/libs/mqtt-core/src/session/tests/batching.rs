@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::storage::archive::{ArchiveSink, open_archive};
-use crate::test_log::LogCapture;
 use common_capture_store::archive::Archive;
 use common_capture_store::export::{DiskWriteConfig, DiskWriteMode};
 use common_capture_store::paths::DataPaths;
 use common_capture_store::test_support::raw;
+use common_cli::test_log::LogCapture;
 use std::path::PathBuf;
 use tokio::sync::Semaphore;
 

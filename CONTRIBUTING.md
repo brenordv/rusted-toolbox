@@ -70,7 +70,7 @@ Dependency versions live in one place: the root `Cargo.toml`.
   | Crates | Features | Runs |
   |---|---|---|
   | `eh-gui`, `mqtt-gui`, `common-gui-rune`, `common-gui-capture` | `demo,test-harness` | clippy and test |
-  | `speak` | `demo` | clippy and test |
+  | `diffcp`, `speak` | `demo` | clippy and test |
   | `alert`, `seal-gui`, `dep-check-gui` | `demo` | clippy |
   | `dep-check-core` | `test-support` | clippy and test |
 - `.github/workflows/deps-audit.yml` runs `cargo deny --all-features --locked check advisories sources licenses` (RustSec database, allowed git sources, license allow list; config in `deny.toml`) weekly and whenever a PR, or a push to `master`, touches a manifest, `Cargo.lock`, `deny.toml`, or the workflow itself. A PR run checks the PR's own `deny.toml`, so it is advisory: a change to the license `allow` list or an `exceptions` or `clarify` entry needs the owner's review. A plain `cargo deny check` also runs `bans`, which is not configured and only warns (duplicate crate versions).
