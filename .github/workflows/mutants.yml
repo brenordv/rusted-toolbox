@@ -1,0 +1,90 @@
+name: Mutation tests
+run-name: "Mutation tests: ${{ inputs.package }} ${{ inputs.ref }}"
+
+# Finds code that no test checks: cargo-mutants makes one small change to a crate at a time and
+# runs the tests of that crate. A change that no test notices is a missed mutant. Started by
+# hand, because a run takes much longer than the checks of a PR. Starting it takes write access
+# to the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Name of the crate to test, as in its Cargo.toml (diffcp)"
+        required: true
+      ref:
+        description: "Branch, tag, or commit to test; empty tests the branch the run starts from"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# The code of the chosen branch runs in these jobs, so they neither restore nor save a cache
+# another workflow could pick up.
+cache-mode: none
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      # A shard with a missed mutant fails, and the others still have mutants to test.
+      fail-fast: false
+      matrix:
+        # cargo-mutants counts shards from 0.
+        shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # Rune (eh-gui, mqtt-gui, seal-gui, dep-check-gui, speak, alert) needs these to build on
+      # Linux, per its README; rodio (common-audio) needs the ALSA development files.
+      - name: Install GUI system libraries
+        run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev libasound2-dev
+      # The pinned commit of the action also pins the version and the checksum of cargo-mutants.
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-mutants
+      # The files and folders named test_* hold helpers of the tests, such as fake servers.
+      # cargo-mutants reports a success when it finds no mutant, so a wrong crate name has to
+      # fail here. GitHub cancels a job after 360 minutes, and a cancelled job skips the steps
+      # below; this step stops earlier, so the results so far are kept.
+      - name: Test the mutants of this shard
+        timeout-minutes: 345
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          selection=(--package "$PACKAGE" --exclude 'test_*')
+          if [[ -z "$(cargo mutants --list "${selection[@]}")" ]]; then
+            echo "::error::Found no mutants in the crate '$PACKAGE'. Check its name and the branch."
+            exit 1
+          fi
+          # A mutant can make a loop endless and fill the 16 GiB of the machine. GitHub then loses
+          # the machine and all results of the shard. With this limit, a program that asks for more
+          # than 12 GiB fails instead.
+          ulimit -v $((12 * 1024 * 1024))
+          # The runner stops only this process, so cargo-mutants has to take the place of the shell.
+          exec cargo mutants "${selection[@]}" --shard "$SHARD" --all-features --cargo-arg=--locked --in-place
+      - name: List the missed mutants in the summary of the run
+        if: ${{ !cancelled() && hashFiles('mutants.out/outcomes.json') != '' }}
+        run: |
+          {
+            echo '```'
+            git log -1 --format='Commit %H'
+            jq -r '"Mutants in this shard: \(length)"' mutants.out/mutants.json
+            jq -r '"Tested: \(.total_mutants) (\(.caught) caught, \(.missed) missed, \(.timeout) timed out, \(.unviable) did not build)"' mutants.out/outcomes.json
+            sed 's/^/MISSED  /' mutants.out/missed.txt
+            sed 's/^/TIMEOUT /' mutants.out/timeout.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the results and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: mutants.out/
