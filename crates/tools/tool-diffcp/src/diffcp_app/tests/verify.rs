@@ -236,6 +236,7 @@ async fn a_server_that_refuses_the_channel_for_the_check_gets_no_file() {
         "{:?}",
         seen.errors
     );
+    assert!(!seen.errors[0].contains("--workers"), "{:?}", seen.errors);
     assert_eq!(changes(&server), []);
 }
 
@@ -328,7 +329,8 @@ async fn a_check_without_a_hash_command_copies_nothing() {
     let tree = scan(&config.sources, config.recursive).unwrap();
     let mut report = Report::new(std::io::sink(), false, false);
 
-    let result = TreeCopy::new(&session.sftp, HOME.to_owned(), &config, &mut report)
+    let result = session
+        .tree_copy(&config, &mut report, &mut Workers::default())
         .run(tree, Existing::new())
         .await;
 

@@ -44,6 +44,8 @@ fn no_arguments_print_the_help_and_exit_with_2() {
         "-p, --preserve-timestamp",
         "-i, --ignore-existing",
         "-d, --dry-run",
+        "-w, --workers <N>",
+        "--progress",
         "--port <PORT>",
         "--identity <FILE>",
     ] {
@@ -87,7 +89,7 @@ fn a_folder_without_the_flag_exits_with_1() {
 }
 
 #[test]
-fn the_header_has_every_source_and_both_flags() {
+fn the_header_has_every_source_and_option() {
     let home = tempdir().unwrap();
     let args = [
         "--app-header",
@@ -95,6 +97,9 @@ fn the_header_has_every_source_and_both_flags() {
         "docs/",
         "-r",
         "-p",
+        "-w",
+        "4",
+        "--progress",
         "ana@127.0.0.1:/x",
     ];
 
@@ -111,6 +116,8 @@ fn the_header_has_every_source_and_both_flags() {
         ("Source", "docs/"),
         ("Recursive", "true"),
         ("Preserve timestamp", "true"),
+        ("Workers", "4"),
+        ("Progress bar", "true"),
     ] {
         assert!(has_line(name, value), "{name} {value} in {header}");
     }

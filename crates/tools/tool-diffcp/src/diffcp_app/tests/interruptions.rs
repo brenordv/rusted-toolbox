@@ -24,7 +24,7 @@ pub(super) async fn interrupt(
     }
 }
 
-fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
+pub(super) fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
     move |requests| {
         requests
             .iter()
@@ -33,7 +33,7 @@ fn opens(path: &str) -> impl Fn(&[Request]) -> bool {
 }
 
 /// The number of the errors that call the file `path` incomplete.
-fn incomplete(seen: &Seen, path: &str) -> usize {
+pub(super) fn incomplete(seen: &Seen, path: &str) -> usize {
     let texts = seen.errors.iter();
     texts
         .filter(|text| text.contains(path) && text.contains("incomplete on the server"))

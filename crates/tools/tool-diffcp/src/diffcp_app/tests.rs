@@ -16,11 +16,13 @@ mod dry_run;
 mod failures;
 mod folders;
 mod interruptions;
+mod progress;
 mod sync;
 mod timestamps;
 mod verify;
 #[cfg(unix)]
 mod windows_server;
+mod workers;
 
 /// What the user sees of a run.
 struct Seen {
@@ -50,6 +52,8 @@ fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
         verify: false,
         preserve_timestamp: false,
         dry_run: false,
+        workers: 1,
+        progress: false,
         verbose: true,
     }
 }

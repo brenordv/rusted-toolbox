@@ -52,6 +52,8 @@ pub enum Operation {
     Answers,
     OpenChannel,
     StartSftp,
+    /// The start of an SFTP session after the first one. The server has agreed to it already.
+    StartMoreSftp,
     /// The first message of SFTP.
     AgreeOnVersion,
     RealPath,

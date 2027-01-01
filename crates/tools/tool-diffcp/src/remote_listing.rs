@@ -179,7 +179,7 @@ pub async fn find_existing(
 ///
 /// Each server has its own rule for which names are the same. This one finds too many of them, so only
 /// the server can tell whether two places with the same result are one.
-fn any_case(place: &str) -> String {
+pub fn any_case(place: &str) -> String {
     // Only both steps together bring `ς` and `σ` to one form, and `ß` and `ẞ` too.
     place.to_lowercase().to_uppercase()
 }

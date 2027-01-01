@@ -20,6 +20,8 @@ pub struct SshSession {
     opened: usize,
     /// How many commands ran.
     commands: usize,
+    /// How many SFTP sessions there were.
+    sftp_sessions: usize,
 }
 
 impl SshSession {
@@ -29,6 +31,7 @@ impl SshSession {
             channels: HashMap::new(),
             opened: 0,
             commands: 0,
+            sftp_sessions: 0,
         }
     }
 
@@ -240,6 +243,14 @@ impl server::Handler for SshSession {
         }
         let channel = self.channels.remove(&id).unwrap();
         session.channel_success(id)?;
+        self.sftp_sessions += 1;
+        if self.sftp_sessions > 1
+            && self
+                .fail_request(Operation::StartMoreSftp, id, session)
+                .await?
+        {
+            return Ok(());
+        }
         let sftp = SftpSession::new(Arc::clone(&self.shared), session.handle());
         russh_sftp::server::run(channel.into_stream(), sftp).await;
         Ok(())

@@ -19,6 +19,7 @@ common-utils = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
+indicatif = { workspace = true }
 rayon = { workspace = true }
 rpassword = { workspace = true }
 russh = { workspace = true }

@@ -21,6 +21,10 @@ pub struct CopyConfig {
     pub preserve_timestamp: bool,
     /// Whether the run only says what it would do.
     pub dry_run: bool,
+    /// How many files are uploaded at the same time.
+    pub workers: usize,
+    /// Whether to show a progress bar.
+    pub progress: bool,
     /// Whether to print one line for each file and folder.
     pub verbose: bool,
 }

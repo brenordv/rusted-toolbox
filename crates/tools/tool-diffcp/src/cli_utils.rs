@@ -78,6 +78,23 @@ struct CliArgs {
     #[arg(short, long)]
     dry_run: bool,
 
+    // OpenSSH allows 10 sessions for one connection by default. Eight workers and the hash command stay
+    // below that.
+    /// How many files to upload at the same time, 1 to 8. The server starts one SFTP session for each
+    /// of them
+    #[arg(
+        short,
+        long,
+        value_name = "N",
+        default_value_t = 1,
+        value_parser = clap::value_parser!(u8).range(1..=8)
+    )]
+    workers: u8,
+
+    /// Show a progress bar on stderr. Without a terminal there is no bar
+    #[arg(long)]
+    progress: bool,
+
     /// SSH port of the server
     #[arg(
         short = 'P',
@@ -139,6 +156,8 @@ fn parse(
         verify: args.test,
         preserve_timestamp: args.preserve_timestamp,
         dry_run: args.dry_run,
+        workers: args.workers.into(),
+        progress: args.progress,
         verbose: args.common.verbose,
     };
     Ok((config, args.common))
@@ -189,6 +208,8 @@ fn print_header(config: &CopyConfig) {
         format_config_item("Preserve timestamp", config.preserve_timestamp)
     );
     println!("{}", format_config_item("Dry run", config.dry_run));
+    println!("{}", format_config_item("Workers", config.workers));
+    println!("{}", format_config_item("Progress bar", config.progress));
 }
 
 #[cfg(test)]
@@ -217,6 +238,8 @@ mod tests {
         assert!(!config.preserve_timestamp);
         assert!(!config.verify);
         assert!(!config.dry_run);
+        assert_eq!(config.workers, 1);
+        assert!(!config.progress);
         assert!(!config.verbose);
     }
 
@@ -248,6 +271,26 @@ mod tests {
     #[case::long("--test")]
     fn the_check_of_the_copies_has_a_flag(#[case] flag: &str) {
         assert!(config(&["diffcp", flag, "a.txt", "ana@host:"]).verify);
+    }
+
+    #[rstest]
+    #[case::fewest("-w", "1", 1)]
+    #[case::short("-w", "4", 4)]
+    #[case::long("--workers", "4", 4)]
+    #[case::most("-w", "8", 8)]
+    fn the_number_of_workers_is_read(
+        #[case] flag: &str,
+        #[case] value: &str,
+        #[case] expected: usize,
+    ) {
+        let config = config(&["diffcp", flag, value, "a.txt", "ana@host:"]);
+
+        assert_eq!(config.workers, expected);
+    }
+
+    #[test]
+    fn the_progress_bar_has_a_flag() {
+        assert!(config(&["diffcp", "--progress", "a.txt", "ana@host:"]).progress);
     }
 
     #[rstest]
@@ -288,6 +331,11 @@ mod tests {
     #[case::only_a_destination(&["diffcp", "ana@host:"], ErrorKind::MissingRequiredArgument)]
     #[case::local_destination(&["diffcp", "a.txt", "some/folder"], ErrorKind::ValueValidation)]
     #[case::port_zero(&["diffcp", "-P", "0", "a.txt", "ana@host:"], ErrorKind::ValueValidation)]
+    #[case::no_worker(&["diffcp", "-w", "0", "a.txt", "ana@host:"], ErrorKind::ValueValidation)]
+    #[case::too_many_workers(
+        &["diffcp", "-w", "9", "a.txt", "ana@host:"],
+        ErrorKind::ValueValidation
+    )]
     #[case::checksum_without_sync(
         &["diffcp", "-c", "a.txt", "ana@host:"],
         ErrorKind::MissingRequiredArgument

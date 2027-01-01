@@ -8,6 +8,8 @@
 - When Rune cannot create the window, dep-check-gui logs the reason and exits with code 1. It
   exited with code 0 and logged nothing.
 - Check keeps the keyboard focus while a check runs. The focus used to leave the button.
+- The text of each count comes from the shared `common_utils::string_utils::count_phrase`. The window shows
+  the same text.
 
 ## 1.0.0
 - First release: a Rune window over dep-check's engine. Pick an ecosystem, type the packages one

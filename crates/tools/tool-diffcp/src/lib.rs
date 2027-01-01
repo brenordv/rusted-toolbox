@@ -8,12 +8,14 @@ pub mod diffcp_app;
 pub mod local_hash;
 pub mod local_scan;
 pub mod models;
+pub mod progress;
 pub mod remote_hash;
 pub mod remote_listing;
 pub mod remote_target;
 pub mod report;
 pub mod tree_copy;
 pub mod upload;
+pub mod workers;
 
 #[cfg(test)]
 mod test_server;

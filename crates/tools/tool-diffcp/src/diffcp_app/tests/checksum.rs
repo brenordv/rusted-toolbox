@@ -219,7 +219,8 @@ async fn compare_after_a_loss(folders: &[&str], ctrl_c: bool) -> (Result<(), Fai
     let mut report = Report::new(&mut stdout, true, false);
 
     let hasher = RemoteHasher::find(&session.connection).await.unwrap();
-    let result = TreeCopy::new(&session.sftp, HOME.to_owned(), &config, &mut report)
+    let result = session
+        .tree_copy(&config, &mut report, &mut Workers::default())
         .with_hasher(hasher, Arc::new(AtomicBool::new(ctrl_c)))
         .run(tree, existing)
         .await;
