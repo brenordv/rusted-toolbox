@@ -1,6 +1,6 @@
 use super::*;
-use crate::test_log::LogCapture;
 use common_capture::stats::StatsTracker;
+use common_cli::test_log::LogCapture;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc::UnboundedReceiver;
 

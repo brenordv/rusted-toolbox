@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::link::scripted::Request;
-use crate::test_log::LogCapture;
+use common_cli::test_log::LogCapture;
 use tokio::time::Instant;
 
 fn subscribed_then(steps: Vec<Step>) -> Setup {

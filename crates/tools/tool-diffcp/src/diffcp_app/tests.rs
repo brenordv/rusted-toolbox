@@ -1,0 +1,410 @@
+use super::*;
+use crate::models::shown_path;
+use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
+use crate::test_support::{Machine, PASSWORD, ed25519_key};
+use common_cli::test_log::LogCapture;
+use common_cli::test_writers::ClosedPipe;
+use rstest::rstest;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What the user sees of a run.
+struct Seen {
+    all_ok: bool,
+    stdout: String,
+    /// The lines of the errors, oldest first.
+    errors: Vec<String>,
+}
+
+async fn start(setup: Setup) -> (TestServer, Machine) {
+    let server = TestServer::start(setup).await;
+    let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
+    (server, machine)
+}
+
+fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
+    CopyConfig {
+        source: source.to_owned(),
+        destination: server.target(destination),
+        port: server.port(),
+        identity: None,
+        verbose: true,
+    }
+}
+
+async fn run_and_watch(config: &CopyConfig, machine: &Machine) -> Seen {
+    let log = LogCapture::start_with_log_records();
+    let mut stdout = Vec::new();
+    let result = run(config, &machine.environment, &mut stdout).await;
+    Seen {
+        all_ok: result.all_ok,
+        stdout: String::from_utf8(stdout).unwrap(),
+        errors: log.at("ERROR", ""),
+    }
+}
+
+/// Copies a local file `a.txt` with the text `hello` to `destination`.
+async fn copy_hello(server: &TestServer, machine: &Machine, destination: &str) -> Seen {
+    let source = machine.write_file("a.txt", "hello");
+    run_and_watch(&config(server, &source, destination), machine).await
+}
+
+#[rstest]
+#[case::name_of_the_file("/home/tester/b.txt", "b.txt")]
+#[case::name_in_home("b.txt", "b.txt")]
+#[case::empty("", "a.txt")]
+#[case::home("~", "a.txt")]
+#[case::folder("/home/tester/docs", "docs/a.txt")]
+#[case::folder_with_a_slash("/home/tester/docs/", "docs/a.txt")]
+#[case::folder_in_home("docs", "docs/a.txt")]
+#[case::folder_after_a_tilde("~/docs/", "docs/a.txt")]
+#[tokio::test]
+async fn a_new_file_lands_where_the_destination_says(
+    #[case] destination: &str,
+    #[case] expected: &str,
+) {
+    let (server, machine) = start(Setup::default()).await;
+    fs::create_dir(server.local_path("docs")).unwrap();
+
+    let seen = copy_hello(&server, &machine, destination).await;
+
+    assert!(seen.all_ok, "{:?}", seen.errors);
+    assert_eq!(fs::read(server.local_path(expected)).unwrap(), b"hello");
+    let source = machine.write_file("a.txt", "hello");
+    assert_eq!(
+        seen.stdout,
+        format!(
+            "copy {} (new)\nCopied 1 file (5 bytes), skipped 0, failed 0.\n",
+            shown_path(&source)
+        )
+    );
+}
+
+#[rstest]
+#[case::in_the_folder("")]
+#[case::by_its_name("/home/tester/a.txt")]
+#[tokio::test]
+async fn an_old_file_is_overwritten_and_the_line_says_so(#[case] destination: &str) {
+    let (server, machine) = start(Setup::default()).await;
+    fs::write(server.local_path("a.txt"), "a longer old text").unwrap();
+
+    let seen = copy_hello(&server, &machine, destination).await;
+
+    assert!(seen.all_ok, "{:?}", seen.errors);
+    assert_eq!(fs::read(server.local_path("a.txt")).unwrap(), b"hello");
+    assert!(seen.stdout.contains("(overwrites)"), "{}", seen.stdout);
+}
+
+#[tokio::test]
+async fn a_closed_stdout_does_not_stop_the_copy() {
+    let (server, machine) = start(Setup::default()).await;
+    let source = machine.write_file("a.txt", "hello");
+
+    let result = run(
+        &config(&server, &source, ""),
+        &machine.environment,
+        ClosedPipe,
+    )
+    .await;
+
+    assert!(result.all_ok);
+    assert_eq!(fs::read(server.local_path("a.txt")).unwrap(), b"hello");
+}
+
+#[rstest]
+#[case::no_such_folder("/home/tester/typo/", "does not exist on the server")]
+#[case::file_with_a_slash("/home/tester/old.txt/", "is a file")]
+#[tokio::test]
+async fn a_destination_that_is_no_folder_stops_the_run(
+    #[case] destination: &str,
+    #[case] expected: &str,
+) {
+    let (server, machine) = start(Setup::default()).await;
+    fs::write(server.local_path("old.txt"), "old").unwrap();
+
+    let seen = copy_hello(&server, &machine, destination).await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(seen.errors[0].contains(expected), "{:?}", seen.errors);
+    assert_eq!(fs::read(server.local_path("old.txt")).unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn a_file_in_a_folder_that_does_not_exist_fails_with_the_text_of_the_server() {
+    let (server, machine) = start(Setup::default()).await;
+
+    let seen = copy_hello(&server, &machine, "typo/b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert!(
+        seen.stdout
+            .ends_with("Copied 0 files (0 bytes), skipped 0, failed 1.\n"),
+        "{}",
+        seen.stdout
+    );
+    assert!(seen.errors[0].contains("No such file"), "{:?}", seen.errors);
+}
+
+#[tokio::test]
+async fn a_folder_with_the_name_of_the_file_is_a_failure_of_the_file() {
+    let (server, machine) = start(Setup::default()).await;
+    fs::create_dir(server.local_path("a.txt")).unwrap();
+
+    let seen = copy_hello(&server, &machine, "").await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(
+        seen.stdout,
+        "Copied 0 files (0 bytes), skipped 0, failed 1.\n"
+    );
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("there is a folder with that name"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+#[tokio::test]
+async fn a_refused_look_at_the_destination_is_a_failure_of_the_file() {
+    let fault = Fault::Refuse("Permission\u{1b}c denied");
+    let (server, machine) = start(Setup::with_fault(Operation::Stat, fault)).await;
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(
+        seen.stdout,
+        "Copied 0 files (0 bytes), skipped 0, failed 1.\n"
+    );
+    let error = &seen.errors[0];
+    assert!(
+        error
+            .contains(r"cannot look at /home/tester/b.txt on the server: Permission\u{1b}c denied"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_tell_the_home_folder_stops_the_run() {
+    let fault = Fault::Refuse("Failure");
+    let (server, machine) = start(Setup::with_fault(Operation::RealPath, fault)).await;
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert!(
+        seen.errors[0].contains("cannot find the home folder on the server: Failure"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+#[rstest]
+#[case::home(Operation::RealPath)]
+#[case::destination(Operation::Stat)]
+#[tokio::test]
+async fn a_server_that_does_not_answer_a_request_stops_the_run(#[case] operation: Operation) {
+    let (server, mut machine) = start(Setup::with_fault(operation, Fault::Silence)).await;
+    machine.environment.limits.request_seconds = 1;
+    let started = Instant::now();
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    // The SFTP client has a limit of its own, which is ten seconds.
+    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(!seen.all_ok);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("the connection was lost: Timeout"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_goes_silent_during_the_start_of_sftp_stops_the_run() {
+    let fault = Fault::Silence;
+    let (server, mut machine) = start(Setup::with_fault(Operation::StartSftp, fault)).await;
+    machine.environment.limits.keepalive = Duration::from_millis(50);
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert!(
+        seen.errors[0].contains("the connection was lost"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+#[tokio::test]
+async fn a_late_refusal_counts_as_failed_and_names_the_incomplete_file() {
+    let fault = Fault::Refuse("Failure");
+    let (server, machine) = start(Setup::with_fault(Operation::Write, fault)).await;
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert!(
+        seen.stdout
+            .ends_with("Copied 0 files (0 bytes), skipped 0, failed 1.\n"),
+        "{}",
+        seen.stdout
+    );
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("incomplete on the server"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+/// The request to open the file on the server empties it, and with it the source.
+#[tokio::test]
+async fn a_file_that_is_copied_onto_itself_counts_as_failed() {
+    let (server, machine) = start(Setup::default()).await;
+    let source = server.local_path("a.txt");
+    fs::write(&source, "the only copy").unwrap();
+
+    let seen = run_and_watch(&config(&server, &source, "a.txt"), &machine).await;
+
+    assert!(!seen.all_ok);
+    assert!(
+        seen.stdout
+            .ends_with("Copied 0 files (0 bytes), skipped 0, failed 1.\n"),
+        "{}",
+        seen.stdout
+    );
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("from 13 to 0 bytes"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+#[tokio::test]
+async fn a_connection_that_drops_during_a_write_stops_the_run() {
+    let fault = Fault::HangUp("server is going down");
+    let (server, machine) = start(Setup::with_fault(Operation::Write, fault)).await;
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(!seen.all_ok);
+    assert!(
+        seen.stdout.ends_with(
+            "Stopped early. Copied 0 files (0 bytes), skipped 0, failed 1, not reached 0.\n"
+        ),
+        "{}",
+        seen.stdout
+    );
+    assert_eq!(seen.errors.len(), 2, "{:?}", seen.errors);
+    assert!(
+        seen.errors[0].contains("incomplete on the server"),
+        "{:?}",
+        seen.errors
+    );
+    assert!(
+        seen.errors[1].contains("the server said: server is going down"),
+        "{:?}",
+        seen.errors
+    );
+}
+
+/// The source or the key file is wrong, so the server hears nothing.
+#[rstest]
+#[case::missing_source("missing.txt", None, "cannot read the source")]
+#[case::folder(".ssh", None, "is a folder")]
+#[case::missing_identity("a.txt", Some("no-key"), "cannot read the private key")]
+#[tokio::test]
+async fn a_wrong_local_path_stops_the_run_before_it_connects(
+    #[case] source: &str,
+    #[case] identity: Option<&str>,
+    #[case] expected: &str,
+) {
+    let server = TestServer::start(Setup::default()).await;
+    // The question about the unknown server would be the first sign of a connection.
+    let machine = Machine::with_terminal(&["yes", PASSWORD]);
+    machine.write_ssh_file("known_hosts", "");
+    let home = machine.write_file("a.txt", "hello");
+    let home = home.parent().unwrap();
+    let config = CopyConfig {
+        identity: identity.map(PathBuf::from),
+        ..config(&server, &home.join(source), "")
+    };
+
+    let seen = run_and_watch(&config, &machine).await;
+
+    assert!(!seen.all_ok);
+    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
+    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
+    assert!(seen.errors[0].contains(expected), "{:?}", seen.errors);
+    assert!(machine.prompt.texts().is_empty(), "the tool connected");
+}
+
+#[tokio::test]
+async fn the_log_tells_the_decision_with_both_sides() {
+    let (server, machine) = start(Setup::default()).await;
+    fs::write(server.local_path("a.txt"), "old").unwrap();
+    let source = machine.write_file("a.txt", "hello");
+    let log = LogCapture::start_with_log_records();
+
+    let result = run(
+        &config(&server, &source, "~"),
+        &machine.environment,
+        std::io::sink(),
+    )
+    .await;
+
+    assert!(result.all_ok);
+    let lines = log.at("DEBUG", "");
+    let find = |part: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(part))
+            .unwrap_or_else(|| panic!("{part} in {lines:?}"))
+    };
+    assert!(find("destination path=").contains(HOME));
+    let decision = find("file decided");
+    for part in [
+        "decision=\"copy\"",
+        "reason=overwrites",
+        "local_size=5",
+        "local_time=",
+        "server_size=3",
+        "server_time=",
+    ] {
+        assert!(decision.contains(part), "{part} in {decision}");
+    }
+    assert!(find("step started step=\"upload\"").contains("files=1 bytes=5"));
+    assert!(find("step ended step=\"upload\"").contains("elapsed_ms="));
+}
+
+#[tokio::test]
+async fn one_file_needs_few_requests() {
+    let (server, machine) = start(Setup::default()).await;
+
+    let seen = copy_hello(&server, &machine, "b.txt").await;
+
+    assert!(seen.all_ok, "{:?}", seen.errors);
+    let path = format!("{HOME}/b.txt");
+    let requests = server.requests();
+    assert_eq!(
+        requests[..4],
+        [
+            Request::Password,
+            Request::StartSftp,
+            Request::RealPath(".".to_owned()),
+            Request::Stat(path.clone()),
+        ]
+    );
+    assert!(matches!(&requests[4], Request::Open { path: opened, .. } if *opened == path));
+    assert_eq!(requests[5..], [Request::Write(5), Request::Close]);
+}

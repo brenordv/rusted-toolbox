@@ -1,6 +1,6 @@
 use super::*;
-use crate::test_log::LogCapture;
 use crate::views::test_support::{press_labeled, top_of_text, with_role};
+use common_cli::test_log::LogCapture;
 use common_gui_rune::Ds;
 use common_gui_rune::test_harness::{
     answer_dialog, deliver, focus_is_inside, has_text, is_disabled, press, press_key, runtime_at,

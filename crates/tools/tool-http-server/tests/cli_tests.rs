@@ -1,6 +1,7 @@
 //! Runs the built `https` binary: what it prints for requests, for a download
 //! that the client stops, and for a port that is already in use.
 
+use common_cli::test_process::free_port;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -23,7 +24,7 @@ struct Server {
 impl Server {
     fn start(root: TempDir, rust_log: Option<&str>) -> Self {
         let logs = tempdir().unwrap();
-        let port = free_port();
+        let port = free_port().unwrap();
         let mut child = https(root.path(), port)
             .envs(rust_log.map(|filter| ("RUST_LOG", filter)))
             .stdout(Stdio::piped())
@@ -103,14 +104,6 @@ fn https(root: &Path, port: u16) -> Command {
         .args(["-p", &port.to_string()])
         .env_remove("RUST_LOG");
     command
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// Bytes that deflate cannot shrink, so a zip of them is as large as they are.

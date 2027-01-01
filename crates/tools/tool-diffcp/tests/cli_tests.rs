@@ -1,0 +1,95 @@
+use common_cli::test_process::{free_port, run_with_stdin};
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use tempfile::tempdir;
+
+const EXE: &str = env!("CARGO_BIN_EXE_diffcp");
+
+/// Runs diffcp with `home` as the home folder and without an SSH agent, so a run never uses the keys of
+/// the user who runs the tests. The pipes mean that there is no terminal.
+fn diffcp_command(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(EXE);
+    command
+        .args(args)
+        .env_remove("RUST_LOG")
+        .env_remove("SSH_AUTH_SOCK")
+        .env("HOME", home)
+        .env("USERPROFILE", home);
+    command
+}
+
+fn diffcp(home: &Path, args: &[&str]) -> Output {
+    run_with_stdin(&mut diffcp_command(home, args), b"").expect("failed to run diffcp")
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn no_arguments_print_the_help_and_exit_with_2() {
+    let home = tempdir().unwrap();
+
+    let output = diffcp(home.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let help = text(&output.stderr);
+    for part in ["Usage: diffcp", "--port <PORT>", "--identity <FILE>"] {
+        assert!(help.contains(part), "{part} in {help}");
+    }
+}
+
+#[test]
+fn a_port_that_nothing_listens_on_exits_with_1() {
+    let home = tempdir().unwrap();
+    let source = home.path().join("a.txt");
+    fs::write(&source, "hello").unwrap();
+    let port = free_port().unwrap().to_string();
+
+    let output = diffcp(
+        home.path(),
+        &["-P", &port, source.to_str().unwrap(), "ana@127.0.0.1:/x"],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(text(&output.stdout), "Stopped early. No file was copied.\n");
+    let errors = text(&output.stderr);
+    assert!(
+        errors.contains(&format!("cannot connect to 127.0.0.1 port {port}")),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_local_destination_exits_with_2() {
+    let home = tempdir().unwrap();
+
+    let output = diffcp(home.path(), &["a.txt", "some/folder"]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let errors = text(&output.stderr);
+    assert!(errors.contains("must be `user@host:/path`"), "{errors}");
+}
+
+#[test]
+fn a_destination_without_a_user_uses_the_name_of_the_system() {
+    let home = tempdir().unwrap();
+    let port = free_port().unwrap().to_string();
+    let args = ["--app-header", "-P", &port, "missing.txt", "127.0.0.1:/x"];
+    let mut command = diffcp_command(home.path(), &args);
+    command.env("USER", "ana").env("USERNAME", "ana");
+
+    let output = run_with_stdin(&mut command, b"").unwrap();
+
+    let header = text(&output.stdout);
+    assert!(header.contains("ana@127.0.0.1"), "{header}");
+
+    command.env_remove("USER").env_remove("USERNAME");
+    let output = run_with_stdin(&mut command, b"").unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let errors = text(&output.stderr);
+    assert!(errors.contains("the user name is missing"), "{errors}");
+}

@@ -1,0 +1,17 @@
+//! Copies files from this machine to a remote machine over SSH.
+
+pub mod cli_utils;
+pub mod connection;
+pub mod destination;
+pub mod diffcp_app;
+pub mod local_scan;
+pub mod models;
+pub mod remote_listing;
+pub mod remote_target;
+pub mod report;
+pub mod upload;
+
+#[cfg(test)]
+mod test_server;
+#[cfg(test)]
+mod test_support;

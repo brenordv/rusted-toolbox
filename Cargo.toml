@@ -43,6 +43,9 @@ aho-corasick = "1.1.5"
 anyhow = "1.0.105"
 arboard = "3.7.0"
 async-trait = "0.1.92"
+# No source file uses it. diffcp turns on its `prebuilt-nasm` on Windows, because russh does not:
+# without it, a build of diffcp alone needs the NASM assembler there.
+aws-lc-rs = { version = "1.20.0", default-features = false }
 azure_core = "1.2.0-beta.2"
 azure_identity = "1.1.0-beta.2"
 azure_messaging_eventhubs = "0.17.1"
@@ -93,6 +96,8 @@ reqwest = { version = "0.13.5", features = ["json"] }
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav", "mp3", "flac", "vorbis"] }
 # XML reader for dep-check's .csproj and .props files.
 roxmltree = "0.21.3"
+# Reads a password from the terminal without showing it.
+rpassword = "8.0.0"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-native-tls"] }
 # Only for setting the process crypto provider (eh-core's `tls`); default
@@ -129,6 +134,15 @@ rune = { git = "https://github.com/brenordv/rune", rev = "e21fa62461c44817237c91
 ] }
 rune-kit = { git = "https://github.com/brenordv/rune", rev = "e21fa62461c44817237c911f565ca0e07113b33e" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+# The SSH client of diffcp, and the server of its tests. Never lower than 0.67.1: some client fixes
+# are in no advisory, so `cargo deny` does not report an older version. The default set also has
+# compression (`flate2`), which diffcp does not use. `hash-sha1` reads hashed host names in
+# `known_hosts`.
+russh = { version = "0.67.1", default-features = false, features = [
+    "aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-mlkem", "key-ecdsa",
+    "key-encryption", "key-rsa",
+] }
+russh-sftp = "4.0.0"
 # File identity (device and inode, or volume serial and file index) for moving a tool's data
 # from its old place (`common-file-utils`'s `adoption`); already in the tree through walkdir.
 same-file = "1.0.6"

@@ -1,0 +1,230 @@
+//! The machine that a test copies from: its folders, keys, and terminal.
+
+use crate::connection::login::KeyFile;
+use crate::connection::{Answer, Connection, Environment, Limits, Prompt};
+use crate::test_server::TestServer;
+use anyhow::Result;
+use common_utils::string_utils::SecretString;
+use russh::keys::ssh_key::LineEnding;
+use russh::keys::ssh_key::certificate::{Builder, CertType};
+use russh::keys::ssh_key::private::RsaKeypair;
+use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
+use std::collections::VecDeque;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
+
+pub const USER: &str = "tester";
+
+/// The password of [`USER`] on every test server.
+pub const PASSWORD: &str = "correct horse";
+
+/// A key that the whole test process shares, so that no test waits for a new one.
+pub fn ed25519_key() -> &'static PrivateKey {
+    static KEY: LazyLock<PrivateKey> = LazyLock::new(|| new_key(Algorithm::Ed25519));
+    &KEY
+}
+
+/// Like [`ed25519_key`].
+pub fn ecdsa_key() -> &'static PrivateKey {
+    static KEY: LazyLock<PrivateKey> = LazyLock::new(|| {
+        new_key(Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP256,
+        })
+    });
+    &KEY
+}
+
+/// Like [`ed25519_key`].
+pub fn rsa_key() -> &'static PrivateKey {
+    static KEY: LazyLock<PrivateKey> = LazyLock::new(|| {
+        let mut random = russh::keys::key::safe_rng();
+        PrivateKey::from(RsaKeypair::random(&mut random, 2048).unwrap())
+    });
+    &KEY
+}
+
+pub fn new_key(algorithm: Algorithm) -> PrivateKey {
+    PrivateKey::random(&mut russh::keys::key::safe_rng(), algorithm).unwrap()
+}
+
+/// A certificate for `key` that is valid now, signed by `key` itself.
+pub fn certificate(key: &PrivateKey, kind: CertType) -> Certificate {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut builder = Builder::new_with_random_nonce(
+        &mut russh::keys::key::safe_rng(),
+        key.public_key(),
+        now.as_secs() - 3600,
+        now.as_secs() + 3600,
+    )
+    .unwrap();
+    builder.cert_type(kind).unwrap();
+    builder.valid_principal(USER).unwrap();
+    builder.sign(key).unwrap()
+}
+
+/// `key` as a line of `known_hosts` for `name`.
+pub fn known_line(name: &str, key: &PublicKey) -> String {
+    format!("{name} {}\n", key.to_openssh().unwrap())
+}
+
+/// A terminal with a user who has the answers ready. A question without an answer is an error.
+pub struct ScriptedPrompt {
+    terminal: bool,
+    answers: Mutex<VecDeque<&'static str>>,
+    /// Every text that was shown, and how its answer was read.
+    texts: Mutex<Vec<(String, Option<Answer>)>>,
+}
+
+impl ScriptedPrompt {
+    /// The texts that the user saw, oldest first.
+    pub fn texts(&self) -> Vec<String> {
+        let texts = self.texts.lock().unwrap();
+        texts.iter().map(|(text, _)| text.clone()).collect()
+    }
+
+    /// The questions with an answer that the terminal shows.
+    pub fn visible_questions(&self) -> Vec<String> {
+        let texts = self.texts.lock().unwrap();
+        texts
+            .iter()
+            .filter(|(_, answer)| *answer == Some(Answer::Visible))
+            .map(|(text, _)| text.clone())
+            .collect()
+    }
+}
+
+impl Prompt for ScriptedPrompt {
+    fn is_terminal(&self) -> bool {
+        self.terminal
+    }
+
+    fn show(&self, text: &str) -> io::Result<()> {
+        self.texts.lock().unwrap().push((text.to_owned(), None));
+        Ok(())
+    }
+
+    fn ask(&self, question: &str, answer: Answer) -> io::Result<SecretString> {
+        assert!(self.terminal, "asked without a terminal: {question}");
+        self.texts
+            .lock()
+            .unwrap()
+            .push((question.to_owned(), Some(answer)));
+        match self.answers.lock().unwrap().pop_front() {
+            Some(text) => Ok(SecretString::from(text.to_owned())),
+            None => Err(io::Error::other("the user has no answer left")),
+        }
+    }
+}
+
+/// A machine with an empty home folder and no SSH agent.
+pub struct Machine {
+    home: TempDir,
+    pub prompt: Arc<ScriptedPrompt>,
+    pub environment: Environment,
+}
+
+impl Machine {
+    pub fn without_terminal() -> Self {
+        Self::new(false, &[])
+    }
+
+    /// A machine whose user gives `answers`, in this order.
+    pub fn with_terminal(answers: &[&'static str]) -> Self {
+        Self::new(true, answers)
+    }
+
+    fn new(terminal: bool, answers: &[&'static str]) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let prompt = Arc::new(ScriptedPrompt {
+            terminal,
+            answers: Mutex::new(answers.iter().copied().collect()),
+            texts: Mutex::default(),
+        });
+        let environment = Environment {
+            prompt: Arc::clone(&prompt) as Arc<dyn Prompt>,
+            ssh_folder: home.path().join(".ssh"),
+            agent: None,
+            limits: Limits {
+                // Long enough for a busy machine. A test of a limit sets a short one.
+                tcp: Duration::from_secs(30),
+                without_terminal: Duration::from_secs(30),
+                keepalive: Duration::from_secs(30),
+                request_seconds: 30,
+            },
+        };
+        Self {
+            home,
+            prompt,
+            environment,
+        }
+    }
+
+    /// Knows the keys of `server` already.
+    pub fn trusting(self, server: &TestServer, keys: &[&PrivateKey]) -> Self {
+        let name = format!("[127.0.0.1]:{}", server.port());
+        let lines: String = keys
+            .iter()
+            .map(|key| known_line(&name, key.public_key()))
+            .collect();
+        self.write_ssh_file("known_hosts", &lines);
+        self
+    }
+
+    /// Writes a file to the home folder.
+    pub fn write_file(&self, name: &str, content: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.home.path().join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// Writes a file to the `.ssh` folder.
+    pub fn write_ssh_file(&self, name: &str, content: &str) -> PathBuf {
+        let folder = &self.environment.ssh_folder;
+        fs::create_dir_all(folder).unwrap();
+        let path = folder.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// Writes `key` to the `.ssh` folder.
+    pub fn write_key(&self, name: &str, key: &PrivateKey) -> PathBuf {
+        self.write_ssh_file(name, &key.to_openssh(LineEnding::LF).unwrap())
+    }
+
+    pub fn known_hosts(&self) -> String {
+        fs::read_to_string(self.environment.ssh_folder.join("known_hosts")).unwrap()
+    }
+
+    /// Connects to `server` and logs in.
+    pub async fn connect(&self, server: &TestServer) -> Result<Connection> {
+        self.connect_with(server, None).await
+    }
+
+    /// Like [`connect`](Self::connect), with the key file `identity` only.
+    pub async fn connect_with(
+        &self,
+        server: &TestServer,
+        identity: Option<&Path>,
+    ) -> Result<Connection> {
+        let identity = identity.map(KeyFile::read).transpose()?;
+        Connection::open(
+            &server.target("/"),
+            server.port(),
+            identity,
+            &self.environment,
+        )
+        .await
+    }
+}
+
+/// The text of an error that must have happened.
+pub fn error_text<T>(result: Result<T>) -> String {
+    match result {
+        Ok(_) => panic!("the call worked"),
+        Err(error) => format!("{error:#}"),
+    }
+}
