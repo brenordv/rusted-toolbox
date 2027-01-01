@@ -4,7 +4,7 @@
 - Internal: two tests hash 50,000 paths in one command, with a time limit of 60 seconds. When one of them
   stops at that limit, its message now says how far the test server got. The message gives the bytes of
   the list that the test server read and the files that it hashed. It also gives the paths whose lines
-  the test server wrote to its output. The tool does not change.
+  the test server wrote to its output. The behavior of the tool does not change.
 
 ## 1.0.0
 - Initial release.
