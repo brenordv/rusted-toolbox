@@ -1,13 +1,15 @@
-//! Runs with a server and a key login.
+//! Runs with a server.
 
 use super::*;
 use diffcp::test_server::{Setup, TestServer, USER, ed25519_key, new_key};
+#[cfg(unix)]
+use russh::MethodKind;
 use russh::keys::Algorithm;
 use russh::keys::ssh_key::LineEnding;
 use std::process::Stdio;
 use tempfile::TempDir;
 #[cfg(unix)]
-use {russh::MethodKind, tokio::net::UnixListener};
+use tokio::net::UnixListener;
 
 /// A server, and a home folder with `a.txt`, a key that logs in, and the key of the server.
 async fn start(setup: Setup) -> (TestServer, TempDir) {
