@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "common-cli"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1189,7 +1189,7 @@ dependencies = [
 
 [[package]]
 name = "common-file-utils"
-version = "2.4.1"
+version = "2.5.0"
 dependencies = [
  "anyhow",
  "rstest",
@@ -1202,7 +1202,7 @@ dependencies = [
 
 [[package]]
 name = "common-gui-capture"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "common-utils"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1899,7 +1899,7 @@ checksum = "5729f5117e208430e437df2f4843f5e5952997175992d1414f94c57d61e270b4"
 
 [[package]]
 name = "dep-check"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1919,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "dep-check-core"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "dep-check-gui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4219,7 +4219,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lookup"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "anyhow",
  "clap",

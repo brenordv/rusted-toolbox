@@ -14,7 +14,7 @@ use indicatif::TermLike;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::certificate::{Builder, CertType};
 use russh::keys::ssh_key::private::RsaKeypair;
-use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey, PublicKey};
+use russh::keys::{Algorithm, Certificate, EcdsaCurve, PrivateKey};
 use russh_sftp::client::SftpSession;
 use std::collections::VecDeque;
 use std::fmt::Debug;
@@ -57,11 +57,6 @@ pub fn certificate(key: &PrivateKey, kind: CertType) -> Certificate {
     builder.cert_type(kind).unwrap();
     builder.valid_principal(USER).unwrap();
     builder.sign(key).unwrap()
-}
-
-/// `key` as a line of `known_hosts` for `name`.
-pub fn known_line(name: &str, key: &PublicKey) -> String {
-    format!("{name} {}\n", key.to_openssh().unwrap())
 }
 
 /// A terminal with a user who has the answers ready. A question without an answer is an error.
@@ -158,10 +153,9 @@ impl Machine {
 
     /// Knows the keys of `server` already.
     pub fn trusting(self, server: &TestServer, keys: &[&PrivateKey]) -> Self {
-        let name = format!("[127.0.0.1]:{}", server.port());
         let lines: String = keys
             .iter()
-            .map(|key| known_line(&name, key.public_key()))
+            .map(|key| server.known_line(key.public_key()))
             .collect();
         self.write_ssh_file("known_hosts", &lines);
         self

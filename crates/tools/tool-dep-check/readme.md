@@ -252,7 +252,7 @@ the same for every spelling.
 Text output, one block per package:
 
 ```
-dep-check 1.1.0  Cargo  3 packages: 1 vulnerable, 1 clean, 1 not found
+dep-check 1.1.1  Cargo  3 packages: 1 vulnerable, 1 clean, 1 not found
 OSV.dev answered; deps.dev answered
 
 tokio 1.20.0  vulnerable, 1 advisory
@@ -287,12 +287,12 @@ follows the lines of its files. Lines for entries that dep-check could not read 
 
 ```
 Cargo.lock: 312 packages, 3 skipped, 1 not checked
-dep-check 1.1.0  Cargo  312 packages: 312 clean
+dep-check 1.1.1  Cargo  312 packages: 312 clean
 OSV.dev answered; deps.dev answered; GitHub Advisory Database answered
 ...
 
 src/App/App.csproj: 12 packages (2 without a pinned version), versions from ../../Directory.Packages.props
-dep-check 1.1.0  NuGet  12 packages: 12 clean
+dep-check 1.1.1  NuGet  12 packages: 12 clean
 ...
 ```
 
@@ -302,7 +302,7 @@ dep-check 1.1.0  NuGet  12 packages: 12 clean
 ```json
 {
   "kind": "project_files",
-  "tool": "dep-check 1.1.0",
+  "tool": "dep-check 1.1.1",
   "outcome": "incomplete",
   "files": [
     {

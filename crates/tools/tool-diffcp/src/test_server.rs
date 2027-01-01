@@ -43,6 +43,11 @@ pub fn new_key(algorithm: Algorithm) -> PrivateKey {
     PrivateKey::random(&mut russh::keys::key::safe_rng(), algorithm).unwrap()
 }
 
+/// `key` as a line of `known_hosts` for `name`.
+pub fn known_line(name: &str, key: &PublicKey) -> String {
+    format!("{name} {}\n", key.to_openssh().unwrap())
+}
+
 /// A request that a [`Fault`] can hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
@@ -148,6 +153,8 @@ pub struct Setup {
     pub shell_text: &'static str,
     /// Changes each line of the output of the hash command, or drops it.
     pub change_hash_line: fn(String) -> Option<String>,
+    /// How long the server waits before it writes a part of a file.
+    pub write_delay: Option<Duration>,
 }
 
 impl Default for Setup {
@@ -169,6 +176,7 @@ impl Default for Setup {
             hash_command: Some("xargs -0 sha256sum"),
             shell_text: "",
             change_hash_line: Some,
+            write_delay: None,
         }
     }
 }
@@ -279,7 +287,13 @@ pub struct TestServer {
 }
 
 impl TestServer {
+    /// Starts a server on a free port of this machine.
     pub async fn start(setup: Setup) -> Self {
+        Self::start_on(TcpListener::bind("127.0.0.1:0").await.unwrap(), setup)
+    }
+
+    /// Starts a server that takes its connections from `listener`.
+    pub fn start_on(listener: TcpListener, setup: Setup) -> Self {
         let shared = Arc::new(Shared {
             setup,
             root: tempfile::tempdir().unwrap(),
@@ -298,7 +312,6 @@ impl TestServer {
         }
         let config = Arc::new(config);
 
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let task = tokio::spawn({
             let shared = Arc::clone(&shared);
@@ -328,6 +341,12 @@ impl TestServer {
 
     pub fn port(&self) -> u16 {
         self.address.port()
+    }
+
+    /// `key` as a line of `known_hosts` for this server.
+    pub fn known_line(&self, key: &PublicKey) -> String {
+        let name = format!("[{}]:{}", self.address.ip(), self.address.port());
+        known_line(&name, key)
     }
 
     /// `path` on this server, for [`USER`].

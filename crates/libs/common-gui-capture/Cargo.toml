@@ -1,6 +1,6 @@
 [package]
 name = "common-gui-capture"
-version = "1.0.0"
+version = "1.0.1"
 description = "The GUI shell parts capture tools share: the engine-to-UI bridge, the archive slot, the runtime helpers, the quit rule, the session log, the profile models and views, the message list with its quick search, inspector, rules form, and live statistics, the archive search with its bulk export, and the body, count, pacing, and template parts of a send form."
 edition.workspace = true
 authors.workspace = true

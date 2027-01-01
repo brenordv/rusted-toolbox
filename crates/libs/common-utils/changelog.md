@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.0
 - New `string_utils::count_phrase`: a count with thousands separators and the noun that fits it, such as
   "1 package" or "1,000 packages". It moved here from `dep-check-core`, with its test, because `diffcp` needs
   it too.

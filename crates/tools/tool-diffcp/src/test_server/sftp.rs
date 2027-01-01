@@ -12,6 +12,7 @@ use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
+use tokio::time::sleep;
 
 pub struct SftpSession {
     shared: Arc<Shared>,
@@ -231,6 +232,9 @@ impl russh_sftp::server::Handler for SftpSession {
         let path = &self.files[handle.as_ref()].1;
         let request = Request::Write(data.len());
         self.begin(Operation::Write, path, request).await?;
+        if let Some(delay) = self.shared.setup.write_delay {
+            sleep(delay).await;
+        }
         let (file, _) = self.files.get_mut(handle.as_ref()).unwrap();
         file.seek(SeekFrom::Start(offset)).map_err(refusal)?;
         file.write_all(&data).map_err(refusal)?;

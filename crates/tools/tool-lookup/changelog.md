@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.1
 - The text of a file or folder that cannot be read comes from the shared
   `common_file_utils::file_system::brief_walkdir_error`. The output is the same.
 

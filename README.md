@@ -18,6 +18,7 @@ If you are into AI or automation, many of these tools fit straight into your age
 | [csvn](crates/tools/tool-csvn/readme.md) | [\[Demo\]](crates/tools/tool-csvn/readme.md#demo) Fill the blanks and repair the rows of a CSV | CLI | No | Yes | Yes |
 | [dep-check](crates/tools/tool-dep-check/readme.md) | [\[Demo\]](crates/tools/tool-dep-check/readme.md#demo) Find known vulnerabilities in your dependencies | CLI | Yes | Yes | Yes |
 | [dep-check-gui](crates/tools/tool-dep-check-gui/readme.md) | [\[Demo\]](crates/tools/tool-dep-check-gui/readme.md#demo) The same check as dep-check, in a window | GUI | No | No | No |
+| [diffcp](crates/tools/tool-diffcp/readme.md) | [\[Demo\]](crates/tools/tool-diffcp/readme.md#demo) Copy files to a remote machine over SSH, only what changed when you want | CLI | No | Yes | Yes |
 | [eh](crates/tools/tool-eh/readme.md) | [\[Demo\]](crates/tools/tool-eh/readme.md#demo) Read, archive, export, and send Azure Event Hubs events | CLI | Yes | Yes | Yes |
 | [eh-gui](crates/tools/tool-eh-gui/readme.md) | [\[Demo\]](crates/tools/tool-eh-gui/readme.md#demo) Watch, search, export, and send events in a window | GUI | No | No | No |
 | [get-lines](crates/tools/tool-get-lines/readme.md) | [\[Demo\]](crates/tools/tool-get-lines/readme.md#demo) Search for many terms in one pass, with one output file for each term | CLI | No | Yes | Yes |

@@ -1,6 +1,6 @@
 [package]
 name = "dep-check-core"
-version = "1.1.0"
+version = "2.0.0"
 description = "Asks vulnerability and package-metadata services about a list of packages and merges their answers into one report."
 edition.workspace = true
 authors.workspace = true

@@ -17,7 +17,7 @@ pub mod tree_copy;
 pub mod upload;
 pub mod workers;
 
-#[cfg(test)]
-mod test_server;
+#[cfg(any(test, feature = "demo"))]
+pub mod test_server;
 #[cfg(test)]
 mod test_support;

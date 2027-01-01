@@ -1,6 +1,6 @@
 [package]
 name = "dep-check-gui"
-version = "1.0.0"
+version = "1.0.1"
 description = "Desktop GUI for dep-check: checks packages of one ecosystem against OSV.dev, deps.dev, and the GitHub Advisory Database"
 edition.workspace = true
 authors.workspace = true

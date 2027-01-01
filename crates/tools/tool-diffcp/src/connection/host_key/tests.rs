@@ -1,6 +1,6 @@
 use super::*;
-use crate::test_server::{ed25519_key, new_key};
-use crate::test_support::{Machine, ecdsa_key, error_text, known_line, rsa_key};
+use crate::test_server::{ed25519_key, known_line, new_key};
+use crate::test_support::{Machine, ecdsa_key, error_text, rsa_key};
 use common_cli::test_log::LogCapture;
 use rstest::rstest;
 
