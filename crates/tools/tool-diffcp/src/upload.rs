@@ -1,7 +1,7 @@
-//! Copies the bytes of one file to the server.
+//! Copies one file to the server.
 
-use crate::connection::server_text;
-use crate::models::{LocalFile, RemoteFile};
+use crate::connection::Failure;
+use crate::models::{FileCopy, RemoteFile};
 use anyhow::{Error, anyhow};
 use common_utils::string_utils::{escape_for_terminal_display, non_blank};
 use russh_sftp::client::SftpSession;
@@ -16,69 +16,50 @@ use tracing::warn;
 /// How much is read from the local file at once.
 const PIECE_SIZE: usize = 256 * 1024;
 
-/// Why a file was not copied, and what that leaves behind.
-#[derive(Debug)]
-pub enum CopyFailure {
-    /// The server has what it had before, and the connection works.
-    Untouched(Error),
-    /// The server has a part of the file, and the connection works.
-    Incomplete(Error),
-    /// The connection is gone, and the server has what it had before.
-    NotStarted(Error),
-    /// The connection is gone, and the server can have a part of the file.
-    CutOff {
-        /// Names the file that is incomplete.
-        incomplete: Error,
-        /// What the SFTP client says about the connection.
-        lost: Error,
-    },
-}
-
-/// Writes `local` to the path `remote` on the server and returns the number of bytes that the server
-/// confirmed. A file that exists there is overwritten in place and keeps its mode. `existing` is what
-/// the server told about it.
+/// Writes the content of the local file of `copy` to its path on the server, and returns the number of
+/// bytes that the server confirmed. A file that exists there is overwritten in place and keeps its
+/// mode.
+///
+/// Calls `opening` right before the first request that can change the file on the server.
 ///
 /// # Errors
-/// See [`CopyFailure`]. The error of [`CopyFailure::Untouched`] and [`CopyFailure::Incomplete`] names
-/// the operation, both paths, and the answer of the server.
+/// The error of [`Failure::Step`] names the operation, both paths, and the answer of the server. It
+/// says when the file is incomplete on the server. After [`Failure::Connection`], the file is
+/// incomplete when `opening` was called.
 pub async fn upload(
     sftp: &SftpSession,
-    local: &LocalFile,
-    remote: &str,
-    existing: Option<&RemoteFile>,
-) -> Result<u64, CopyFailure> {
-    let paths = format!(
-        "{} to {} on the server",
-        local.shown_path(),
-        escape_for_terminal_display(remote)
-    );
+    copy: &FileCopy,
+    opening: impl FnOnce(),
+) -> Result<u64, Failure> {
+    let local = &copy.local;
+    let paths = copy.paths();
 
     // The request to open the file on the server also empties it, so a local file that cannot be
     // opened has to fail before that.
     let mut source = File::open(&local.path)
         .await
-        .map_err(|error| CopyFailure::Untouched(failed_to("open the local file", &paths, error)))?;
+        .map_err(|error| Failure::Step(failed_to("open the local file", &paths, error)))?;
 
     let attributes = FileAttributes {
         permissions: local.mode,
         ..FileAttributes::empty()
     };
     let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE;
+    opening();
     let mut target = sftp
-        .open_with_flags_and_attributes(remote, flags, attributes)
+        .open_with_flags_and_attributes(&*copy.remote, flags, attributes)
         .await
-        .map_err(|error| match error {
-            SftpError::Status(_) => {
-                CopyFailure::Untouched(refused_open(&paths, &server_text(&error), existing))
-            }
-            lost => cut_off(&paths, lost.into()),
+        .map_err(|error| {
+            Failure::of_request(error, |text| {
+                refused_open(&paths, &text, copy.existing.as_ref())
+            })
         })?;
 
     let mut piece = vec![0; PIECE_SIZE];
     let mut sent = 0;
     loop {
         let count = source.read(&mut piece).await.map_err(|error| {
-            CopyFailure::Incomplete(left_incomplete("read the local file", &paths, error))
+            Failure::Step(left_incomplete("read the local file", &paths, error))
         })?;
         if count == 0 {
             break;
@@ -103,7 +84,7 @@ pub async fn upload(
             local.size
         );
         let error = left_incomplete("read the whole local file", &paths, reason);
-        return Err(CopyFailure::Incomplete(error));
+        return Err(Failure::Step(error));
     }
     if sent > local.size {
         warn!(
@@ -115,9 +96,42 @@ pub async fn upload(
     Ok(sent)
 }
 
+/// Gives the file of `copy` on the server the modification time of the local file. A time that SFTP
+/// cannot send leaves the file as it is, with a warning.
+///
+/// # Errors
+/// The error of [`Failure::Step`] names both paths and the answer of the server.
+pub async fn set_time(sftp: &SftpSession, copy: &FileCopy) -> Result<(), Failure> {
+    let Some(time) = copy
+        .local
+        .modified
+        .and_then(|time| u32::try_from(time).ok())
+    else {
+        warn!(
+            "the time of {} was not set on the server: SFTP has only times from 1970 to 2106",
+            copy.local.shown_path()
+        );
+        return Ok(());
+    };
+    // SFTP sets both times or none.
+    let attributes = FileAttributes {
+        atime: Some(time),
+        mtime: Some(time),
+        ..FileAttributes::empty()
+    };
+    sftp.set_metadata(&*copy.remote, attributes)
+        .await
+        .map_err(|error| {
+            Failure::of_request(error, |text| {
+                let error = failed_to("set the time", &copy.paths(), text);
+                anyhow!("{error}. The content of the file arrived")
+            })
+        })
+}
+
 /// Tells a refusal of the server from a lost connection. The SFTP client returns both as an
 /// [`io::Error`], and only a lost connection has the client's own error inside.
-fn write_failure(operation: &str, paths: &str, error: io::Error) -> CopyFailure {
+fn write_failure(operation: &str, paths: &str, error: io::Error) -> Failure {
     let inner = error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<SftpError>());
@@ -126,16 +140,9 @@ fn write_failure(operation: &str, paths: &str, error: io::Error) -> CopyFailure 
             let text = non_blank(&error.to_string())
                 .map(|text| escape_for_terminal_display(&text))
                 .unwrap_or_else(|| "the server gave no reason".to_owned());
-            CopyFailure::Incomplete(left_incomplete(operation, paths, text))
+            Failure::Step(left_incomplete(operation, paths, text))
         }
-        Some(_) => cut_off(paths, error.into()),
-    }
-}
-
-fn cut_off(paths: &str, lost: Error) -> CopyFailure {
-    CopyFailure::CutOff {
-        incomplete: anyhow!("cannot copy {paths}: the file is incomplete on the server"),
-        lost,
+        Some(_) => Failure::Connection(error.into()),
     }
 }
 

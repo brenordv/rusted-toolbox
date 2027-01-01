@@ -1,47 +1,123 @@
 use super::*;
 use crate::models::shown_path;
 use crate::test_server::{Fault, HOME, Operation, Request, Setup, TestServer};
-use crate::test_support::{Machine, PASSWORD, ed25519_key};
+use crate::test_support::{Machine, PASSWORD, start};
+use common_cli::stream_run::RunOutcome;
 use common_cli::test_log::LogCapture;
 use common_cli::test_writers::ClosedPipe;
+use common_file_utils::file_system::list_all_files_recursively;
 use rstest::rstest;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod failures;
+mod folders;
+mod interruptions;
+mod timestamps;
+#[cfg(unix)]
+mod windows_server;
+
 /// What the user sees of a run.
 struct Seen {
     all_ok: bool,
+    outcome: RunOutcome,
     stdout: String,
+    warnings: Vec<String>,
     /// The lines of the errors, oldest first.
     errors: Vec<String>,
 }
 
-async fn start(setup: Setup) -> (TestServer, Machine) {
-    let server = TestServer::start(setup).await;
-    let machine = Machine::with_terminal(&[PASSWORD]).trusting(&server, &[ed25519_key()]);
-    (server, machine)
+impl Seen {
+    /// The last line of the output.
+    fn summary(&self) -> &str {
+        self.stdout.lines().last().unwrap()
+    }
 }
 
 fn config(server: &TestServer, source: &Path, destination: &str) -> CopyConfig {
     CopyConfig {
-        source: source.to_owned(),
+        sources: vec![source.to_owned()],
         destination: server.target(destination),
         port: server.port(),
         identity: None,
+        recursive: false,
+        preserve_timestamp: false,
         verbose: true,
     }
 }
 
+/// The settings of a run that copies the `sources` of `machine`, folders included.
+fn config_for(
+    server: &TestServer,
+    machine: &Machine,
+    sources: &[&str],
+    destination: &str,
+) -> CopyConfig {
+    CopyConfig {
+        sources: sources.iter().map(|source| machine.path(source)).collect(),
+        recursive: true,
+        ..config(server, Path::new(""), destination)
+    }
+}
+
 async fn run_and_watch(config: &CopyConfig, machine: &Machine) -> Seen {
+    run_with(config, machine, Arc::default).await
+}
+
+/// Runs and calls `after_login` between the login and the first request about a file. It returns the
+/// flag that says that somebody pressed Ctrl+C.
+async fn run_with(
+    config: &CopyConfig,
+    machine: &Machine,
+    after_login: impl FnOnce() -> Arc<AtomicBool>,
+) -> Seen {
     let log = LogCapture::start_with_log_records();
     let mut stdout = Vec::new();
-    let result = run(config, &machine.environment, &mut stdout).await;
+    let result = run(config, &machine.environment, &mut stdout, after_login).await;
     Seen {
         all_ok: result.all_ok,
+        outcome: result.outcome,
         stdout: String::from_utf8(stdout).unwrap(),
+        warnings: log.at("WARN", ""),
         errors: log.at("ERROR", ""),
     }
+}
+
+/// Copies the `sources` of `machine`, folders included.
+async fn copy_all(
+    server: &TestServer,
+    machine: &Machine,
+    sources: &[&str],
+    destination: &str,
+) -> Seen {
+    run_and_watch(&config_for(server, machine, sources, destination), machine).await
+}
+
+/// The path on the server of the second file of [`three_files`].
+const C: &str = "/home/tester/c.txt";
+
+/// The settings of a run that copies `b.txt`, `c.txt`, and `d.txt` to the home folder, in this order.
+/// They have one, two, and three bytes.
+fn three_files(server: &TestServer, machine: &Machine) -> CopyConfig {
+    for (name, content) in [("b.txt", "b"), ("c.txt", "cc"), ("d.txt", "ddd")] {
+        machine.write_file(name, content);
+    }
+    config_for(server, machine, &["b.txt", "c.txt", "d.txt"], "")
+}
+
+/// The files in the home folder on the server, with `/` between the names, in the order of the
+/// alphabet.
+fn files_on(server: &TestServer) -> Vec<String> {
+    let home = server.local_path(HOME);
+    let mut files: Vec<String> = list_all_files_recursively(&home)
+        .map(|path| {
+            let names: Vec<_> = path.strip_prefix(&home).unwrap().iter().collect();
+            names.join("/".as_ref()).into_string().unwrap()
+        })
+        .collect();
+    files.sort_unstable();
+    files
 }
 
 /// Copies a local file `a.txt` with the text `hello` to `destination`.
@@ -105,31 +181,12 @@ async fn a_closed_stdout_does_not_stop_the_copy() {
         &config(&server, &source, ""),
         &machine.environment,
         ClosedPipe,
+        Arc::default,
     )
     .await;
 
     assert!(result.all_ok);
     assert_eq!(fs::read(server.local_path("a.txt")).unwrap(), b"hello");
-}
-
-#[rstest]
-#[case::no_such_folder("/home/tester/typo/", "does not exist on the server")]
-#[case::file_with_a_slash("/home/tester/old.txt/", "is a file")]
-#[tokio::test]
-async fn a_destination_that_is_no_folder_stops_the_run(
-    #[case] destination: &str,
-    #[case] expected: &str,
-) {
-    let (server, machine) = start(Setup::default()).await;
-    fs::write(server.local_path("old.txt"), "old").unwrap();
-
-    let seen = copy_hello(&server, &machine, destination).await;
-
-    assert!(!seen.all_ok);
-    assert_eq!(seen.stdout, "Stopped early. No file was copied.\n");
-    assert_eq!(seen.errors.len(), 1, "{:?}", seen.errors);
-    assert!(seen.errors[0].contains(expected), "{:?}", seen.errors);
-    assert_eq!(fs::read(server.local_path("old.txt")).unwrap(), b"old");
 }
 
 #[tokio::test]
@@ -290,10 +347,14 @@ async fn a_file_that_is_copied_onto_itself_counts_as_failed() {
     );
 }
 
+#[rstest]
+#[case::open(Operation::Open)]
+#[case::write(Operation::Write)]
+#[case::close(Operation::Close)]
 #[tokio::test]
-async fn a_connection_that_drops_during_a_write_stops_the_run() {
+async fn a_connection_that_drops_during_a_write_stops_the_run(#[case] operation: Operation) {
     let fault = Fault::HangUp("server is going down");
-    let (server, machine) = start(Setup::with_fault(Operation::Write, fault)).await;
+    let (server, machine) = start(Setup::with_fault(operation, fault)).await;
 
     let seen = copy_hello(&server, &machine, "b.txt").await;
 
@@ -360,6 +421,7 @@ async fn the_log_tells_the_decision_with_both_sides() {
         &config(&server, &source, "~"),
         &machine.environment,
         std::io::sink(),
+        Arc::default,
     )
     .await;
 
@@ -383,8 +445,14 @@ async fn the_log_tells_the_decision_with_both_sides() {
     ] {
         assert!(decision.contains(part), "{part} in {decision}");
     }
+    assert!(find("step started step=\"scan\"").contains("sources=1"));
+    assert!(find("step ended step=\"scan\"").contains("files=1 bytes=5"));
+    assert!(find("step started step=\"list\"").contains("files=1 bytes=5"));
+    assert!(find("step started step=\"create folders\"").contains("folders=0"));
     assert!(find("step started step=\"upload\"").contains("files=1 bytes=5"));
-    assert!(find("step ended step=\"upload\"").contains("elapsed_ms="));
+    for step in ["scan", "list", "create folders", "upload"] {
+        assert!(find(&format!("step ended step=\"{step}\"")).contains("elapsed_ms="));
+    }
 }
 
 #[tokio::test]

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- The text of a file or folder that cannot be read comes from the shared
+  `common_file_utils::file_system::brief_walkdir_error`. The output is the same.
+
 ## 3.3.0
 - With `--log-to-file`, log files go to `~/.rusted-toolbox/lookup/logs` (they went to
   `~/.lookup/logs`). The old folder is not moved, since another program may use that name;

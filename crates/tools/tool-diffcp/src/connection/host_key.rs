@@ -118,7 +118,8 @@ impl KnownHosts {
             })?;
             known.keys.extend(keys.into_iter().map(|(_, key)| key));
         }
-        // russh opens the file again, and finds no key when that fails.
+        // russh opens the file again, and finds no key when that fails. This check covers plain names
+        // only: the loop over the lines does not recognize a hashed one.
         if is_named && known.keys.is_empty() {
             bail!(
                 "{} cannot be used: it names {}, and no key of it can be read",

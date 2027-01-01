@@ -35,7 +35,13 @@ fn no_arguments_print_the_help_and_exit_with_2() {
 
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let help = text(&output.stderr);
-    for part in ["Usage: diffcp", "--port <PORT>", "--identity <FILE>"] {
+    for part in [
+        "Usage: diffcp [OPTIONS] <SOURCE>... <DESTINATION>",
+        "-r, --recursive",
+        "-p, --preserve-timestamp",
+        "--port <PORT>",
+        "--identity <FILE>",
+    ] {
         assert!(help.contains(part), "{part} in {help}");
     }
 }
@@ -59,6 +65,50 @@ fn a_port_that_nothing_listens_on_exits_with_1() {
         errors.contains(&format!("cannot connect to 127.0.0.1 port {port}")),
         "{errors}"
     );
+}
+
+#[test]
+fn a_folder_without_the_flag_exits_with_1() {
+    let home = tempdir().unwrap();
+    let source = home.path().join("docs");
+    fs::create_dir(&source).unwrap();
+
+    let output = diffcp(home.path(), &[source.to_str().unwrap(), "ana@127.0.0.1:/x"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(text(&output.stdout), "Stopped early. No file was copied.\n");
+    let errors = text(&output.stderr);
+    assert!(errors.contains("Use --recursive to copy it"), "{errors}");
+}
+
+#[test]
+fn the_header_has_every_source_and_both_flags() {
+    let home = tempdir().unwrap();
+    let args = [
+        "--app-header",
+        "missing.txt",
+        "docs/",
+        "-r",
+        "-p",
+        "ana@127.0.0.1:/x",
+    ];
+
+    let output = diffcp(home.path(), &args);
+
+    let header = text(&output.stdout);
+    let has_line = |name: &str, value: &str| {
+        header
+            .lines()
+            .any(|line| line.contains(name) && line.trim_end().ends_with(value))
+    };
+    for (name, value) in [
+        ("Source", "missing.txt"),
+        ("Source", "docs/"),
+        ("Recursive", "true"),
+        ("Preserve timestamp", "true"),
+    ] {
+        assert!(has_line(name, value), "{name} {value} in {header}");
+    }
 }
 
 #[test]

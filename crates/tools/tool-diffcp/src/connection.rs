@@ -300,6 +300,12 @@ impl Connection {
         })
     }
 
+    /// Whether the server gives its software a name with `Windows`, such as `OpenSSH_for_Windows_9.5`.
+    pub fn is_windows_server(&self) -> bool {
+        let software = self.facts.software.get();
+        software.is_some_and(|name| name.contains("Windows"))
+    }
+
     /// Starts SFTP on a channel of its own.
     ///
     /// # Errors
@@ -368,8 +374,28 @@ async fn wait_for_tcp(
         .with_context(|| format!("cannot connect to {server}"))
 }
 
+/// Why a step of the run failed, and whether the connection still works.
+#[derive(Debug)]
+pub enum Failure {
+    /// The step cannot be done. The connection works.
+    Step(Error),
+    /// The connection is gone, with what the SFTP client says about it.
+    Connection(Error),
+}
+
+impl Failure {
+    /// The meaning of `error`, the result of one SFTP request. When the server refused the request,
+    /// `explain` turns its text into the error of the step.
+    pub fn of_request(error: SftpError, explain: impl FnOnce(String) -> Error) -> Self {
+        match error {
+            SftpError::Status(_) => Self::Step(explain(server_text(&error))),
+            lost => Self::Connection(lost.into()),
+        }
+    }
+}
+
 /// What `error` says, safe to print. For a refusal, that is the text of the server.
-pub fn server_text(error: &SftpError) -> String {
+fn server_text(error: &SftpError) -> String {
     match error {
         SftpError::Status(status) => non_blank(&status.error_message)
             .map(|text| escape_for_terminal_display(&text))

@@ -1,14 +1,13 @@
 use super::*;
-use crate::test_server::{Fault, Operation, Request, Setup, TestServer};
+use crate::test_server::{Fault, Operation, Request, Setup, TestServer, WINDOWS_SOFTWARE};
 use crate::test_support::{
-    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key,
+    Machine, PASSWORD, certificate, ecdsa_key, ed25519_key, error_text, rsa_key, start,
 };
 use common_cli::test_log::LogCapture;
-use common_cli::test_process::free_port;
 use rstest::rstest;
 use russh::client::Handler;
 use russh::keys::ssh_key::certificate::CertType;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 
 /// Short for a test, and long enough for a login on a busy machine.
 const SHORT: Duration = Duration::from_millis(300);
@@ -119,9 +118,36 @@ async fn a_server_that_does_not_answer_in_time_is_an_error() {
     assert_eq!(error, "no answer from host port 22 in 10ms");
 }
 
+/// The system looks up a host name on a thread for blocking work. With the only such thread busy, the
+/// TCP connection waits for sure.
+#[test]
+fn the_tcp_connection_has_a_limit_of_its_own() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let (release, busy) = std::sync::mpsc::channel::<()>();
+    runtime.spawn_blocking(move || busy.recv());
+    let mut machine = Machine::without_terminal();
+    machine.environment.limits.tcp = Duration::from_millis(10);
+    let target = RemoteTarget::parse("ana@localhost:", None).unwrap();
+
+    let result = runtime.block_on(Connection::open(&target, 22, None, &machine.environment));
+
+    drop(release);
+    assert_eq!(
+        error_text(result),
+        "no answer from localhost port 22 in 10ms"
+    );
+}
+
 #[tokio::test]
 async fn a_port_that_nothing_listens_on_is_an_error() {
-    let port = free_port().unwrap();
+    // No other test can get the port while this socket has it.
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
     let machine = Machine::without_terminal();
     let target = RemoteTarget::parse("ana@127.0.0.1:", None).unwrap();
 
@@ -242,6 +268,25 @@ async fn sftp_that_does_not_start_in_time_is_an_error() {
     .await;
 
     assert_eq!(error, "the server did not start SFTP in 1s");
+}
+
+#[rstest]
+#[case::windows(WINDOWS_SOFTWARE, true)]
+#[case::linux(Setup::default().software, false)]
+#[tokio::test]
+async fn the_name_of_the_software_tells_a_windows_server(
+    #[case] software: &'static str,
+    #[case] expected: bool,
+) {
+    let setup = Setup {
+        software,
+        ..Setup::default()
+    };
+    let (server, machine) = start(setup).await;
+
+    let connection = machine.connect(&server).await.unwrap();
+
+    assert_eq!(connection.is_windows_server(), expected);
 }
 
 #[tokio::test]
