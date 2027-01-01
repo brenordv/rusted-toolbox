@@ -6,7 +6,7 @@
   test server read and the files that it hashed. It also gives the paths whose lines the test server
   wrote to its output. The behavior of the tool does not change.
 - Nine crates get a version for entries that their changelogs listed without a version. Earlier builds
-  already have these entries, and each line below names the first workspace version.
+  already have these entries, and each line below names the first workspace version that has them.
 - `seal-crypto` 2.0.1: the errors for a key that does not parse name the kind of key to use. Key files
   in UTF-16 or with a byte order mark load. The entries are in the builds since v13.
 - `alert` 1.1.1 exits with code 1 when Rune cannot create the window. It also has a demo mode for

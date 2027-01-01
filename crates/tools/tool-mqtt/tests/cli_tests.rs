@@ -139,7 +139,7 @@ fn help_lists_the_four_commands() {
 }
 
 #[test]
-fn the_version_is_3_0_0() {
+fn the_version_flag_prints_the_name_and_the_version() {
     let root = tempfile::tempdir().unwrap();
 
     let output = mqtt(root.path(), &["--version"]);
