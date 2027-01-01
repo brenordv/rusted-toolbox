@@ -1,5 +1,10 @@
 # Workspace Changelog
 
+## v16
+- Two tests of `diffcp` that hash 50,000 paths in one command now say how far the server got when they
+  stop at their time limit: the bytes of the list that the server read, and the files that it hashed.
+  No tool changes.
+
 ## v15
 - New tool `diffcp` 1.0.0: it copies files and folders from this machine to a remote machine over SSH.
   It does not need the `ssh` program. It can copy only what changed, check the copies on the server,

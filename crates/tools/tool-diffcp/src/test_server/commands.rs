@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::fs;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The kind of the data that a command writes as an error.
 const STDERR: u32 = 1;
@@ -54,7 +55,11 @@ impl RunningCommand {
         let mut unread = Vec::new();
         loop {
             match self.input.wait().await {
-                Some(ChannelMsg::Data { data }) => unread.extend_from_slice(&data),
+                Some(ChannelMsg::Data { data }) => {
+                    let read = &self.shared.command_input;
+                    read.fetch_add(data.len(), Ordering::Relaxed);
+                    unread.extend_from_slice(&data);
+                }
                 Some(ChannelMsg::Eof) | None => return Ok(()),
                 Some(_) => {}
             }
