@@ -43,9 +43,11 @@ async fn hash_with_an_end(
     let hashing = timeout(TOO_LONG, hash(connection, paths)).await;
     hashing.unwrap_or_else(|_| {
         panic!(
-            "the command hangs: the server read {} of the {list} bytes of the list and hashed {} files",
+            "the command hangs: the server read {} of the {list} bytes of the list, hashed {} files, \
+             and wrote the lines of {} paths",
             server.command_input_bytes(),
-            server.hashed_files().len()
+            server.hashed_files().len(),
+            server.answered_paths()
         )
     })
 }

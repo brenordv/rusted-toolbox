@@ -68,8 +68,10 @@ impl RunningCommand {
             };
             let paths: Vec<u8> = unread.drain(..=end).collect();
             let mut lines = String::new();
+            let mut answered = 0;
             for path in paths[..end].split(|byte| *byte == 0) {
                 let path = std::str::from_utf8(path).unwrap();
+                answered += usize::from(path != "/dev/null");
                 if self.shared.setup.closes_channel_at == Some(Operation::HashFile)
                     && path != "/dev/null"
                 {
@@ -84,6 +86,8 @@ impl RunningCommand {
                 }
             }
             self.output.data_bytes(lines).await?;
+            let written = &self.shared.answered_paths;
+            written.fetch_add(answered, Ordering::Relaxed);
         }
     }
 

@@ -213,6 +213,8 @@ struct Shared {
     recorded: Notify,
     /// The bytes that the hash commands read from their input so far.
     command_input: AtomicUsize,
+    /// The paths other than `/dev/null` whose lines the hash commands wrote to their output so far.
+    answered_paths: AtomicUsize,
 }
 
 impl Shared {
@@ -303,6 +305,7 @@ impl TestServer {
             requests: Mutex::default(),
             recorded: Notify::new(),
             command_input: AtomicUsize::new(0),
+            answered_paths: AtomicUsize::new(0),
         });
         fs::create_dir_all(shared.local_path(HOME)).unwrap();
 
@@ -393,6 +396,12 @@ impl TestServer {
     /// The bytes that the hash commands read from their input so far.
     pub fn command_input_bytes(&self) -> usize {
         self.shared.command_input.load(Ordering::Relaxed)
+    }
+
+    /// How many paths other than `/dev/null` have their lines in what the hash commands wrote to their
+    /// output so far.
+    pub fn answered_paths(&self) -> usize {
+        self.shared.answered_paths.load(Ordering::Relaxed)
     }
 
     /// Waits until the requests so far have what `enough` looks for.
