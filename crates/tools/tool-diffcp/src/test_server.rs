@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -210,6 +211,10 @@ struct Shared {
     requests: Mutex<Vec<Request>>,
     /// Wakes the tests that wait for a request.
     recorded: Notify,
+    /// The bytes that the hash commands read from their input so far.
+    command_input: AtomicUsize,
+    /// The paths other than `/dev/null` whose lines the hash commands wrote to their output so far.
+    answered_paths: AtomicUsize,
 }
 
 impl Shared {
@@ -299,6 +304,8 @@ impl TestServer {
             root: tempfile::tempdir().unwrap(),
             requests: Mutex::default(),
             recorded: Notify::new(),
+            command_input: AtomicUsize::new(0),
+            answered_paths: AtomicUsize::new(0),
         });
         fs::create_dir_all(shared.local_path(HOME)).unwrap();
 
@@ -384,6 +391,17 @@ impl TestServer {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The bytes that the hash commands read from their input so far.
+    pub fn command_input_bytes(&self) -> usize {
+        self.shared.command_input.load(Ordering::Relaxed)
+    }
+
+    /// How many paths other than `/dev/null` have their lines in what the hash commands wrote to their
+    /// output so far.
+    pub fn answered_paths(&self) -> usize {
+        self.shared.answered_paths.load(Ordering::Relaxed)
     }
 
     /// Waits until the requests so far have what `enough` looks for.

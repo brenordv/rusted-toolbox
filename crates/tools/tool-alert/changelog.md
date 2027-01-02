@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1
 - Dev-only demo mode (`--features demo`, binary `alert-demo`): the alert window with a fixed
   message and no sound, and Rune's agent flags in debug builds. Release builds leave it out.
   `cargo run -p alert` still starts alert (`default-run`).

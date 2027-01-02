@@ -1,6 +1,6 @@
 [package]
 name = "diffcp"
-version = "1.0.0"
+version = "1.0.1"
 description = "Copies files and folders from this machine to a remote machine over SSH."
 edition.workspace = true
 authors.workspace = true

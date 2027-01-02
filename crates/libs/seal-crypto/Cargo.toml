@@ -1,6 +1,6 @@
 [package]
 name = "seal-crypto"
-version = "2.0.0"
+version = "2.0.1"
 description = "Streaming age encryption engine shared by the seal CLI and GUI"
 edition.workspace = true
 authors.workspace = true

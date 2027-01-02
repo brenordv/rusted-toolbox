@@ -72,3 +72,11 @@ What each lib holds is listed in `CONTRIBUTING.md` under "Project structure", an
 3. Add it to the root `[workspace.dependencies]`, in the general or the tool-owned group, and
    depend on it with `<name> = { workspace = true }`.
 4. Add it to the list in `CONTRIBUTING.md` and to "The libs today" above.
+
+## Changelogs
+
+A `changelog.md` has one section for each version of the lib. Do not write an "Unreleased" section.
+Put each entry under the version that publishes it. When the changelog of a lib gets an entry, give
+the lib a new version in the same change. If the lib already has a version that is new in this
+workspace version, put the entry under that version. Name the lib with that version in the root
+`CHANGELOG.md`, in the section of the workspace version.

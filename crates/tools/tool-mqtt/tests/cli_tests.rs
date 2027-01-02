@@ -139,13 +139,13 @@ fn help_lists_the_four_commands() {
 }
 
 #[test]
-fn the_version_is_3_0_0() {
+fn the_version_flag_prints_the_name_and_the_version() {
     let root = tempfile::tempdir().unwrap();
 
     let output = mqtt(root.path(), &["--version"]);
 
     assert!(output.status.success());
-    assert_eq!(stdout_of(&output).trim(), "mqtt 3.0.0");
+    assert_eq!(stdout_of(&output).trim(), "mqtt 3.0.1");
 }
 
 #[test]

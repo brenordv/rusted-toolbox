@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::fs;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The kind of the data that a command writes as an error.
 const STDERR: u32 = 1;
@@ -54,7 +55,11 @@ impl RunningCommand {
         let mut unread = Vec::new();
         loop {
             match self.input.wait().await {
-                Some(ChannelMsg::Data { data }) => unread.extend_from_slice(&data),
+                Some(ChannelMsg::Data { data }) => {
+                    let read = &self.shared.command_input;
+                    read.fetch_add(data.len(), Ordering::Relaxed);
+                    unread.extend_from_slice(&data);
+                }
                 Some(ChannelMsg::Eof) | None => return Ok(()),
                 Some(_) => {}
             }
@@ -63,8 +68,10 @@ impl RunningCommand {
             };
             let paths: Vec<u8> = unread.drain(..=end).collect();
             let mut lines = String::new();
+            let mut answered = 0;
             for path in paths[..end].split(|byte| *byte == 0) {
                 let path = std::str::from_utf8(path).unwrap();
+                answered += usize::from(path != "/dev/null");
                 if self.shared.setup.closes_channel_at == Some(Operation::HashFile)
                     && path != "/dev/null"
                 {
@@ -79,6 +86,8 @@ impl RunningCommand {
                 }
             }
             self.output.data_bytes(lines).await?;
+            let written = &self.shared.answered_paths;
+            written.fetch_add(answered, Ordering::Relaxed);
         }
     }
 

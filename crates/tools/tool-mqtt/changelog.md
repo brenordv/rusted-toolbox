@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.0.1
 - Ctrl+C stops `mqtt publish --dry-run` also with `--log-to-console`.
 - Ctrl+C gives `mqtt publish --dry-run` the exit code 130 also when the output pipe is already closed.
 

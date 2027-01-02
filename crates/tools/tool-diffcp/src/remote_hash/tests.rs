@@ -32,6 +32,26 @@ async fn hash(connection: &Connection, paths: &[&str]) -> Result<Answers, Failur
     hasher.hash(channel, paths).await
 }
 
+/// Hashes `paths` like [`hash`]. A command that takes [`TOO_LONG`] is a panic that says how far the
+/// server got.
+async fn hash_with_an_end(
+    server: &TestServer,
+    connection: &Connection,
+    paths: &[&str],
+) -> Result<Answers, Failure> {
+    let list = list_of(paths.iter().copied()).len();
+    let hashing = timeout(TOO_LONG, hash(connection, paths)).await;
+    hashing.unwrap_or_else(|_| {
+        panic!(
+            "the command hangs: the server read {} of the {list} bytes of the list, hashed {} files, \
+             and wrote the lines of {} paths",
+            server.command_input_bytes(),
+            server.hashed_files().len(),
+            server.answered_paths()
+        )
+    })
+}
+
 #[rstest]
 #[case::sha256sum(0)]
 #[case::shasum(1)]
@@ -244,8 +264,7 @@ async fn fifty_thousand_paths_in_one_command_have_an_end() {
     fs::write(server.local_path(&path), "hello").unwrap();
     let paths = vec![&*path; 50_000];
 
-    let hashing = hash(&connection, &paths);
-    let answers = timeout(TOO_LONG, hashing).await.expect("the command hangs");
+    let answers = hash_with_an_end(&server, &connection, &paths).await;
 
     let hashes = answers.unwrap().hashes.unwrap();
     assert_eq!(hashes.len(), 50_000);
@@ -260,12 +279,11 @@ async fn a_command_that_ends_before_it_reads_its_list_has_an_end() {
         closes_channel_at: Some(Operation::HashFile),
         ..Setup::default()
     };
-    let (_server, connection) = connect(setup, 30).await;
+    let (server, connection) = connect(setup, 30).await;
     let path = format!("/srv/{}", "long-name-".repeat(10));
 
     let paths = vec![&*path; 50_000];
-    let hashing = hash(&connection, &paths);
-    let answers = timeout(TOO_LONG, hashing).await.expect("the command hangs");
+    let answers = hash_with_an_end(&server, &connection, &paths).await;
 
     let answers = answers.unwrap();
     assert_eq!(answers.hashes, None);

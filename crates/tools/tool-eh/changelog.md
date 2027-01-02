@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 - `--save-config` keeps the other secrets in the data folder. It removes only a secret that the
   replaced `config.json` used. If `config.json` cannot be written, the stored secrets stay as they
   were.
