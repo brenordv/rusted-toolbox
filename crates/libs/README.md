@@ -77,5 +77,6 @@ What each lib holds is listed in `CONTRIBUTING.md` under "Project structure", an
 
 A `changelog.md` has one section for each version of the lib. Do not write an "Unreleased" section.
 Put each entry under the version that publishes it. When the changelog of a lib gets an entry, give
-the lib a new version in the same change. Name the lib with that version in the root `CHANGELOG.md`,
-in the section of the workspace version.
+the lib a new version in the same change. If the lib already has a version that is new in this
+workspace version, put the entry under that version. Name the lib with that version in the root
+`CHANGELOG.md`, in the section of the workspace version.
